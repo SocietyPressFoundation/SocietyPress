@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.189
+ * Version:     1.5.190
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.189' );
+define( 'SOCIETYPRESS_VERSION', '1.5.190' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -9383,6 +9383,11 @@ add_action( 'admin_menu', function () {
     //      it was a real sidebar entry carrying an empty label, so it drew a
     //      blank row at the bottom of the menu. An empty parent registers the
     //      page without listing it, which is what "hidden" was meant to be.
+    //
+    // WHY the redirect is on the load hook and the page draws nothing: a page
+    //      callback runs after the admin header has printed, too late to send a
+    //      Location header. The page still has to be registered, or WordPress
+    //      refuses the URL before the load hook ever fires.
     // -----------------------------------------------------------------
     sp_add_admin_page(
         '',
@@ -9390,11 +9395,12 @@ add_action( 'admin_menu', function () {
         '',
         'manage_options',
         'sp-settings',
-        function () {
-            wp_safe_redirect( admin_url( 'admin.php?page=sp-settings-website' ) );
-            exit;
-        }
+        '__return_null'
     );
+    sp_handle_screen_load( 'sp-settings', static function (): void {
+        wp_safe_redirect( admin_url( 'admin.php?page=sp-settings-website' ) );
+        exit;
+    } );
 
 
     // ========================================================================
@@ -13720,88 +13726,13 @@ add_filter( 'submenu_file', function ( $submenu_file ) {
 // ADMIN UTILITY CSS — reusable classes to replace inline styles
 // ============================================================================
 
-/**
- * Hold admin output in a buffer so redirects on SocietyPress screens work.
- *
- * THE BUG THIS FIXES: 72 wp_redirect() calls live inside sp_render_*_page()
- * functions across 29 admin screens — save a member, delete a donation, update
- * an order, and the handler redirects from inside the render. But a render
- * function runs when the page is being drawn, long after admin_head has printed
- * the stylesheet below. Headers were already sent, so wp_redirect() failed with
- * "Cannot modify header information", and the exit() immediately after it cut
- * the page off mid-draw. What the volunteer saw was a blank screen instead of
- * the list they came from. Every one of those 29 screens had it.
- *
- * WHY buffer instead of fixing all 29 in place: the correct fix is to move form
- * handling onto admin_init, before any output — and that is worth doing, screen
- * by screen, with each one verified. This makes the failure impossible in the
- * meantime rather than leaving a known blank-screen bug in front of users while
- * that work happens. With the buffer open, headers have not been sent when the
- * redirect fires, so it succeeds.
- *
- * WHY only SocietyPress screens: buffering someone else's plugin page could
- * change how their output behaves, and this bug is ours.
- *
- * The buffer needs no explicit flush — PHP emits it at request end, and on the
- * redirect path the browser follows the Location header and discards the body.
- */
-add_action( 'admin_init', function (): void {
-    $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-    // WHY no ob_get_level() test: a host running output_buffering already has a
-    // buffer open by now, so "is one open?" answered yes and this stepped aside.
-    // That buffer is only about 4KB and spills partway through the admin head,
-    // so a redirect from a plain link click, such as deleting a form submission,
-    // still failed and left a blank screen. Only a buffer of our own is unbounded.
-    if ( $page !== '' && str_starts_with( $page, 'sp-' ) ) {
-        ob_start();
-    }
-}, 0 );
-
-/**
- * Hold the response open on SocietyPress admin screens that are handling a
- * form submission, so the redirect after a save can still set its header.
- *
- * THE PROBLEM: this plugin processes POSTs inside its page render functions,
- * and a page callback runs after wp-admin/admin-header.php has already begun
- * the document. Most hosts (this one included) run PHP with output_buffering
- * set to about 4KB, so the response is held only until that much has been
- * written — in practice partway through the sp-admin-utilities style block
- * below, which is why the warnings named this file rather than admin-header.php
- * and sent an earlier diagnosis chasing the wrong culprit. Once the buffer
- * spills, the headers are gone, and the wp_redirect() that follows a save can
- * do nothing but warn. The save itself had already been written, so this showed
- * up as a screen that failed to move on after saving, and a browser reload that
- * offered to submit the form again.
- *
- * WHY buffering here rather than moving 78 redirect calls: the redirects sit in
- * about thirty render functions with their POST handling threaded through the
- * markup they print. Lifting each one onto load-{$page_hook} is the right shape
- * and is still worth doing — docs/KNOWN-ISSUES.md keeps that open — but it
- * rewrites most of the admin at once, and a bug that stops a redirect firing
- * does not justify that risk in a single change.
- *
- * This is NOT the blanket ob_start() that entry warns against. It is deliberately
- * narrow: only SocietyPress screens, and this one only for POST requests; the
- * hook above covers redirects from plain link clicks. Nothing in this plugin
- * streams output — there is not a
- * single flush() or ob_flush() call — so there is no progressive rendering for a
- * buffer to interfere with. PHP releases the buffer at shutdown on its own.
- */
-add_action( 'admin_init', function () {
-    if ( ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) !== 'POST' ) {
-        return;
-    }
-
-    $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-
-    // Settings API forms post to options.php, which redirects before any output
-    // and needs no help; those requests carry no page parameter and fall out here.
-    if ( 'societypress' !== $page && 0 !== strpos( $page, 'sp-' ) ) {
-        return;
-    }
-
-    ob_start();
-}, 0 );
+// WHY no output buffer here any more: two admin_init buffers used to hold
+// SocietyPress screens open so a redirect from inside a render function could
+// still set its header. Every screen now saves and redirects on its load hook
+// (sp_handle_screen_post / sp_handle_screen_load) before a byte is printed, so
+// the buffers had nothing left to catch — and kept a regression from ever
+// showing up in the debug log. Redirect from a render function and the warning
+// now says so. See docs/KNOWN-ISSUES.md.
 
 /**
  * Run a screen's form handling before WordPress prints anything.
@@ -44183,7 +44114,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.189',
+            'version'     => '1.5.190',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44191,7 +44122,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.189',
+            'version'     => '1.5.190',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44199,7 +44130,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.189',
+            'version'     => '1.5.190',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44207,7 +44138,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.189',
+            'version'     => '1.5.190',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44215,7 +44146,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.189',
+            'version'     => '1.5.190',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.190] — 2026-11-28
+
+### Changed
+- Admin screens no longer hold the whole page in memory before sending it.
+  That was a stopgap for screens that saved while they were being drawn;
+  every screen now saves first, so the stopgap is gone. The old Settings
+  address (`page=sp-settings`) still takes you to Settings → Website.
+
 ## [1.5.189] — 2026-11-27
 
 ### Fixed

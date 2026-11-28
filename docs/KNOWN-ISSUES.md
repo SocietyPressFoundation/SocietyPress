@@ -73,9 +73,10 @@ application, Lineage program, Research case (1.5.144). A scan of every function
 that both prints and redirects now finds none, and a person-style save of each
 group on the demo site left the debug log clean.
 
-The two response-holding guards from 2026-08-12 are still in place as a safety
-net. With nothing left that needs them they can come out once a few releases
-have run without a `headers already sent` warning. Each group was tested by saving real forms on the demo site with the
+The two response-holding guards from 2026-08-12 came out in 1.5.190, after 45
+releases with no `headers already sent` warning on any site. A rescan then found
+one last redirect inside a render callback (the old `sp-settings` address), which
+moved onto its load hook in the same release. Each group was tested by saving real forms on the demo site with the
 debug log watched.
 
 That means lifting the handler out of each of ~30 render functions, where it is

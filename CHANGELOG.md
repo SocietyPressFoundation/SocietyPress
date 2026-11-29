@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.191] — 2026-11-28
+
+### Fixed
+- Opening Settings → Features without pressing Save no longer switches off
+  features added in an update. Help Desk, the AI Assistant and News could
+  disappear from a site just because someone looked at that screen.
+- Dashboard: the Dues This Year figure now opens Payment History showing
+  this year's dues. It used to open a page that doesn't exist.
+- The admin search box now takes Organization settings (name, address,
+  phone, email) to the Organization screen instead of a "not allowed"
+  page.
+
 ## [1.5.190] — 2026-11-28
 
 ### Changed

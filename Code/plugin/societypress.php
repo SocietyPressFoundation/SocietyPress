@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.190
+ * Version:     1.5.191
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.190' );
+define( 'SOCIETYPRESS_VERSION', '1.5.191' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -7083,12 +7083,28 @@ function sp_modules_ever_offered(): array {
  *
  * Called when the Features screen renders, which is the moment a module stops
  * being new: from here on, its absence from the enabled list is a decision.
+ *
+ * WHY new modules are written into the enabled list first: until now they were
+ * on only because nobody had seen them. Marking them seen without saving that
+ * "on" turned them off the moment someone merely opened Features — Help Desk
+ * and the AI Assistant vanished from a site without anyone pressing Save.
+ * Looking is not deciding; only Save changes what is switched on.
  */
 function sp_mark_modules_offered(): void {
     $all = array_keys( sp_get_modules() );
-    if ( sp_modules_ever_offered() !== $all ) {
-        update_option( 'sp_modules_offered', $all, false );
+    if ( sp_modules_ever_offered() === $all ) {
+        return;
     }
+
+    $saved = get_option( 'sp_enabled_modules', null );
+    if ( is_array( $saved ) ) {
+        $new = array_diff( $all, sp_modules_ever_offered(), $saved );
+        if ( $new ) {
+            update_option( 'sp_enabled_modules', array_values( array_merge( $saved, $new ) ) );
+        }
+    }
+
+    update_option( 'sp_modules_offered', $all, false );
 }
 
 /**
@@ -18438,7 +18454,12 @@ function sp_get_dashboard_tiles(): array {
             'capability' => 'sp_manage_finances',
             'accent'     => 'active',
             'format'     => 'currency',
-            'url'        => static fn() => admin_url( 'admin.php?page=sp-payments' ),
+            // WHY filtered: the click should land on the payments that make up
+            // this figure, so the total on the next screen matches the tile.
+            'url'        => static fn() => add_query_arg(
+                [ 'page' => 'sp-finances', 'type' => 'dues', 'from' => $year_start ],
+                admin_url( 'admin.php' )
+            ),
             'value'      => static fn() => (float) $wpdb->get_var( $wpdb->prepare(
                 "SELECT COALESCE(SUM(amount),0) FROM {$prefix}member_payments
                   WHERE type = 'dues' AND date >= %s", $year_start
@@ -23880,10 +23901,16 @@ function sp_admin_search_index(): array {
             continue;
         }
 
+        // WHY the translation: the Organization fields are filed under their
+        // settings group, 'sp-settings-org', but the screen that draws them is
+        // sp-settings-organization. Linking to the group name sent a search
+        // result to "Sorry, you are not allowed to access this page."
+        $slug = 'sp-settings-org' === $page ? 'sp-settings-organization' : $page;
+
         // The screen's own name, so a result can say where it will take you.
-        $screen_name = $page;
+        $screen_name = $slug;
         foreach ( (array) ( $submenu['societypress'] ?? [] ) as $item ) {
-            if ( ( $item[2] ?? '' ) === $page ) {
+            if ( ( $item[2] ?? '' ) === $slug ) {
                 $screen_name = wp_strip_all_tags( $item[0] );
                 break;
             }
@@ -23908,7 +23935,7 @@ function sp_admin_search_index(): array {
                         )
                         : $screen_name,
                     'url'   => add_query_arg(
-                        [ 'page' => $page, 'sp-find' => $field['id'] ],
+                        [ 'page' => $slug, 'sp-find' => $field['id'] ],
                         admin_url( 'admin.php' )
                     ),
                 ];
@@ -44114,7 +44141,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.190',
+            'version'     => '1.5.191',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44122,7 +44149,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.190',
+            'version'     => '1.5.191',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44130,7 +44157,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.190',
+            'version'     => '1.5.191',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44138,7 +44165,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.190',
+            'version'     => '1.5.191',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44146,7 +44173,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.190',
+            'version'     => '1.5.191',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

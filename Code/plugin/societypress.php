@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.191
+ * Version:     1.5.192
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.191' );
+define( 'SOCIETYPRESS_VERSION', '1.5.192' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -34180,6 +34180,14 @@ add_action( 'admin_init', function () {
                 'Pacific/Kiritimati' => 'UTC+14:00 — Kiritimati',
             ];
 
+            // WHY: a timezone set elsewhere (the installer, WordPress's own
+            // screen) may not be in this short list. With nothing selected the
+            // browser submits the first entry, so a save moved the society to
+            // Baker Island (UTC−12). Keep whatever is set as a choice, selected.
+            if ( $current_tz !== '' && ! isset( $timezones[ $current_tz ] ) ) {
+                $timezones = [ $current_tz => $current_tz ] + $timezones;
+            }
+
             echo '<select name="timezone_string">';
 
             // Default empty option if nothing is set yet
@@ -34212,7 +34220,7 @@ add_action( 'admin_init', function () {
         'date_format',
         __( 'Date Format', 'societypress' ),
         function () {
-            $current = get_option( 'date_format', 'F j, Y' );
+            $current = get_option( 'date_format' ) ?: 'F j, Y';
 
             // Each format paired with a human-friendly description.
             // wp_date() automatically uses the site's configured timezone,
@@ -34225,6 +34233,14 @@ add_action( 'admin_init', function () {
                 'd/m/Y'      => 'International numeric',// 12/02/2026
                 'Y-m-d'      => 'ISO standard',        // 2026-02-12
             ];
+
+            // WHY: with no choice checked a save submits nothing and WordPress
+            // stores nothing, blanking the format site-wide. A format set on
+            // WordPress's own screen isn't in this list, so keep whatever is
+            // set as a choice, checked. (Same guard on Time Format below.)
+            if ( ! isset( $formats[ $current ] ) ) {
+                $formats = [ $current => '' ] + $formats;
+            }
 
             foreach ( $formats as $format => $hint ) {
                 // wp_date() respects the site timezone — shows Harold's local date
@@ -34253,13 +34269,22 @@ add_action( 'admin_init', function () {
         'time_format',
         __( 'Time Format', 'societypress' ),
         function () {
-            $current = get_option( 'time_format', 'g:i A' );
+            $current = get_option( 'time_format' ) ?: 'g:i A';
 
             $formats = [
                 'g:i A'   => '12-hour',               // 1:30 PM
                 'g:i A T' => '12-hour with timezone',  // 1:30 PM CST
                 'H:i'     => '24-hour',                // 13:30
             ];
+
+            // WHY: with no choice checked a save submits nothing, and WordPress
+            // stores nothing — blanking the format site-wide. WordPress's own
+            // default (lowercase "g:i a") and anything set on its screen aren't
+            // in this list, so the first save on a new site emptied it. Keep
+            // whatever is set as a choice, checked.
+            if ( ! isset( $formats[ $current ] ) ) {
+                $formats = [ $current => '' ] + $formats;
+            }
 
             foreach ( $formats as $format => $hint ) {
                 // wp_date() respects the site timezone — shows Harold's local time
@@ -43282,6 +43307,14 @@ function sp_render_settings_organization_page(): void {
         <form method="post" action="options.php">
             <?php
             settings_fields( 'sp-settings-org' );
+            // WHY a hidden Save first: pressing Enter in a box presses the
+            // form's first submit button, and the first one on this screen
+            // was "Send a test email". Typing the society's name and pressing
+            // Enter sent an email and threw the change away. This copy of Save
+            // is invisible and skipped by Tab, so Enter saves.
+            ?>
+            <button type="submit" name="submit" class="screen-reader-text" tabindex="-1" aria-hidden="true"><?php esc_html_e( 'Save Settings', 'societypress' ); ?></button>
+            <?php
             do_settings_sections( 'sp-settings-org' );
             submit_button( __( 'Save Settings', 'societypress' ) );
             ?>
@@ -44141,7 +44174,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.191',
+            'version'     => '1.5.192',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44149,7 +44182,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.191',
+            'version'     => '1.5.192',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44157,7 +44190,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.191',
+            'version'     => '1.5.192',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44165,7 +44198,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.191',
+            'version'     => '1.5.192',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44173,7 +44206,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.191',
+            'version'     => '1.5.192',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

@@ -20,6 +20,19 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.192] — 2026-11-28
+
+### Fixed
+- Settings → Site Basics: saving no longer blanks the time format on a new
+  site. WordPress's own default time format wasn't one of the choices, so
+  nothing was selected and the first save erased it, and times disappeared
+  across the site. Whatever date and time format is set now always shows
+  as a choice, already selected.
+- Settings → Site Basics: a timezone not on the list is kept on save instead
+  of silently changing to the first one on the list.
+- Settings → Organization: pressing Enter in a box now saves. It used to send
+  a test email and discard what you had typed.
+
 ## [1.5.191] — 2026-11-28
 
 ### Fixed

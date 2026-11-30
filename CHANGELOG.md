@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.203] — 2026-11-30
+
+### Changed
+- Every import can now be run again safely. Events already on the calendar
+  (same title and date) are skipped. Library items without a catalog number
+  are matched on title and author. Gallery photos fetched before aren't
+  downloaded again or added to an album twice. Volunteer roles, committees
+  and openings that already exist only have their empty fields filled in;
+  nothing already on the site is overwritten.
+
 ## [1.5.202] — 2026-11-30
 
 ### Changed

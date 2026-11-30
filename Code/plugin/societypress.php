@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.202
+ * Version:     1.5.203
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.202' );
+define( 'SOCIETYPRESS_VERSION', '1.5.203' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44347,7 +44347,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.202',
+            'version'     => '1.5.203',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44355,7 +44355,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.202',
+            'version'     => '1.5.203',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44363,7 +44363,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.202',
+            'version'     => '1.5.203',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44371,7 +44371,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.202',
+            'version'     => '1.5.203',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44379,7 +44379,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.202',
+            'version'     => '1.5.203',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -62724,6 +62724,19 @@ function sp_process_event_import( string $file_path, array $field_map ): array {
         }
         $event_date = date( 'Y-m-d', $parsed_date );
 
+        // Already here? Running an import again must not add copies, and the
+        // copy on the site may have been edited since the export, so it wins.
+        $already = $wpdb->get_var( $wpdb->prepare(
+            "SELECT id FROM {$events_table} WHERE title = %s AND event_date = %s LIMIT 1",
+            sanitize_text_field( $title ),
+            $event_date
+        ) );
+        if ( $already ) {
+            $results['skipped']++;
+            $results['already_here'] = ( $results['already_here'] ?? 0 ) + 1;
+            continue;
+        }
+
         // Generate slug from title
         $slug = sanitize_title( $title );
         // Ensure uniqueness by appending date
@@ -63239,6 +63252,11 @@ function sp_render_import_events_page(): void {
                     <p><?php
                         /* translators: %d: number of rows skipped */
                         printf( esc_html__( '%d rows skipped.', 'societypress' ), (int) $results['skipped'] );
+                        if ( ! empty( $results['already_here'] ) ) {
+                            echo ' ';
+                            /* translators: %d: number of events already on the site */
+                            printf( esc_html( _n( '%d of them was already on your calendar, so the copy here was kept.', '%d of them were already on your calendar, so the copies here were kept.', (int) $results['already_here'], 'societypress' ) ), (int) $results['already_here'] );
+                        }
                     ?></p>
                 </div>
             <?php endif; ?>
@@ -86065,6 +86083,17 @@ function sp_process_library_import( string $file_path, array $field_map ): array
             }
         } else {
             $system_id = null;
+            // No catalog number to match on, so match title + author instead —
+            // otherwise every re-import adds the whole catalog again.
+            $dupe = $wpdb->get_var( $wpdb->prepare(
+                "SELECT id FROM {$prefix}library_items WHERE title = %s AND COALESCE(author, '') = %s LIMIT 1",
+                mb_substr( $title, 0, 500 ),
+                mb_substr( $get( $row, 'author' ), 0, 255 )
+            ) );
+            if ( $dupe ) {
+                $results['skipped']++;
+                continue;
+            }
         }
 
         // Normalize shelf location
@@ -91921,6 +91950,34 @@ function sp_import_parse_bool( string $value, bool $default = true ): bool {
 }
 
 /**
+ * Update an existing row from an import without overwriting anything on it.
+ *
+ * WHY: an import must never replace what's already on the site — the copy
+ * here may have been edited since the file was made. Only empty fields get
+ * filled from the file.
+ *
+ * @param string $table Full table name.
+ * @param int    $id    Row id.
+ * @param array  $data  Column values from the file.
+ */
+function sp_import_fill_blanks( string $table, int $id, array $data ): void {
+    global $wpdb;
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+    if ( ! $row ) {
+        return;
+    }
+    $fill = [];
+    foreach ( $data as $col => $val ) {
+        if ( array_key_exists( $col, $row ) && ( null === $row[ $col ] || '' === $row[ $col ] ) && null !== $val && '' !== $val ) {
+            $fill[ $col ] = $val;
+        }
+    }
+    if ( $fill ) {
+        $wpdb->update( $table, $fill, [ 'id' => $id ] );
+    }
+}
+
+/**
  * The three importers, each described by the columns it accepts and the
  * function that writes one row.
  *
@@ -92142,7 +92199,7 @@ function sp_import_volunteer_roles_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'volunteer_roles', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'volunteer_roles', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -92195,7 +92252,7 @@ function sp_import_committee_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'committees', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'committees', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -92266,7 +92323,7 @@ function sp_import_opportunity_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'volunteer_opportunities', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'volunteer_opportunities', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -138876,6 +138933,11 @@ function sp_gallery_import_add_item( int $album_id, int $attachment_id, int $sor
 
     global $wpdb;
     $table = $wpdb->prefix . 'sp_photo_album_items';
+    // Already in this album (an import run again)? Leave it as it is here.
+    $have = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE album_id = %d AND attachment_id = %d LIMIT 1", $album_id, $attachment_id ) );
+    if ( $have ) {
+        return $have;
+    }
     $wpdb->insert( $table, [
         'album_id'          => $album_id,
         'attachment_id'     => $attachment_id,
@@ -138911,6 +138973,20 @@ function sp_gallery_import_add_item( int $album_id, int $attachment_id, int $sor
  * @return int|WP_Error Attachment ID or error.
  */
 function sp_gallery_import_fetch_url( string $url ) {
+    // Fetched this exact address before? Reuse it, so running an import
+    // again doesn't download a second copy of every photo.
+    $seen = get_posts( [
+        'post_type'      => 'attachment',
+        'post_status'    => 'inherit',
+        'meta_key'       => '_sp_import_source',
+        'meta_value'     => $url,
+        'fields'         => 'ids',
+        'posts_per_page' => 1,
+    ] );
+    if ( $seen ) {
+        return (int) $seen[0];
+    }
+
     // SSRF guard: reject non-http(s), unresolvable hosts, and any URL that
     // resolves to a private/reserved address. Shared with the iCal feed
     // importer so the policy stays consistent.
@@ -139006,6 +139082,7 @@ function sp_gallery_import_fetch_url( string $url ) {
         @unlink( $tmp_path );
         return $attachment_id;
     }
+    update_post_meta( (int) $attachment_id, '_sp_import_source', $url );
     return (int) $attachment_id;
 }
 

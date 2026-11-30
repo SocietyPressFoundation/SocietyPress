@@ -20,6 +20,20 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.204] — 2026-11-30
+
+### Added
+- **Move from EasyNetSites** — one screen that walks a society through
+  bringing everything across: members, member photos, pages and menu, events,
+  library, links, newsletters, photo galleries, records, committees,
+  volunteers and openings. Each step can be done, skipped or revisited, and
+  the screen remembers where you stopped.
+- Member photos can now be uploaded as a single zip file, with no FTP needed.
+  Each photo is matched to its member by the file name in the member export.
+
+### Changed
+- An import no longer replaces a photo a member already has here.
+
 ## [1.5.203] — 2026-11-30
 
 ### Changed

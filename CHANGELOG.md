@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.202] — 2026-11-30
+
+### Changed
+- Importing members again now checks each field on its own. Anything changed
+  in SocietyPress after your export is kept; every other field updates from
+  the file. An export older than the one already imported changes nothing.
+  The results list each member whose fields were kept.
+- The "complete export" option on the member import now only decides whether
+  blank cells clear a field. It no longer replaces whole records.
+
 ## [1.5.201] — 2026-11-29
 
 ### Added

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.201
+ * Version:     1.5.202
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.201' );
+define( 'SOCIETYPRESS_VERSION', '1.5.202' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -30074,6 +30074,117 @@ function sp_import_link_member_photo( int $user_id, string $raw_name ): string {
     return 'linked';
 }
 
+/**
+ * Fingerprint one imported value.
+ *
+ * WHY a keyed hash and not the value itself: the snapshot sits in user meta,
+ * and several member fields are encrypted in the members table. Storing the
+ * plain values beside them would undo that encryption.
+ */
+function sp_import_field_hash( $value ): string {
+    return hash_hmac( 'sha256', (string) $value, wp_salt( 'auth' ) );
+}
+
+/**
+ * Remember what the import just wrote for a member, field by field.
+ *
+ * WHY: a later import needs to know which fields someone has changed inside
+ * SocietyPress since, so it can leave those alone. Hashing what is in the
+ * database after the write (not what the file held) means formatting the
+ * database applies — dates, numbers — never looks like a local edit.
+ *
+ * @param int   $user_id Member's user id.
+ * @param array $fields  Member columns the import wrote.
+ */
+function sp_import_save_snapshot( int $user_id, array $fields, array $kept = [] ): void {
+    global $wpdb;
+    // Fields the import left alone keep their old fingerprint, so they still
+    // read as changed-here next time instead of being overwritten then.
+    $prev = get_user_meta( $user_id, '_sp_import_snapshot', true );
+    $prev = is_array( $prev ) && isset( $prev['h'] ) ? (array) $prev['h'] : [];
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_members WHERE user_id = %d", $user_id ), ARRAY_A );
+    if ( ! $row ) {
+        return;
+    }
+    $row    = sp_member_decrypt_row( $row );
+    $hashes = [];
+    foreach ( array_keys( $fields ) as $col ) {
+        if ( 'user_id' === $col || ! array_key_exists( $col, $row ) ) {
+            continue;
+        }
+        if ( in_array( $col, $kept, true ) ) {
+            if ( isset( $prev[ $col ] ) ) {
+                $hashes[ $col ] = $prev[ $col ];
+            }
+            continue;
+        }
+        $hashes[ $col ] = sp_import_field_hash( $row[ $col ] );
+    }
+    // 'at' is the row's own updated_at, read from the database, so later
+    // comparisons use the database clock on both sides.
+    update_user_meta( $user_id, '_sp_import_snapshot', [ 'at' => $row['updated_at'] ?? '', 'h' => $hashes ] );
+}
+
+/**
+ * Decide, field by field, what a re-import may write over an existing member.
+ *
+ * The rule: a field someone changed inside SocietyPress after the last import
+ * keeps its value when that change is at least as recent as the file's Last
+ * Updated Date. Every other field takes the file's value — so everything that
+ * can come across does, and nothing newer on the site is overwritten.
+ *
+ * Members imported before snapshots existed have no record of what the import
+ * wrote, so for them the whole record's last change stands in: the file wins
+ * only when it is newer than that.
+ *
+ * @param int   $user_id     Member's user id.
+ * @param array $member_data Plain (unencrypted) column values from the file.
+ * @param bool  $blanks_win  True when the file is a complete export, so a blank
+ *                           cell means the value was cleared at the source.
+ * @return array{data: array, kept: string[]} Columns to write, and the columns
+ *                                            left alone because they're newer.
+ */
+function sp_import_merge_for_update( int $user_id, array $member_data, bool $blanks_win ): array {
+    global $wpdb;
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_members WHERE user_id = %d", $user_id ), ARRAY_A );
+    $row = $row ? sp_member_decrypt_row( $row ) : [];
+
+    $snap      = get_user_meta( $user_id, '_sp_import_snapshot', true );
+    $hashes    = is_array( $snap ) && isset( $snap['h'] ) ? (array) $snap['h'] : null;
+    $local_ts  = ! empty( $row['updated_at'] ) ? strtotime( $row['updated_at'] ) : 0;
+    $file_ts   = ! empty( $member_data['last_updated_date'] ) ? strtotime( $member_data['last_updated_date'] ) : 0;
+    // A file with no date can't prove it is newer than anything on the site.
+    $file_newer = $file_ts > $local_ts;
+    // An export older than the one already imported would roll fields back,
+    // even ones nobody touched here.
+    $prev_ts    = ! empty( $row['last_updated_date'] ) ? strtotime( $row['last_updated_date'] ) : 0;
+    $file_older = $prev_ts > 0 && $file_ts < $prev_ts;
+
+    $data = [];
+    $kept = [];
+    foreach ( $member_data as $col => $val ) {
+        if ( ( null === $val || '' === $val ) && ! $blanks_win ) {
+            continue;
+        }
+        $current = $row[ $col ] ?? null;
+        if ( (string) $current === (string) $val ) {
+            continue;
+        }
+        if ( null !== $hashes && isset( $hashes[ $col ] ) ) {
+            $changed_here = sp_import_field_hash( $current ) !== $hashes[ $col ];
+        } else {
+            // No snapshot: anything already filled in might be a local edit.
+            $changed_here = null !== $current && '' !== $current;
+        }
+        if ( $file_older || ( $changed_here && ! $file_newer ) ) {
+            $kept[] = $col;
+            continue;
+        }
+        $data[ $col ] = $val;
+    }
+    return [ 'data' => $data, 'kept' => $kept ];
+}
+
 function sp_process_import_batch( string $file_path, array $field_map, int $offset = 0, int $batch_size = 50, ?array $link_user_ids = null, bool $update_existing = true, bool $replace_on_newer = false ): array {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
@@ -31107,53 +31218,33 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         // meta inserts below are intentionally skipped (the continue) so a
         // re-import never duplicates a member's payment history.
         //
-        // Two update behaviors:
-        //   - Default merge (the safe one): only non-empty values overwrite, so
-        //     a blank or absent column never erases data already on file. Good
-        //     for partial CSVs that carry only some of each member's fields.
-        //   - Date-gated full replace ($replace_on_newer): when the admin has
-        //     confirmed the file is a complete export, a matched member is
-        //     overwritten wholesale — blanks and all — but ONLY when the file's
-        //     Last Updated Date is newer than the record already on file. A
-        //     record that is as current as (or newer than) the file is left
-        //     untouched, so edits made inside SocietyPress since the export
-        //     aren't clobbered by stale file data.
+        // Field by field (see sp_import_merge_for_update()): a field changed
+        // inside SocietyPress since the last import keeps its value unless the
+        // file is newer than that change; every other field takes the file's
+        // value. $replace_on_newer marks the file as a complete export, so a
+        // blank cell clears the field instead of being ignored.
         if ( null !== $update_user_id ) {
             unset( $member_data['user_id'] );
 
-            if ( $replace_on_newer ) {
-                // Compare the file's Last Updated Date against the record's own.
-                // A missing date on either side counts as epoch (0), so a dated
-                // file always beats an undated record and an undated file never
-                // overwrites a dated record.
-                $file_ts = ! empty( $member_data['last_updated_date'] ) ? strtotime( $member_data['last_updated_date'] ) : 0;
-                $db_date = $existing_ens_updated[ $csv_ens_id ] ?? null;
-                $db_ts   = ! empty( $db_date ) ? strtotime( $db_date ) : 0;
-                if ( $file_ts <= $db_ts ) {
-                    $results['skipped']++;
-                    /* translators: 1: row number, 2: first name, 3: last name */
-                    $results['errors'][] = sprintf( __( 'Row %1$d: Kept %2$s %3$s — the record on file is already as current as the import.', 'societypress' ), $row_num, $first_name, $last_name );
-                    continue;
-                }
-                // File is newer: overwrite every mapped column, blanks included.
-                $update_data = $member_data;
-            } else {
-                $update_data = [];
-                foreach ( $member_data as $mk => $mv ) {
-                    if ( null !== $mv && '' !== $mv ) {
-                        $update_data[ $mk ] = $mv;
-                    }
-                }
+            $merge       = sp_import_merge_for_update( $update_user_id, $member_data, $replace_on_newer );
+            $update_data = $merge['data'];
+            if ( $merge['kept'] ) {
+                $results['kept_fields'] = ( $results['kept_fields'] ?? 0 ) + 1;
+                /* translators: 1: row number, 2: first name, 3: last name, 4: number of fields */
+                $results['errors'][] = sprintf( _n( 'Row %1$d: Kept %4$d field for %2$s %3$s — it was changed here after your export.', 'Row %1$d: Kept %4$d fields for %2$s %3$s — they were changed here after your export.', count( $merge['kept'] ), 'societypress' ), $row_num, $first_name, $last_name, count( $merge['kept'] ) );
             }
 
-            sp_member_encrypt_fields( $update_data );
-            $wpdb->update( $prefix . 'members', $update_data, [ 'user_id' => $update_user_id ] );
-            // Keep the linked WordPress account's name in step (login/email untouched).
-            wp_update_user( [
-                'ID'         => $update_user_id,
-                'first_name' => $first_name,
-                'last_name'  => $last_name,
-            ] );
+            $names = array_intersect_key( $update_data, [ 'first_name' => 1, 'last_name' => 1 ] );
+            if ( $update_data ) {
+                sp_member_encrypt_fields( $update_data );
+                $wpdb->update( $prefix . 'members', $update_data, [ 'user_id' => $update_user_id ] );
+            }
+            sp_import_save_snapshot( $update_user_id, $member_data, $merge['kept'] );
+            // Keep the linked WordPress account's name in step (login/email
+            // untouched) — but only with a name the import actually wrote.
+            if ( $names ) {
+                wp_update_user( array_merge( [ 'ID' => $update_user_id ], $names ) );
+            }
             // WHY photos here too: the photo files usually go up after the
             //      first import, and importing again is how they get attached.
             //      Unlike payments, linking a photo twice changes nothing.
@@ -31191,6 +31282,10 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
             $results['skipped']++;
             continue;
         }
+
+        // Fingerprint what was written, so the next import can tell which
+        // fields get changed here in the meantime.
+        sp_import_save_snapshot( null !== $self_link_uid ? (int) $self_link_uid : (int) $user_id, $member_data );
 
         // Track for duplicate detection within the same import batch.
         // WHY: If the CSV has the same person twice (data entry error),
@@ -32614,10 +32709,10 @@ function sp_render_import_page(): void {
                             <p class="sp-import-replace-option">
                                 <label>
                                     <input type="checkbox" id="sp-import-replace-newer">
-                                    <?php esc_html_e( 'Replace a member completely when this file is newer', 'societypress' ); ?>
+                                    <?php esc_html_e( 'This file is a complete export — a blank cell means the value was removed', 'societypress' ); ?>
                                 </label>
                                 <span class="description">
-                                    <?php esc_html_e( 'For complete exports only, such as a full EasyNetSites roster. When a member already in the system is matched and this file\'s "last updated" date is newer than the record on file, the whole record is overwritten from the file — including any fields the file leaves blank. Records already as current as the file are left untouched. Leave this off if your file carries only some of each member\'s fields, or it will erase the fields it omits.', 'societypress' ); ?>
+                                    <?php esc_html_e( 'Turn this on for a full EasyNetSites roster. Blank cells in the file then clear those fields here. Leave it off if your file carries only some of each member\'s fields, so blank cells are ignored. Either way, anything changed here after your export is kept.', 'societypress' ); ?>
                                 </span>
                             </p>
 
@@ -44252,7 +44347,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44260,7 +44355,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44268,7 +44363,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44276,7 +44371,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44284,7 +44379,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

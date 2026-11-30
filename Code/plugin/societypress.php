@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.199
+ * Version:     1.5.200
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.199' );
+define( 'SOCIETYPRESS_VERSION', '1.5.200' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -3496,6 +3496,37 @@ function sp_create_tables(): void {
         KEY kiosk_device_id (kiosk_device_id)
     ) {$charset_collate};" );
 
+    // Library visitor log: who came in, when, and why. A guest register,
+    // not circulation — the library module stays reference-only.
+    dbDelta( "CREATE TABLE {$prefix}library_visit_purposes (
+        id                   BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        label                VARCHAR(100)        NOT NULL,
+        sort_order           INT                 NOT NULL DEFAULT 0,
+        is_active            TINYINT(1)          NOT NULL DEFAULT 1,
+        logs_volunteer_hours TINYINT(1)          NOT NULL DEFAULT 0,
+        PRIMARY KEY (id)
+    ) {$charset_collate};" );
+
+    dbDelta( "CREATE TABLE {$prefix}library_visits (
+        id              BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        member_id       BIGINT(20) UNSIGNED NULL,
+        visitor_name    VARCHAR(200)        NOT NULL,
+        visitor_email   VARCHAR(255)        NULL,
+        visitor_phone   VARCHAR(50)         NULL,
+        is_member       TINYINT(1)          NOT NULL DEFAULT 0,
+        purpose_id      BIGINT(20) UNSIGNED NULL,
+        signed_in_at    DATETIME            NOT NULL,
+        signed_out_at   DATETIME            NULL,
+        auto_closed     TINYINT(1)          NOT NULL DEFAULT 0,
+        kiosk_device_id BIGINT(20) UNSIGNED NULL,
+        kiosk_action_id VARCHAR(36)         NULL,
+        notes           TEXT                NULL,
+        PRIMARY KEY (id),
+        KEY signed_in_at (signed_in_at),
+        KEY member_id (member_id),
+        KEY kiosk_action_id (kiosk_action_id)
+    ) {$charset_collate};" );
+
     // Volunteer PINs unlock the kiosk's volunteer screen (switching modes,
     // checking someone in by name). One per person, so the kiosk can record
     // who did what and one PIN can be turned off when a volunteer leaves.
@@ -6934,7 +6965,7 @@ function sp_get_modules(): array {
             'name'        => __( 'Library Catalog', 'societypress' ),
             'description' => __( 'Manage your society\'s book and media collection. Members can browse and search the catalog online.', 'societypress' ),
             'icon'        => 'dashicons-book-alt',
-            'menu_slugs'  => [ 'sp-library-catalog', 'sp-library-lists', 'sp-import-library', 'sp-library-enrich', 'sp-library-item-edit' ],
+            'menu_slugs'  => [ 'sp-library-catalog', 'sp-library-lists', 'sp-library-visits', 'sp-import-library', 'sp-library-enrich', 'sp-library-item-edit' ],
         ],
         'newsletters' => [
             'name'        => __( 'Newsletter Archive', 'societypress' ),
@@ -8612,6 +8643,16 @@ add_action( 'admin_menu', function () {
         'sp_render_library_catalog_page'
     );
 
+    // Visitor Log — who signed in at the library iPad, and why.
+    sp_add_admin_page(
+        'societypress',
+        __( 'Library Visitor Log — SocietyPress', 'societypress' ),
+        __( 'Visitor Log', 'societypress' ),
+        'manage_options',
+        'sp-library-visits',
+        'sp_render_library_visits_page'
+    );
+
     // Catalog Options — the Media Type / Subject / Location lists catalogers
     // pick from, and which columns the public results table shows.
     sp_add_admin_page(
@@ -9596,6 +9637,7 @@ function sp_get_menu_capability_map(): array {
         // Library
         'sp-library-catalog'       => 'sp_manage_library',
         'sp-library-lists'         => 'sp_manage_library',
+        'sp-library-visits'        => 'sp_manage_library',
         'sp-import-library'        => 'sp_manage_library',
         'sp-library-enrich'        => 'sp_manage_library',
         'sp-library-item-edit'     => 'sp_manage_library',
@@ -15092,7 +15134,7 @@ function sp_default_menu_config(): array {
               'items' => [ 'sp-volunteer-roster', 'sp-volunteer-hours', 'sp-volunteer-opportunities', 'sp-import-volunteers', 'sp-import-openings' ] ],
 
             [ 'id' => 'library', 'label' => __( 'Library', 'societypress' ), 'icon' => 'dashicons-book-alt',
-              'items' => [ 'sp-library-catalog', 'sp-library-lists', 'sp-database-subscriptions',
+              'items' => [ 'sp-library-catalog', 'sp-library-lists', 'sp-library-visits', 'sp-database-subscriptions',
                            [ 'heading' => __( 'Moving data in and out', 'societypress' ) ],
                            'sp-import-library', 'sp-library-enrich' ] ],
 
@@ -44210,7 +44252,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.199',
+            'version'     => '1.5.200',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44218,7 +44260,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.199',
+            'version'     => '1.5.200',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44226,7 +44268,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.199',
+            'version'     => '1.5.200',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44234,7 +44276,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.199',
+            'version'     => '1.5.200',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44242,7 +44284,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.199',
+            'version'     => '1.5.200',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -66366,7 +66408,7 @@ function sp_ajax_register_for_event(): void {
             if ( strlen( preg_replace( '/\D/', '', $member_phone ) ) < 7 ) {
                 wp_send_json_error( __( 'Please enter your phone number, or tick “I don’t have a phone number.”', 'societypress' ) );
             }
-            $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $member_phone, 0, 30 ) ], [ 'id' => $sp_reg_member->id ] );
+            $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $member_phone, 0, 30 ) ], [ 'user_id' => (int) $sp_reg_member->user_id ] );
         }
 
         // Prevent duplicate member registration for the same event+slot
@@ -150212,7 +150254,7 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
         }
     } elseif ( '' === sp_member_primary_phone( $member ) && strlen( sp_kiosk_digits( $phone ) ) >= 7 ) {
         // A member with no phone on file gives one here, as on the website.
-        $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $phone, 0, 30 ) ], [ 'id' => $member->id ] );
+        $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $phone, 0, 30 ) ], [ 'user_id' => (int) $member->user_id ] );
     }
 
     $slots = sp_slots_get_by_event( (int) $event->id, true );
@@ -150791,3 +150833,351 @@ add_action( 'rest_api_init', function () {
         },
     ] );
 } );
+
+// ============================================================================
+// LIBRARY VISITOR LOG — sign-in and sign-out at the library iPad
+//
+// WHY: Societies want to know who uses the library and why, and volunteers
+//      on library duty should get credit for their hours without filling
+//      in a form. docs/KIOSK-SPEC.md, Feature 2. Members sign in with their
+//      phone number, as at event check-in; non-members give a name.
+// ============================================================================
+
+/**
+ * Visit purposes, seeded the first time they're needed. Admin-editable.
+ */
+function sp_library_visit_purposes( bool $active_only = true ): array {
+    global $wpdb;
+    $t = $wpdb->prefix . 'sp_library_visit_purposes';
+    if ( ! (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t}" ) ) {
+        $defaults = [
+            [ __( 'Research', 'societypress' ), 0 ],
+            [ __( 'Volunteering', 'societypress' ), 1 ],
+            [ __( 'Meeting', 'societypress' ), 0 ],
+            [ __( 'Other', 'societypress' ), 0 ],
+        ];
+        foreach ( $defaults as $i => [ $label, $hours ] ) {
+            $wpdb->insert( $t, [ 'label' => $label, 'sort_order' => $i, 'is_active' => 1, 'logs_volunteer_hours' => $hours ] );
+        }
+    }
+    return $wpdb->get_results( "SELECT * FROM {$t}" . ( $active_only ? ' WHERE is_active = 1' : '' ) . ' ORDER BY sort_order, id' );
+}
+
+/**
+ * Active members whose phone matches, as decrypted sp_members rows.
+ *
+ * WHY in PHP: cell and work numbers are encrypted at rest, so the database
+ * can't compare them. A society's member list is small enough to scan.
+ */
+function sp_library_members_by_phone( string $phone ): array {
+    global $wpdb;
+    $digits = preg_replace( '/\D/', '', $phone );
+    if ( strlen( $digits ) < 7 ) {
+        return [];
+    }
+    $out  = [];
+    $rows = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sp_members WHERE status = 'active'" );
+    foreach ( $rows as $row ) {
+        $m = sp_member_decrypt_row( $row );
+        foreach ( [ 'phone', 'cell', 'work_phone', 'alt_phone', 'joint_phone' ] as $col ) {
+            $d = preg_replace( '/\D/', '', (string) ( $m->$col ?? '' ) );
+            if ( strlen( $d ) >= 7 && ( $d === $digits || ( strlen( $digits ) >= 10 && substr( $d, -10 ) === substr( $digits, -10 ) ) ) ) {
+                $out[] = $m;
+                break;
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * Sign a visit out, logging volunteer hours when the purpose earns them.
+ */
+function sp_library_sign_out( object $visit, bool $auto = false ): void {
+    global $wpdb;
+    $now = current_time( 'mysql', true );
+    // An automatic close doesn't know when they left, so it records no
+    // length of stay rather than inventing one.
+    $wpdb->update( $wpdb->prefix . 'sp_library_visits', [
+        'signed_out_at' => $auto ? $visit->signed_in_at : $now,
+        'auto_closed'   => $auto ? 1 : 0,
+    ], [ 'id' => $visit->id ] );
+
+    if ( $auto || ! $visit->member_id || ! $visit->purpose_id ) {
+        return;
+    }
+    $earns = (int) $wpdb->get_var( $wpdb->prepare( "SELECT logs_volunteer_hours FROM {$wpdb->prefix}sp_library_visit_purposes WHERE id = %d", $visit->purpose_id ) );
+    // member_id holds the member's user ID: sp_members is keyed by user.
+    $user  = (int) $visit->member_id;
+    if ( ! $earns || ! $user ) {
+        return;
+    }
+    // Quarter hours, at least one quarter: how volunteer time is usually counted.
+    $hours = max( 0.25, round( ( strtotime( $now . ' UTC' ) - strtotime( $visit->signed_in_at . ' UTC' ) ) / 900 ) / 4 );
+    $wpdb->insert( $wpdb->prefix . 'sp_volunteer_hours', [
+        'user_id'       => $user,
+        'activity'      => __( 'Library duty', 'societypress' ),
+        'hours'         => min( 24, $hours ),
+        'activity_date' => wp_date( 'Y-m-d', strtotime( $visit->signed_in_at . ' UTC' ) ),
+        'source_type'   => 'library_duty',
+        'source_id'     => (int) $visit->id,
+        'created_at'    => current_time( 'mysql' ),
+    ] );
+}
+
+/**
+ * People leave without signing out. Each night, close yesterday's open visits.
+ */
+add_action( 'sp_daily_maintenance', function () {
+    global $wpdb;
+    $start_of_today = ( new DateTimeImmutable( 'today', wp_timezone() ) )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+    $open = $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_library_visits WHERE signed_out_at IS NULL AND signed_in_at < %s",
+        $start_of_today
+    ) );
+    foreach ( $open as $visit ) {
+        sp_library_sign_out( $visit, true );
+    }
+} );
+
+add_action( 'rest_api_init', function () {
+    $ns   = 'societypress/v1';
+    $perm = static fn( WP_REST_Request $r ) => sp_kiosk_permission( $r, 'library' );
+
+    register_rest_route( $ns, '/kiosk/library/purposes', [
+        'methods'             => 'GET',
+        'permission_callback' => $perm,
+        'callback'            => function () {
+            return rest_ensure_response( array_map( static fn( $p ) => [ 'id' => (int) $p->id, 'label' => $p->label ], sp_library_visit_purposes() ) );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/library/lookup', [
+        'methods'             => 'POST',
+        'permission_callback' => $perm,
+        'callback'            => function ( WP_REST_Request $request ) {
+            $device = $request->get_param( '_sp_kiosk_device' );
+            if ( sp_rate_limit_hit( 'sp_kiosk_liblookup_' . (int) $device->id, 300, HOUR_IN_SECONDS ) ) {
+                return new WP_Error( 'sp_kiosk_rate_limited', __( 'Too many lookups. Please see a volunteer.', 'societypress' ), [ 'status' => 429 ] );
+            }
+            $found = array_map( static fn( $m ) => [ 'member_id' => (int) $m->user_id, 'name' => sp_kiosk_short_name( (string) $m->first_name, (string) $m->last_name ) ],
+                sp_library_members_by_phone( (string) $request->get_param( 'phone' ) ) );
+            return rest_ensure_response( [ 'members' => $found ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/library/signin', [
+        'methods'             => 'POST',
+        'permission_callback' => $perm,
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $t         = $wpdb->prefix . 'sp_library_visits';
+            $device    = $request->get_param( '_sp_kiosk_device' );
+            $action_id = substr( preg_replace( '/[^A-Za-z0-9-]/', '', (string) $request->get_param( 'action_id' ) ), 0, 36 );
+            if ( '' !== $action_id && ( $prior = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE kiosk_action_id = %s", $action_id ) ) ) ) {
+                return rest_ensure_response( [ 'visit_id' => (int) $prior ] );
+            }
+            $phone     = sanitize_text_field( (string) $request->get_param( 'phone' ) );
+            $member_id = (int) $request->get_param( 'member_id' );
+            $member    = null;
+            // A member is only taken on the phone number's word: the chosen
+            // member must be one that number matches.
+            if ( $member_id ) {
+                foreach ( sp_library_members_by_phone( $phone ) as $m ) {
+                    if ( (int) $m->user_id === $member_id ) {
+                        $member = $m;
+                    }
+                }
+                if ( ! $member ) {
+                    return new WP_Error( 'sp_kiosk_bad_member', __( 'Please type your phone number again.', 'societypress' ), [ 'status' => 400 ] );
+                }
+            }
+            $name = $member ? trim( $member->first_name . ' ' . $member->last_name ) : sanitize_text_field( (string) $request->get_param( 'name' ) );
+            if ( '' === $name ) {
+                return new WP_Error( 'sp_kiosk_need_name', __( 'Please enter your name.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            $purpose = (int) $request->get_param( 'purpose_id' );
+            if ( ! in_array( $purpose, array_map( static fn( $p ) => (int) $p->id, sp_library_visit_purposes() ), true ) ) {
+                return new WP_Error( 'sp_kiosk_need_purpose', __( 'Please choose why you’re visiting.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            $wpdb->insert( $t, [
+                'member_id'       => $member ? (int) $member->user_id : null,
+                'visitor_name'    => mb_substr( $name, 0, 200 ),
+                'visitor_email'   => is_email( (string) $request->get_param( 'email' ) ) ? sanitize_email( (string) $request->get_param( 'email' ) ) : null,
+                'visitor_phone'   => '' !== $phone ? mb_substr( $phone, 0, 50 ) : null,
+                'is_member'       => $member ? 1 : 0,
+                'purpose_id'      => $purpose,
+                'signed_in_at'    => current_time( 'mysql', true ),
+                'kiosk_device_id' => (int) $device->id,
+                'kiosk_action_id' => '' !== $action_id ? $action_id : null,
+            ] );
+            return rest_ensure_response( [ 'visit_id' => (int) $wpdb->insert_id, 'name' => $member ? sp_kiosk_short_name( (string) $member->first_name, (string) $member->last_name ) : $name ] );
+        },
+    ] );
+
+    // Today's open visits, for "Sign out": first name and initial only.
+    register_rest_route( $ns, '/kiosk/library/here', [
+        'methods'             => 'GET',
+        'permission_callback' => $perm,
+        'callback'            => function () {
+            global $wpdb;
+            $since = ( new DateTimeImmutable( 'today', wp_timezone() ) )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+            $rows  = $wpdb->get_results( $wpdb->prepare(
+                "SELECT id, visitor_name, signed_in_at FROM {$wpdb->prefix}sp_library_visits WHERE signed_out_at IS NULL AND signed_in_at >= %s ORDER BY visitor_name",
+                $since
+            ) );
+            return rest_ensure_response( array_map( static function ( $r ) {
+                $parts = preg_split( '/\s+/', trim( $r->visitor_name ) );
+                $first = (string) array_shift( $parts );
+                return [
+                    'visit_id'  => (int) $r->id,
+                    'name'      => sp_kiosk_short_name( $first, (string) array_pop( $parts ) ),
+                    'since'     => wp_date( get_option( 'time_format' ), strtotime( $r->signed_in_at . ' UTC' ) ),
+                ];
+            }, $rows ) );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/library/visits/(?P<id>\d+)/signout', [
+        'methods'             => 'POST',
+        'permission_callback' => $perm,
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $visit = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_library_visits WHERE id = %d AND signed_out_at IS NULL", (int) $request['id'] ) );
+            if ( $visit ) {
+                sp_library_sign_out( $visit );
+            }
+            return rest_ensure_response( [ 'signed_out' => (bool) $visit ] );
+        },
+    ] );
+} );
+
+// ---- Admin: Library → Visitor Log ----------------------------------------
+
+function sp_handle_library_visits_post(): void {
+    if ( ! current_user_can( 'sp_manage_library' ) ) {
+        return;
+    }
+    global $wpdb;
+    $back = admin_url( 'admin.php?page=sp-library-visits' );
+    $do   = sanitize_key( $_POST['sp_visits_action'] ?? '' );
+    if ( 'signout' === $do ) {
+        $id = (int) ( $_POST['visit_id'] ?? 0 );
+        check_admin_referer( 'sp_visit_signout_' . $id );
+        $visit = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_library_visits WHERE id = %d AND signed_out_at IS NULL", $id ) );
+        if ( $visit ) {
+            sp_library_sign_out( $visit );
+        }
+    } elseif ( 'purposes' === $do ) {
+        check_admin_referer( 'sp_visit_purposes' );
+        $t = $wpdb->prefix . 'sp_library_visit_purposes';
+        foreach ( (array) ( $_POST['purpose'] ?? [] ) as $id => $row ) {
+            $label = sanitize_text_field( wp_unslash( $row['label'] ?? '' ) );
+            if ( '' === $label ) {
+                continue;
+            }
+            $wpdb->update( $t, [
+                'label'                => mb_substr( $label, 0, 100 ),
+                'is_active'            => empty( $row['active'] ) ? 0 : 1,
+                'logs_volunteer_hours' => empty( $row['hours'] ) ? 0 : 1,
+            ], [ 'id' => (int) $id ] );
+        }
+        $new = sanitize_text_field( wp_unslash( $_POST['new_purpose'] ?? '' ) );
+        if ( '' !== $new ) {
+            $wpdb->insert( $t, [ 'label' => mb_substr( $new, 0, 100 ), 'sort_order' => 100, 'is_active' => 1, 'logs_volunteer_hours' => 0 ] );
+        }
+    } else {
+        return;
+    }
+    wp_safe_redirect( add_query_arg( 'sp_visits_msg', $do, $back ) );
+    exit;
+}
+sp_handle_screen_post( 'sp-library-visits', 'sp_handle_library_visits_post' );
+
+function sp_render_library_visits_page(): void {
+    if ( ! current_user_can( 'sp_manage_library' ) ) {
+        wp_die( esc_html__( 'You do not have permission to view this page.', 'societypress' ) );
+    }
+    global $wpdb;
+    $t        = $wpdb->prefix . 'sp_library_visits';
+    $purposes = sp_library_visit_purposes( false );
+    $names    = array_column( array_map( static fn( $p ) => [ $p->id, $p->label ], $purposes ), 1, 0 );
+    $here     = $wpdb->get_results( "SELECT * FROM {$t} WHERE signed_out_at IS NULL ORDER BY signed_in_at" );
+    $recent   = $wpdb->get_results( "SELECT * FROM {$t} WHERE signed_out_at IS NOT NULL ORDER BY signed_in_at DESC LIMIT 50" );
+    $dt       = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+    $when     = static fn( $utc ) => $utc ? wp_date( $dt, strtotime( $utc . ' UTC' ) ) : '';
+    ?>
+    <div class="wrap">
+        <h1><?php esc_html_e( 'Library Visitor Log', 'societypress' ); ?></h1>
+        <p class="description"><?php esc_html_e( 'Everyone who signed in at the library iPad. Visits left open overnight are closed automatically, with no length of stay recorded. Members signing in to volunteer get their hours logged when they sign out.', 'societypress' ); ?></p>
+        <?php if ( 'purposes' === sanitize_key( $_GET['sp_visits_msg'] ?? '' ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Visit reasons saved.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Here now', 'societypress' ); ?></h2>
+        <?php if ( ! $here ) : ?>
+            <p><?php esc_html_e( 'Nobody is signed in.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <table class="wp-list-table widefat fixed striped">
+                <thead><tr><th><?php esc_html_e( 'Name', 'societypress' ); ?></th><th><?php esc_html_e( 'Why', 'societypress' ); ?></th><th><?php esc_html_e( 'Signed in', 'societypress' ); ?></th><th><?php esc_html_e( 'Actions', 'societypress' ); ?></th></tr></thead>
+                <tbody>
+                <?php foreach ( $here as $v ) : ?>
+                    <tr>
+                        <td><?php echo esc_html( $v->visitor_name ); ?><?php echo $v->is_member ? ' <span class="description">' . esc_html__( '(member)', 'societypress' ) . '</span>' : ''; ?></td>
+                        <td><?php echo esc_html( $names[ $v->purpose_id ] ?? '' ); ?></td>
+                        <td><?php echo esc_html( $when( $v->signed_in_at ) ); ?></td>
+                        <td>
+                            <form method="post" class="sp-inline-form">
+                                <input type="hidden" name="sp_visits_action" value="signout">
+                                <input type="hidden" name="visit_id" value="<?php echo (int) $v->id; ?>">
+                                <?php wp_nonce_field( 'sp_visit_signout_' . (int) $v->id ); ?>
+                                <button type="submit" class="button"><?php esc_html_e( 'Sign out', 'societypress' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Recent visits', 'societypress' ); ?></h2>
+        <?php if ( ! $recent ) : ?>
+            <p><?php esc_html_e( 'No visits yet.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <table class="wp-list-table widefat fixed striped">
+                <thead><tr><th><?php esc_html_e( 'Name', 'societypress' ); ?></th><th><?php esc_html_e( 'Why', 'societypress' ); ?></th><th><?php esc_html_e( 'In', 'societypress' ); ?></th><th><?php esc_html_e( 'Out', 'societypress' ); ?></th></tr></thead>
+                <tbody>
+                <?php foreach ( $recent as $v ) : ?>
+                    <tr>
+                        <td><?php echo esc_html( $v->visitor_name ); ?><?php echo $v->is_member ? ' <span class="description">' . esc_html__( '(member)', 'societypress' ) . '</span>' : ''; ?></td>
+                        <td><?php echo esc_html( $names[ $v->purpose_id ] ?? '' ); ?></td>
+                        <td><?php echo esc_html( $when( $v->signed_in_at ) ); ?></td>
+                        <td><?php echo $v->auto_closed ? esc_html__( 'Didn’t sign out', 'societypress' ) : esc_html( $when( $v->signed_out_at ) ); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Reasons for visiting', 'societypress' ); ?></h2>
+        <form method="post">
+            <input type="hidden" name="sp_visits_action" value="purposes">
+            <?php wp_nonce_field( 'sp_visit_purposes' ); ?>
+            <table class="form-table">
+                <?php foreach ( $purposes as $p ) : ?>
+                    <tr>
+                        <td><input type="text" name="purpose[<?php echo (int) $p->id; ?>][label]" value="<?php echo esc_attr( $p->label ); ?>" class="regular-text" maxlength="100"></td>
+                        <td><label><input type="checkbox" name="purpose[<?php echo (int) $p->id; ?>][active]" value="1" <?php checked( $p->is_active ); ?>> <?php esc_html_e( 'Shown on the iPad', 'societypress' ); ?></label></td>
+                        <td><label><input type="checkbox" name="purpose[<?php echo (int) $p->id; ?>][hours]" value="1" <?php checked( $p->logs_volunteer_hours ); ?>> <?php esc_html_e( 'Counts as volunteer hours', 'societypress' ); ?></label></td>
+                    </tr>
+                <?php endforeach; ?>
+                <tr>
+                    <td><input type="text" name="new_purpose" class="regular-text" maxlength="100" placeholder="<?php esc_attr_e( 'Add a reason', 'societypress' ); ?>"></td>
+                    <td colspan="2"></td>
+                </tr>
+            </table>
+            <p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Save reasons', 'societypress' ); ?></button></p>
+        </form>
+    </div>
+    <?php
+}

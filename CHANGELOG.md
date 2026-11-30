@@ -20,6 +20,20 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.200] — 2026-11-29
+
+### Added
+- Library → **Visitor Log**. People sign in and out at the library iPad:
+  members by typing their phone number, guests by name. Each visit records
+  why they came (the reasons are yours to edit). A member who signs in to
+  volunteer gets their hours logged automatically when they sign out.
+  Visits left open overnight are closed for you, with no length of stay
+  made up.
+
+### Fixed
+- Event signup: a member's phone number given at signup is now saved to
+  their membership record. Since 1.5.194 it was silently dropped.
+
 ## [1.5.199] — 2026-11-29
 
 ### Added

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.195
+ * Version:     1.5.196
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.195' );
+define( 'SOCIETYPRESS_VERSION', '1.5.196' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44210,7 +44210,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.195',
+            'version'     => '1.5.196',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44218,7 +44218,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.195',
+            'version'     => '1.5.196',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44226,7 +44226,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.195',
+            'version'     => '1.5.196',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44234,7 +44234,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.195',
+            'version'     => '1.5.196',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44242,7 +44242,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.195',
+            'version'     => '1.5.196',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -149631,6 +149631,24 @@ function sp_handle_kiosks_post(): void {
         ] );
         $id = (int) $wpdb->insert_id;
         sp_audit( 'kiosk_added', sprintf( 'Kiosk "%s" added', $name ), 'kiosk', $id );
+    } elseif ( 'edit' === $do ) {
+        $id = (int) ( $_POST['kiosk_id'] ?? 0 );
+        check_admin_referer( 'sp_kiosk_edit_' . $id );
+        $jobs = array_values( array_intersect( array_keys( sp_kiosk_jobs() ), array_map( 'sanitize_key', (array) ( $_POST['kiosk_jobs'] ?? [] ) ) ) );
+        if ( ! $jobs ) {
+            sp_screen_post_error( __( 'Tick at least one job for this iPad.', 'societypress' ) );
+            return;
+        }
+        // No new pairing needed: the iPad picks up its new jobs the next
+        // time it checks in with the site, within a minute.
+        $wpdb->update( $table, [
+            'modules_enabled' => implode( ',', $jobs ),
+            'attended'        => empty( $_POST['kiosk_unattended'] ) ? 1 : 0,
+            'idle_seconds'    => 60 * max( 1, min( 30, (int) ( $_POST['kiosk_idle_minutes'] ?? 2 ) ) ),
+        ], [ 'id' => $id ] );
+        sp_audit( 'kiosk_edited', sprintf( 'Kiosk #%d jobs changed to %s', $id, implode( ',', $jobs ) ), 'kiosk', $id );
+        wp_safe_redirect( add_query_arg( 'sp_kiosk_msg', 'edited', $back ) );
+        exit;
     } elseif ( 'pin_new' === $do ) {
         check_admin_referer( 'sp_kiosk_pin_new' );
         $user_id = (int) ( $_POST['pin_user_id'] ?? 0 );
@@ -149777,6 +149795,8 @@ function sp_render_kiosks_page(): void {
             <div class="notice notice-warning"><p><?php esc_html_e( 'That PIN has already been shown. Click “New PIN” next to the person’s name to get another.', 'societypress' ); ?></p></div>
         <?php elseif ( 'pin_off' === $msg ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'PIN turned off. It no longer opens the volunteer screen on any iPad.', 'societypress' ); ?></p></div>
+        <?php elseif ( 'edited' === $msg ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Saved. The iPad picks up the change within a minute.', 'societypress' ); ?></p></div>
         <?php elseif ( 'assigned' === $msg ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Saved. The iPad will switch to check-in 30 minutes before the event starts.', 'societypress' ); ?></p></div>
         <?php endif; ?>
@@ -149825,6 +149845,21 @@ function sp_render_kiosks_page(): void {
                                 <?php wp_nonce_field( 'sp_kiosk_remove_' . (int) $d->id ); ?>
                                 <button type="submit" class="button-link-delete"><?php esc_html_e( 'Remove', 'societypress' ); ?></button>
                             </form>
+                            <details class="sp-kiosk-edit">
+                                <summary><?php esc_html_e( 'Change jobs', 'societypress' ); ?></summary>
+                                <form method="post">
+                                    <input type="hidden" name="sp_kiosk_action" value="edit">
+                                    <input type="hidden" name="kiosk_id" value="<?php echo (int) $d->id; ?>">
+                                    <?php wp_nonce_field( 'sp_kiosk_edit_' . (int) $d->id ); ?>
+                                    <?php $d_jobs = explode( ',', (string) $d->modules_enabled ); ?>
+                                    <?php foreach ( $jobs as $key => $label ) : ?>
+                                        <label class="sp-block-mb-6"><input type="checkbox" name="kiosk_jobs[]" value="<?php echo esc_attr( $key ); ?>" <?php checked( in_array( $key, $d_jobs, true ) ); ?>> <?php echo esc_html( $label ); ?></label>
+                                    <?php endforeach; ?>
+                                    <label class="sp-block-mb-6"><input type="checkbox" name="kiosk_unattended" value="1" <?php checked( ! $d->attended ); ?>> <?php esc_html_e( 'Left on its own', 'societypress' ); ?></label>
+                                    <label class="sp-block-mb-6"><?php esc_html_e( 'Clear the screen after', 'societypress' ); ?> <input type="number" name="kiosk_idle_minutes" min="1" max="30" value="<?php echo (int) max( 1, round( $d->idle_seconds / 60 ) ); ?>" class="small-text"> <?php esc_html_e( 'minutes', 'societypress' ); ?></label>
+                                    <button type="submit" class="button button-primary"><?php esc_html_e( 'Save', 'societypress' ); ?></button>
+                                </form>
+                            </details>
                         </td>
                     </tr>
                 <?php endforeach; ?>

@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.196] — 2026-11-29
+
+### Added
+- Kiosks: a "Change jobs" button on each iPad, so you can give an iPad a
+  new job, or change its screen-clearing time, without pairing it again.
+
 ## [1.5.195] — 2026-11-29
 
 ### Added

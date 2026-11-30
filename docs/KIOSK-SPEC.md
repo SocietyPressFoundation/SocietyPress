@@ -266,9 +266,12 @@ Settled with Charles on 2026-11-29. Decision 3 is replaced by 7 and 8.
     as signing up ahead.
 15. **A full event offers the waitlist,** using the existing event waitlist,
     and captures name and phone (or email) so the society can contact them.
-16. **Non-members who sign up are saved as contacts.** The signup screen has
-    an unticked "Send me news about future classes" box; only people who
-    tick it get mailings.
+16. **Non-members who sign up are kept on the event's signup list** (name,
+    phone, email). The signup screen has an unticked "Send me news about
+    future classes" box; ticking it adds them to the public mailing list,
+    which still asks them to confirm by email. No separate Contacts screen
+    for now: kiosk signups move into the single people list when that list
+    goes live in the admin.
 17. **Payment: QR code and card reader, both.** The iPad can show a QR code
     the person scans to pay on their own phone (card or Apple Pay), or take a
     card on a Stripe reader. Cash and check are recorded as "owes $X" for the

@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.199] — 2026-11-29
+
+### Added
+- Kiosks: take cards on a Stripe card reader next to the iPad. A volunteer
+  connects the reader from the volunteer screen; people tap, insert or
+  swipe, and the site checks with Stripe before marking them paid. The
+  reader's Stripe "location" is made from the address under Settings →
+  Organization, so nobody has to visit Stripe to set it up.
+
 ## [1.5.198] — 2026-11-29
 
 ### Changed

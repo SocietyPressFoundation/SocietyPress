@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.198
+ * Version:     1.5.199
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.198' );
+define( 'SOCIETYPRESS_VERSION', '1.5.199' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44210,7 +44210,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.198',
+            'version'     => '1.5.199',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44218,7 +44218,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.198',
+            'version'     => '1.5.199',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44226,7 +44226,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.198',
+            'version'     => '1.5.199',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44234,7 +44234,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.198',
+            'version'     => '1.5.199',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44242,7 +44242,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.198',
+            'version'     => '1.5.199',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -150332,6 +150332,66 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
 }
 
 /**
+ * Call Stripe with the site's secret key. Returns the decoded reply, or a
+ * WP_Error carrying Stripe's own message.
+ */
+function sp_stripe_api( string $method, string $path, array $body = [] ) {
+    $key = sp_stripe_get_secret_key( sp_settings() );
+    if ( '' === $key ) {
+        return new WP_Error( 'sp_stripe_off', __( 'Card payments aren’t set up.', 'societypress' ), [ 'status' => 400 ] );
+    }
+    $args = [ 'timeout' => 30, 'headers' => [ 'Authorization' => 'Bearer ' . $key ] ];
+    $url  = 'https://api.stripe.com/v1/' . $path;
+    $resp = 'GET' === $method ? wp_remote_get( $url, $args ) : wp_remote_post( $url, $args + [ 'body' => $body ] );
+    if ( is_wp_error( $resp ) ) {
+        return new WP_Error( 'sp_stripe_unreachable', __( 'Couldn’t reach the card processor. Check the internet connection.', 'societypress' ), [ 'status' => 502 ] );
+    }
+    $data = json_decode( wp_remote_retrieve_body( $resp ), true );
+    if ( wp_remote_retrieve_response_code( $resp ) >= 400 || ! is_array( $data ) ) {
+        error_log( 'SocietyPress Stripe ' . $path . ': ' . ( $data['error']['message'] ?? 'bad reply' ) );
+        return new WP_Error( 'sp_stripe_error', __( 'The card processor said no. Please try again, or pay another way.', 'societypress' ), [ 'status' => 502 ] );
+    }
+    return $data;
+}
+
+/**
+ * The Stripe Terminal location card readers belong to, created on first use.
+ *
+ * WHY: Stripe requires every reader to belong to a location with a street
+ *      address. The society already typed its address under Settings →
+ *      Organization, so we build the location from that rather than asking
+ *      a volunteer to visit Stripe's dashboard. Kept per mode, because a
+ *      test-mode location doesn't exist in live mode.
+ */
+function sp_kiosk_terminal_location() {
+    $settings = sp_settings();
+    $opt      = 'sp_stripe_terminal_location_' . ( ! empty( $settings['stripe_test_mode'] ) ? 'test' : 'live' );
+    $saved    = (string) get_option( $opt, '' );
+    if ( '' !== $saved ) {
+        return $saved;
+    }
+    // "123 Main St, San Antonio, TX 78201" on one line or several.
+    $address = trim( wp_strip_all_tags( (string) ( $settings['organization_address'] ?? '' ) ) );
+    if ( ! preg_match( '/^(.+?)[\s,]*\n?\s*([^,\n]+),\s*([A-Za-z]{2})\s+(\d{5})(?:-\d{4})?\s*$/s', $address, $m ) ) {
+        return new WP_Error( 'sp_kiosk_need_address', __( 'To use a card reader, add your society’s street address under Settings → Organization, like “123 Main St, San Antonio, TX 78201”.', 'societypress' ), [ 'status' => 400 ] );
+    }
+    $line1    = trim( preg_replace( '/\s*\n\s*/', ', ', $m[1] ), " ,\n" );
+    $location = sp_stripe_api( 'POST', 'terminal/locations', [
+        'display_name'         => mb_substr( (string) ( $settings['organization_name'] ?? get_bloginfo( 'name' ) ), 0, 100 ),
+        'address[line1]'       => $line1,
+        'address[city]'        => trim( $m[2] ),
+        'address[state]'       => strtoupper( $m[3] ),
+        'address[postal_code]' => $m[4],
+        'address[country]'     => 'US',
+    ] );
+    if ( is_wp_error( $location ) ) {
+        return $location;
+    }
+    update_option( $opt, (string) $location['id'], false );
+    return (string) $location['id'];
+}
+
+/**
  * A kiosk registration that is still waiting for a card payment, or null.
  */
 function sp_kiosk_unpaid_registration( int $id ): ?object {
@@ -150455,6 +150515,91 @@ add_action( 'rest_api_init', function () {
             $paid = 'paid' === $reg->payment_status;
             if ( ! $paid && preg_match( '/stripe_session:(cs_[A-Za-z0-9_]+)/', (string) $reg->notes, $m ) ) {
                 $paid = sp_event_confirm_stripe_session( $m[1] );
+            }
+            return rest_ensure_response( [ 'paid' => $paid ] );
+        },
+    ] );
+
+    // Card reader: the iPad's Stripe kit asks for a short-lived connection
+    // token each time it connects, plus the Stripe "location" readers belong to.
+    register_rest_route( $ns, '/kiosk/terminal/token', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'classes', 'events', 'members' ),
+        'callback'            => function () {
+            $token = sp_stripe_api( 'POST', 'terminal/connection_tokens' );
+            if ( is_wp_error( $token ) ) {
+                return $token;
+            }
+            $location = sp_kiosk_terminal_location();
+            if ( is_wp_error( $location ) ) {
+                return $location;
+            }
+            return rest_ensure_response( [ 'secret' => (string) $token['secret'], 'location_id' => $location ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/registrations/(?P<id>\d+)/card-intent', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $reg = sp_kiosk_unpaid_registration( (int) $request['id'] );
+            if ( ! $reg || 'paid' === $reg->payment_status || (float) $reg->fee_amount <= 0 ) {
+                return new WP_Error( 'sp_kiosk_nothing_due', __( 'There’s nothing to pay on that sign-up.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            $event    = $wpdb->get_row( $wpdb->prepare( "SELECT title FROM {$wpdb->prefix}sp_events WHERE id = %d", $reg->event_id ) );
+            $settings = sp_settings();
+            $intent   = sp_stripe_api( 'POST', 'payment_intents', [
+                'amount'                    => (int) round( (float) $reg->fee_amount * 100 ),
+                'currency'                  => $settings['stripe_currency'] ?? 'usd',
+                'payment_method_types[0]'   => 'card_present',
+                'capture_method'            => 'automatic',
+                'description'               => mb_substr( sprintf( /* translators: %s: event title */ __( 'Registration for %s', 'societypress' ), $event ? $event->title : '' ), 0, 200 ),
+                'metadata[registration_id]' => (string) $reg->id,
+                'metadata[event_id]'        => (string) $reg->event_id,
+                'metadata[source]'          => 'kiosk',
+            ] );
+            if ( is_wp_error( $intent ) ) {
+                return $intent;
+            }
+            $wpdb->update( $wpdb->prefix . 'sp_event_registrations', [ 'notes' => 'stripe_pi:' . $intent['id'] ], [ 'id' => $reg->id ] );
+            return rest_ensure_response( [ 'client_secret' => (string) $intent['client_secret'] ] );
+        },
+    ] );
+
+    // After the reader takes the card, the iPad asks the site to check with
+    // Stripe and mark the sign-up paid. The site never trusts the iPad's word.
+    register_rest_route( $ns, '/kiosk/registrations/(?P<id>\d+)/card-confirm', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $reg = sp_kiosk_unpaid_registration( (int) $request['id'] );
+            if ( ! $reg || ! preg_match( '/stripe_pi:(pi_[A-Za-z0-9_]+)/', (string) $reg->notes, $m ) ) {
+                return new WP_Error( 'sp_kiosk_no_registration', __( 'That sign-up wasn’t found.', 'societypress' ), [ 'status' => 404 ] );
+            }
+            if ( 'paid' === $reg->payment_status ) {
+                return rest_ensure_response( [ 'paid' => true ] );
+            }
+            $intent = sp_stripe_api( 'GET', 'payment_intents/' . $m[1] );
+            if ( is_wp_error( $intent ) ) {
+                return $intent;
+            }
+            $paid = 'succeeded' === ( $intent['status'] ?? '' )
+                && (string) ( $intent['metadata']['registration_id'] ?? '' ) === (string) $reg->id
+                && (int) $intent['amount_received'] === (int) round( (float) $reg->fee_amount * 100 );
+            if ( $paid ) {
+                $wpdb->update( $wpdb->prefix . 'sp_event_registrations', [
+                    'payment_status' => 'paid',
+                    'payment_method' => 'stripe',
+                    'payment_date'   => current_time( 'mysql' ),
+                ], [ 'id' => $reg->id ] );
+                $event = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_events WHERE id = %d", $reg->event_id ) );
+                $user  = $reg->user_id ? get_userdata( (int) $reg->user_id ) : null;
+                $to    = $user ? $user->user_email : (string) $reg->guest_email;
+                if ( $event && is_email( $to ) ) {
+                    sp_send_registration_email( $event, (int) $reg->id, 'confirmed', $to, (int) $reg->party_size, (float) $reg->fee_amount );
+                }
             }
             return rest_ensure_response( [ 'paid' => $paid ] );
         },

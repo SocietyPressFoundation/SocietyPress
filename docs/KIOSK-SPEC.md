@@ -281,6 +281,15 @@ Settled with Charles on 2026-11-29. Decision 3 is replaced by 7 and 8.
     screen which volunteers get one, and can turn a single PIN off when a
     volunteer leaves. The iPad records which volunteer switched modes or
     checked someone in by hand.
+19. **Join or renew shows the website's own join form** inside the app, with
+    a QR code to do it on your own phone instead. The membership rules
+    (returning-member matching, duplicate flags, renewal links) stay in one
+    place. The web view keeps no cookies between visitors and won't leave
+    the society's site or Stripe's payment pages. Accepted trade-off: someone
+    paying dues by card types the number on the iPad unless they use the QR
+    code or pay at the desk.
+20. **Library sign-in** follows Feature 2, with members recognised by phone
+    number as at event check-in; guests give a name.
 
 ---
 

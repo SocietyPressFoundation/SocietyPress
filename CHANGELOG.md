@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.201] — 2026-11-29
+
+### Added
+- Kiosks: "Join or renew" on the iPad shows your website's own join form,
+  with a QR code to do it on your phone instead.
+
 ## [1.5.200] — 2026-11-29
 
 ### Added

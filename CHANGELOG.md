@@ -20,6 +20,26 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.194] — 2026-11-29
+
+### Changed
+- Event signup now asks for a phone number, because check-in at the door
+  will be by phone number. Anyone without one ticks "I don't have a phone
+  number." Guests still give an email for their confirmation. A member with
+  no phone on file is asked once at signup, and the number is saved to their
+  membership record.
+
+## [1.5.193] — 2026-11-29
+
+### Added
+- Events → Time Slots: a new "One per person" checkbox. When it's on, each
+  person may sign up for only one time slot at that event, so one person
+  can't book every hour of a run of one-on-one sessions. Someone who already
+  has a time sees it listed with a note instead of the slot picker, and the
+  site refuses a second slot even if they try another way. Guests are matched
+  by email or phone number. The setting copies to repeating events and can
+  be set on import.
+
 ## [1.5.192] — 2026-11-28
 
 ### Fixed

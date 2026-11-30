@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.192
+ * Version:     1.5.194
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.192' );
+define( 'SOCIETYPRESS_VERSION', '1.5.194' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1243,7 +1243,8 @@ function sp_create_tables(): void {
         registration_enabled  TINYINT(1)          NOT NULL DEFAULT 0,
         registration_limit    INT UNSIGNED        NULL,
         guest_registration    TINYINT(1)          NOT NULL DEFAULT 0,
-        member_price          DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
+        one_slot_per_person   TINYINT(1)          NOT NULL DEFAULT 0,
+        member_price        DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
         nonmember_price       DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
         payment_mode          VARCHAR(20)         NOT NULL DEFAULT 'none',
         price_description     VARCHAR(255)        NULL,
@@ -44174,7 +44175,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.192',
+            'version'     => '1.5.194',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44182,7 +44183,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.192',
+            'version'     => '1.5.194',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44190,7 +44191,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.192',
+            'version'     => '1.5.194',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44198,7 +44199,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.192',
+            'version'     => '1.5.194',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44206,7 +44207,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.192',
+            'version'     => '1.5.194',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -56181,6 +56182,45 @@ function sp_slot_has_capacity( int $slot_id ): bool {
 }
 
 /**
+ * The slot this person already holds at an event, or 0.
+ *
+ * WHY: An event can be set to "one time slot per person" so a single person
+ *      can't book every hour of a run of one-on-one sessions. A slot's times
+ *      all fall on the event's own date, so one per event is one per day.
+ *      Members match on their account; guests match on email or on phone
+ *      digits, because the kiosk signs people up by phone and a guest may
+ *      give only one of the two.
+ *
+ * @param int    $event_id Event ID.
+ * @param int    $user_id  Member's user ID, or 0 for a guest.
+ * @param string $email    Guest email, may be empty.
+ * @param string $phone    Guest phone in any format, may be empty.
+ * @return int Slot ID already held, or 0.
+ */
+function sp_event_person_held_slot( int $event_id, int $user_id, string $email = '', string $phone = '' ): int {
+    global $wpdb;
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT slot_id, user_id, guest_email, guest_phone FROM {$wpdb->prefix}sp_event_registrations
+         WHERE event_id = %d AND slot_id IS NOT NULL AND status IN ('confirmed', 'waitlisted')",
+        $event_id
+    ) );
+    $email  = strtolower( trim( $email ) );
+    $digits = preg_replace( '/\D/', '', $phone );
+    foreach ( $rows as $row ) {
+        if ( $user_id && (int) $row->user_id === $user_id ) {
+            return (int) $row->slot_id;
+        }
+        if ( ! $user_id && '' !== $email && strtolower( (string) $row->guest_email ) === $email ) {
+            return (int) $row->slot_id;
+        }
+        if ( ! $user_id && strlen( $digits ) >= 7 && preg_replace( '/\D/', '', (string) $row->guest_phone ) === $digits ) {
+            return (int) $row->slot_id;
+        }
+    }
+    return 0;
+}
+
+/**
  * Format a slot's time range for display.
  *
  * WHY: Provides a human-readable time range like "10:00 AM – 11:00 AM"
@@ -57582,7 +57622,8 @@ add_action( 'admin_init', function () {
         'registration_enabled' => ! empty( $_POST['event_registration_enabled'] ) ? 1 : 0,
         'registration_limit'   => ! empty( $_POST['event_registration_limit'] ) ? (int) $_POST['event_registration_limit'] : null,
         'guest_registration'   => ! empty( $_POST['event_guest_registration'] ) ? 1 : 0,
-        'member_price'         => ! empty( $_POST['event_member_price'] ) ? number_format( (float) $_POST['event_member_price'], 2, '.', '' ) : '0.00',
+        'one_slot_per_person'  => ! empty( $_POST['event_one_slot_per_person'] ) ? 1 : 0,
+        'member_price'       => ! empty( $_POST['event_member_price'] ) ? number_format( (float) $_POST['event_member_price'], 2, '.', '' ) : '0.00',
         'nonmember_price'      => ! empty( $_POST['event_nonmember_price'] ) ? number_format( (float) $_POST['event_nonmember_price'], 2, '.', '' ) : '0.00',
         'payment_mode'         => in_array( $_POST['event_payment_mode'] ?? '', [ 'none', 'at_door', 'online', 'either' ], true )
                                   ? $_POST['event_payment_mode'] : 'none',
@@ -58395,6 +58436,20 @@ function sp_render_event_edit_page(): void {
                                 <button type="button" class="button sp-remove-slot sp-event-edit-remove-btn" aria-label="<?php echo esc_attr__( 'Remove this slot', 'societypress' ); ?>">&times;</button>
                             </div>
                         </template>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'One per person', 'societypress' ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="event_one_slot_per_person" value="1"
+                                <?php checked( $val( 'one_slot_per_person', 0 ), 1 ); ?>>
+                            <?php esc_html_e( 'Each person may sign up for only one time slot', 'societypress' ); ?>
+                        </label>
+                        <p class="description">
+                            <?php esc_html_e( 'Use this when slots are one-on-one help sessions, so one person can’t book every hour and others get a turn.', 'societypress' ); ?>
+                        </p>
                     </td>
                 </tr>
 
@@ -62607,6 +62662,7 @@ function sp_process_event_import( string $file_path, array $field_map ): array {
             'registration_enabled' => $parse_bool( $data['registration_enabled'] ?? '' ),
             'registration_limit'   => ! empty( $data['registration_limit'] ) ? (int) $data['registration_limit'] : null,
             'guest_registration'   => $parse_bool( $data['guest_registration'] ?? '' ),
+            'one_slot_per_person'  => $parse_bool( $data['one_slot_per_person'] ?? '' ),
             'member_price'         => ! empty( $data['member_price'] ) ? number_format( (float) $data['member_price'], 2, '.', '' ) : '0.00',
             'nonmember_price'      => ! empty( $data['nonmember_price'] ) ? number_format( (float) $data['nonmember_price'], 2, '.', '' ) : '0.00',
             'payment_mode'         => in_array( $data['payment_mode'] ?? '', [ 'none', 'at_door', 'online', 'either' ], true )
@@ -62841,6 +62897,7 @@ function sp_render_import_events_page(): void {
         'registration_enabled' => __( 'Registration Enabled (yes/no)', 'societypress' ),
         'registration_limit'   => __( 'Registration Limit', 'societypress' ),
         'guest_registration'   => __( 'Guest Registration (yes/no)', 'societypress' ),
+        'one_slot_per_person'  => __( 'One Time Slot Per Person (yes/no)', 'societypress' ),
         'member_price'         => __( 'Member Price', 'societypress' ),
         'nonmember_price'      => __( 'Non-Member Price', 'societypress' ),
         'payment_mode'         => __( 'Payment Mode', 'societypress' ),
@@ -64751,6 +64808,17 @@ function sp_render_event_detail( string $slug, array $settings ): void {
         $user_registered = ! empty( $user_slot_registrations ) && empty( sp_slots_get_by_event( (int) $event->id, true ) );
     }
 
+    // One slot per person and they already have one: list it, offer no more.
+    $sp_one_slot_held = ! empty( $event->one_slot_per_person ) && ! empty( $user_slot_registrations );
+
+    // Check-in at the door is by phone number, so a member with none on file
+    // is asked for one at signup (or ticks "I don't have a phone number").
+    $sp_member_needs_phone = false;
+    if ( is_user_logged_in() ) {
+        $sp_reg_member         = sp_get_member_by_user_id( get_current_user_id() );
+        $sp_member_needs_phone = ! $sp_reg_member || '' === sp_member_primary_phone( $sp_reg_member );
+    }
+
     // Load event time slots for display
     // WHY: If this event has time slots, we need them both for the detail display
     //      (showing available sessions) and the registration form (slot picker).
@@ -65148,6 +65216,9 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                         <?php endforeach; ?>
                                     </div>
                                 <?php endif; ?>
+                                <?php if ( $sp_one_slot_held ) : ?>
+                                    <p class="sp-reg-note"><?php esc_html_e( 'You already have a time this day. Each person may sign up for one time slot, so everyone gets a turn. To change times, cancel yours first.', 'societypress' ); ?></p>
+                                <?php else : ?>
                                 <?php if ( ! empty( $slot_display_data ) ) : ?>
                                     <?php
                                     // Filter out slots the user is already registered for
@@ -65173,6 +65244,17 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                         </select>
                                     </div>
                                     <?php endif; ?>
+                                <?php endif; ?>
+                                <?php if ( $sp_member_needs_phone ) : ?>
+                                <div class="sp-reg-form-row">
+                                    <label for="sp-reg-phone"><?php esc_html_e( 'Phone', 'societypress' ); ?> <span class="sp-required" aria-hidden="true">*</span></label>
+                                    <input type="tel" id="sp-reg-phone" class="sp-phone-input" placeholder="<?php echo esc_attr__( '(555) 555-1234', 'societypress' ); ?>">
+                                    <label class="sp-reg-no-phone">
+                                        <input type="checkbox" id="sp-reg-no-phone" class="sp-no-phone-toggle" data-phone="sp-reg-phone">
+                                        <?php esc_html_e( 'I don’t have a phone number', 'societypress' ); ?>
+                                    </label>
+                                    <p class="sp-reg-note"><?php esc_html_e( 'We use it to check you in at the door. It’s saved to your membership record.', 'societypress' ); ?></p>
+                                </div>
                                 <?php endif; ?>
                                 <div class="sp-reg-form-row">
                                     <label for="sp-reg-party-size"><?php esc_html_e( 'How many attending?', 'societypress' ); ?></label>
@@ -65255,6 +65337,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                     </button>
                                     <p class="sp-reg-note"><?php esc_html_e( 'Your place is confirmed when your check arrives.', 'societypress' ); ?></p>
                                 <?php endif; ?>
+                                <?php endif; // $sp_one_slot_held ?>
                                 <div class="sp-reg-message" id="sp-reg-message" style="display: none;" role="status" aria-live="polite"></div>
                             </div>
                         <?php elseif ( $event->guest_registration ) : ?>
@@ -65270,8 +65353,12 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                     <input type="email" id="sp-guest-email" required placeholder="<?php echo esc_attr__( 'your@email.com', 'societypress' ); ?>">
                                 </div>
                                 <div class="sp-reg-form-row">
-                                    <label for="sp-guest-phone"><?php esc_html_e( 'Phone', 'societypress' ); ?> <span class="sp-reg-optional"><?php esc_html_e( '(optional)', 'societypress' ); ?></span></label>
-                                    <input type="tel" id="sp-guest-phone" placeholder="<?php echo esc_attr__( '(555) 555-1234', 'societypress' ); ?>">
+                                    <label for="sp-guest-phone"><?php esc_html_e( 'Phone', 'societypress' ); ?> <span class="sp-required" aria-hidden="true">*</span></label>
+                                    <input type="tel" id="sp-guest-phone" class="sp-phone-input" placeholder="<?php echo esc_attr__( '(555) 555-1234', 'societypress' ); ?>">
+                                    <label class="sp-reg-no-phone">
+                                        <input type="checkbox" id="sp-guest-no-phone" class="sp-no-phone-toggle" data-phone="sp-guest-phone">
+                                        <?php esc_html_e( 'I don’t have a phone number', 'societypress' ); ?>
+                                    </label>
                                 </div>
                                 <?php if ( ! empty( $slot_display_data ) ) : ?>
                                     <div class="sp-reg-form-row">
@@ -65760,7 +65847,30 @@ function sp_events_frontend_scripts(): void {
         //      pay_method parameter tells the server whether to create a Stripe
         //      Checkout Session or just register normally. If Stripe returns a
         //      checkout URL, we redirect there; otherwise we show confirmation.
+        document.querySelectorAll('.sp-no-phone-toggle').forEach(function(box) {
+            box.addEventListener('change', function() {
+                var input = document.getElementById(box.getAttribute('data-phone'));
+                if (input) { input.disabled = box.checked; if (box.checked) { input.value = ''; } }
+            });
+        });
+
         function handleRegistration(btn, extraFields) {
+            // Phone is required unless "I don't have a phone number" is ticked.
+            var spForm  = btn.closest('.sp-reg-form');
+            var spPhone = spForm ? spForm.querySelector('.sp-phone-input') : null;
+            if (spPhone) {
+                var spNoPhone = spForm.querySelector('.sp-no-phone-toggle');
+                extraFields = extraFields || {};
+                if (spNoPhone && spNoPhone.checked) {
+                    extraFields.no_phone = 1;
+                } else if (spPhone.value.replace(/\D/g, '').length < 7) {
+                    showRegMsg('<?php echo esc_js( __( 'Please enter your phone number, or tick “I don’t have a phone number.”', 'societypress' ) ); ?>', 'error');
+                    spPhone.focus();
+                    return;
+                } else if (spPhone.id === 'sp-reg-phone') {
+                    extraFields.member_phone = spPhone.value.trim();
+                }
+            }
             var eventId   = btn.getAttribute('data-event-id');
             var payMethod = btn.getAttribute('data-pay-method') || 'none';
             var btnText   = btn.textContent;
@@ -66184,6 +66294,11 @@ function sp_ajax_register_for_event(): void {
             wp_send_json_error( __( 'Please provide your name and email address.', 'societypress' ) );
         }
 
+        // Check-in at the door is by phone number.
+        if ( strlen( preg_replace( '/\D/', '', $guest_phone ) ) < 7 && empty( $_POST['no_phone'] ) ) {
+            wp_send_json_error( __( 'Please enter your phone number, or tick “I don’t have a phone number.”', 'societypress' ) );
+        }
+
         // Prevent duplicate guest registration by email for the same event+slot
         // WHY: If event has slots, a guest CAN register for multiple different
         //      slots (e.g., morning and afternoon). But they can't double-register
@@ -66208,6 +66323,17 @@ function sp_ajax_register_for_event(): void {
             }
         }
     } else {
+        // A member with no phone on file gives one here, saved to their record,
+        // so they can check in at the door by phone like everyone else.
+        $sp_reg_member = sp_get_member_by_user_id( get_current_user_id() );
+        if ( $sp_reg_member && '' === sp_member_primary_phone( $sp_reg_member ) && empty( $_POST['no_phone'] ) ) {
+            $member_phone = sanitize_text_field( wp_unslash( $_POST['member_phone'] ?? '' ) );
+            if ( strlen( preg_replace( '/\D/', '', $member_phone ) ) < 7 ) {
+                wp_send_json_error( __( 'Please enter your phone number, or tick “I don’t have a phone number.”', 'societypress' ) );
+            }
+            $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $member_phone, 0, 30 ) ], [ 'id' => $sp_reg_member->id ] );
+        }
+
         // Prevent duplicate member registration for the same event+slot
         // WHY: Same logic as guests — members can register for multiple slots
         //      of the same event, but not the same slot twice.
@@ -66229,6 +66355,14 @@ function sp_ajax_register_for_event(): void {
             if ( $existing_member ) {
                 wp_send_json_error( __( 'You are already registered for this event.', 'societypress' ) );
             }
+        }
+    }
+
+    // One slot per person: refuse a second, different slot at the same event.
+    if ( $slot_id && ! empty( $event->one_slot_per_person ) ) {
+        $held = sp_event_person_held_slot( $event_id, $is_guest ? 0 : get_current_user_id(), $guest_email, $guest_phone );
+        if ( $held && $held !== $slot_id ) {
+            wp_send_json_error( __( 'You already have a time this day. Each person may sign up for one time slot, so everyone gets a turn.', 'societypress' ) );
         }
     }
 
@@ -70479,6 +70613,27 @@ function sp_get_member_by_user_id( int $user_id ): ?object {
 }
 
 /**
+ * The first phone number on a member's record, or ''.
+ *
+ * WHY: Members can have a home phone, a cell, a work phone and more. Anything
+ *      that only needs "a number to reach or recognise them by" — kiosk
+ *      check-in, the signup form deciding whether to ask — takes the first one
+ *      filled in. Pass a decrypted row (sp_get_member_by_user_id() returns one).
+ *
+ * @param object $member Decrypted sp_members row.
+ * @return string
+ */
+function sp_member_primary_phone( object $member ): string {
+    foreach ( [ 'phone', 'cell', 'work_phone', 'alt_phone' ] as $col ) {
+        $val = trim( (string) ( $member->$col ?? '' ) );
+        if ( '' !== $val ) {
+            return $val;
+        }
+    }
+    return '';
+}
+
+/**
  * Check if a WordPress user is a society member.
  *
  * WHY: Quick boolean check for template conditionals and access control.
@@ -73030,6 +73185,7 @@ function sp_ajax_regenerate_occurrences(): void {
             'registration_enabled' => $parent->registration_enabled,
             'registration_limit'   => $parent->registration_limit,
             'guest_registration'   => $parent->guest_registration,
+            'one_slot_per_person'  => $parent->one_slot_per_person,
             'member_price'         => $parent->member_price,
             'nonmember_price'      => $parent->nonmember_price,
             'payment_mode'         => $parent->payment_mode,

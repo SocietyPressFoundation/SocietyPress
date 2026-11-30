@@ -20,6 +20,13 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.198] — 2026-11-29
+
+### Changed
+- Stripe's payment pages (events, kiosk QR code, donations, dues and the
+  rest) no longer offer Link or the Klarna and bank offers that come with
+  it. People pay by card, Apple Pay or Google Pay.
+
 ## [1.5.197] — 2026-11-29
 
 ### Added

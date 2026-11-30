@@ -20,6 +20,25 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.195] — 2026-11-29
+
+### Added
+- Kiosks: a **Check-in schedule**. Pick an iPad and an event, or every
+  repeat of an event, and on the day the iPad switches itself to check-in
+  30 minutes before the start and back when it ends.
+- Kiosks: **Volunteer PINs**. Give a person their own 4-digit PIN. It opens
+  the volunteer screen on any iPad, where they can switch modes or check
+  someone in by name. Give a new PIN or turn one off at any time, and the
+  site records who did what.
+- Kiosks: a new job, "Sign up for classes and events."
+- Behind the scenes, the connections the iPad app uses: the list of events
+  open for sign-up (Committee only events never appear; Members only events
+  need the emailed code), sign-up with the waitlist when full, check-in by
+  phone number or email, and the volunteer screen. Five wrong PINs lock an
+  iPad's volunteer screen for 15 minutes.
+- Ticking "Send me news" on the iPad adds the person to the public mailing
+  list, which still asks them to confirm by email first.
+
 ## [1.5.194] — 2026-11-29
 
 ### Changed

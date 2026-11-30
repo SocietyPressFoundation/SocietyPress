@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.194
+ * Version:     1.5.195
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.194' );
+define( 'SOCIETYPRESS_VERSION', '1.5.195' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1338,6 +1338,11 @@ function sp_create_tables(): void {
         payment_method  VARCHAR(50)         NULL,
         payment_date    DATETIME            NULL,
         attended        TINYINT(1)          NULL,
+        walk_in         TINYINT(1)          NOT NULL DEFAULT 0,
+        checked_in_at   DATETIME            NULL,
+        checked_in_via  VARCHAR(20)         NULL,
+        checked_in_by   BIGINT(20) UNSIGNED NULL,
+        kiosk_action_id VARCHAR(36)         NULL,
         notes           TEXT                NULL,
         registered_at   DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1345,7 +1350,8 @@ function sp_create_tables(): void {
         KEY event_id (event_id),
         KEY slot_id (slot_id),
         KEY user_id (user_id),
-        KEY status (status)
+        KEY status (status),
+        KEY kiosk_action_id (kiosk_action_id)
     ) {$charset_collate};" );
 
     // ========================================================================
@@ -3488,6 +3494,35 @@ function sp_create_tables(): void {
         PRIMARY KEY (id),
         KEY code_hash (code_hash),
         KEY kiosk_device_id (kiosk_device_id)
+    ) {$charset_collate};" );
+
+    // Volunteer PINs unlock the kiosk's volunteer screen (switching modes,
+    // checking someone in by name). One per person, so the kiosk can record
+    // who did what and one PIN can be turned off when a volunteer leaves.
+    dbDelta( "CREATE TABLE {$prefix}kiosk_pins (
+        id              BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id         BIGINT(20) UNSIGNED NOT NULL,
+        pin_hash        CHAR(64)            NOT NULL,
+        status          VARCHAR(20)         NOT NULL DEFAULT 'active',
+        created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_used_at    DATETIME            NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY user_id (user_id),
+        KEY pin_hash (pin_hash)
+    ) {$charset_collate};" );
+
+    // Which iPad switches itself to check-in for which event. include_repeats
+    // covers every occurrence of a repeating event, so a monthly workshop is
+    // set up once rather than every month.
+    dbDelta( "CREATE TABLE {$prefix}kiosk_assignments (
+        id              BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        kiosk_device_id BIGINT(20) UNSIGNED NOT NULL,
+        event_id        BIGINT(20) UNSIGNED NOT NULL,
+        include_repeats TINYINT(1)          NOT NULL DEFAULT 0,
+        created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY kiosk_device_id (kiosk_device_id),
+        KEY event_id (event_id)
     ) {$charset_collate};" );
 
 
@@ -44175,7 +44210,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.194',
+            'version'     => '1.5.195',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44183,7 +44218,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.194',
+            'version'     => '1.5.195',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44191,7 +44226,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.194',
+            'version'     => '1.5.195',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44199,7 +44234,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.194',
+            'version'     => '1.5.195',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44207,7 +44242,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.194',
+            'version'     => '1.5.195',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -96680,14 +96715,28 @@ add_action( 'init', function () {
         exit;
     }
 
+    $result = sp_subscriber_add( $email, $name, 'signup_form' );
+    wp_safe_redirect( add_query_arg( 'sp_sub_msg', 'already' === $result ? 'already' : 'check_email', $redirect ) );
+    exit;
+}, 5 );
+
+/**
+ * Put someone on the public mailing list, pending their emailed confirmation.
+ *
+ * WHY shared: the subscribe form and the kiosk's "Send me news" box must
+ * follow the same double opt-in, so no path adds a confirmed address
+ * without the person clicking the link.
+ *
+ * @return string 'already' if confirmed before, otherwise 'sent'.
+ */
+function sp_subscriber_add( string $email, string $name, string $source ): string {
     global $wpdb;
     $t        = $wpdb->prefix . 'sp_subscribers';
     $existing = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE email = %s", $email ) );
 
     // Already confirmed — don't re-send, just reassure them.
     if ( $existing && $existing->status === 'confirmed' ) {
-        wp_safe_redirect( add_query_arg( 'sp_sub_msg', 'already', $redirect ) );
-        exit;
+        return 'already';
     }
 
     $confirm_token = sp_subscriber_token();
@@ -96708,16 +96757,15 @@ add_action( 'init', function () {
             'status'            => 'pending',
             'confirm_token'     => $confirm_token,
             'unsubscribe_token' => sp_subscriber_token(),
-            'source'            => 'signup_form',
+            'source'            => $source,
             'ip_address'        => sp_get_remote_ip(),
             'created_at'        => current_time( 'mysql' ),
         ] );
     }
 
     sp_subscriber_send_confirmation( $email, $confirm_token );
-    wp_safe_redirect( add_query_arg( 'sp_sub_msg', 'check_email', $redirect ) );
-    exit;
-}, 5 );
+    return 'sent';
+}
 
 /**
  * Handle the confirmation link click (?sp_confirm_subscription=TOKEN).
@@ -149281,9 +149329,10 @@ function sp_privacy_erase_ai_data( string $email_address, int $page = 1 ): array
  */
 function sp_kiosk_jobs(): array {
     return [
-        'events'  => __( 'Event check-in and walk-in registration', 'societypress' ),
+        'classes' => __( 'Sign up for classes and events', 'societypress' ),
         'library' => __( 'Library visitor sign-in', 'societypress' ),
         'members' => __( 'Join or renew membership', 'societypress' ),
+        'events'  => __( 'Check-in at an event, with walk-ins', 'societypress' ),
     ];
 }
 
@@ -149363,12 +149412,115 @@ function sp_kiosk_permission( WP_REST_Request $request, string $job = '' ) {
 }
 
 /**
+ * Keyed hash of a volunteer PIN.
+ *
+ * WHY keyed: there are only 10,000 four-digit PINs, so a plain hash in a
+ * copied database is reversed instantly. Keying it with the site's secret
+ * salt means a database copy alone gives nothing away.
+ */
+function sp_kiosk_pin_hash( string $pin ): string {
+    return hash_hmac( 'sha256', $pin, wp_salt( 'auth' ) );
+}
+
+/**
+ * Give a person a new random PIN, replacing any old one. Returns the PIN.
+ *
+ * WHY the site picks it: people choose 1234 and birthdays. A random PIN that
+ * no other active volunteer holds also lets the PIN alone say who it is.
+ */
+function sp_kiosk_new_pin( int $user_id ): string {
+    global $wpdb;
+    $table  = $wpdb->prefix . 'sp_kiosk_pins';
+    $taken  = $wpdb->get_col( $wpdb->prepare( "SELECT pin_hash FROM {$table} WHERE status = 'active' AND user_id <> %d", $user_id ) );
+    $taken  = array_flip( $taken );
+    do {
+        $pin = str_pad( (string) random_int( 0, 9999 ), 4, '0', STR_PAD_LEFT );
+    } while ( isset( $taken[ sp_kiosk_pin_hash( $pin ) ] ) || preg_match( '/^(\d)\1{3}$|^(0123|1234|2345|3456|4567|5678|6789|9876|4321)$/', $pin ) );
+
+    $wpdb->query( $wpdb->prepare(
+        "INSERT INTO {$table} (user_id, pin_hash, status, created_at) VALUES (%d, %s, 'active', %s)
+         ON DUPLICATE KEY UPDATE pin_hash = VALUES(pin_hash), status = 'active', created_at = VALUES(created_at), last_used_at = NULL",
+        $user_id, sp_kiosk_pin_hash( $pin ), current_time( 'mysql', true )
+    ) );
+    return $pin;
+}
+
+/**
+ * The volunteer a PIN belongs to, or 0.
+ */
+function sp_kiosk_pin_user( string $pin ): int {
+    global $wpdb;
+    $pin = preg_replace( '/\D/', '', $pin );
+    if ( 4 !== strlen( $pin ) ) {
+        return 0;
+    }
+    return (int) $wpdb->get_var( $wpdb->prepare(
+        "SELECT user_id FROM {$wpdb->prefix}sp_kiosk_pins WHERE pin_hash = %s AND status = 'active'",
+        sp_kiosk_pin_hash( $pin )
+    ) );
+}
+
+/**
+ * When an event's check-in runs, as [ start, end ] timestamps.
+ *
+ * WHY 30 minutes early: people arrive before the start, and the iPad should
+ * already be on the check-in screen when they do. For an event with time
+ * slots the window runs from before the first slot to the end of the last.
+ */
+function sp_kiosk_checkin_window( object $event ): array {
+    $tz    = wp_timezone();
+    $date  = (string) $event->event_date;
+    $times = [];
+    foreach ( sp_slots_get_by_event( (int) $event->id, true ) as $slot ) {
+        $times[] = [ (string) $slot->start_time, (string) $slot->end_time ];
+    }
+    $starts = array_filter( array_merge( [ (string) $event->start_time ], array_column( $times, 0 ) ) );
+    $ends   = array_filter( array_merge( [ (string) $event->end_time ], array_column( $times, 1 ) ) );
+
+    if ( ! $starts ) {
+        // An all-day event checks in all day.
+        $day = new DateTimeImmutable( $date . ' 00:00:00', $tz );
+        return [ $day->getTimestamp(), $day->modify( '+1 day' )->getTimestamp() - 1 ];
+    }
+    $start = ( new DateTimeImmutable( $date . ' ' . min( $starts ), $tz ) )->getTimestamp() - 30 * MINUTE_IN_SECONDS;
+    $end   = $ends
+        ? ( new DateTimeImmutable( $date . ' ' . max( $ends ), $tz ) )->getTimestamp()
+        : $start + 30 * MINUTE_IN_SECONDS + 2 * HOUR_IN_SECONDS;
+    return [ $start, $end ];
+}
+
+/**
+ * The event this iPad should be checking people in to right now, or null.
+ */
+function sp_kiosk_scheduled_event( object $device, ?int $now = null ): ?object {
+    global $wpdb;
+    $now    = $now ?? time();
+    $events = $wpdb->prefix . 'sp_events';
+    $today  = wp_date( 'Y-m-d', $now );
+    $rows   = $wpdb->get_results( $wpdb->prepare(
+        "SELECT e.* FROM {$wpdb->prefix}sp_kiosk_assignments a
+         JOIN {$events} e ON e.id = a.event_id OR ( a.include_repeats = 1 AND e.recurrence_parent_id = a.event_id )
+         WHERE a.kiosk_device_id = %d AND e.event_date = %s AND e.status = 'scheduled'
+         ORDER BY e.start_time",
+        $device->id, $today
+    ) );
+    foreach ( $rows as $event ) {
+        [ $start, $end ] = sp_kiosk_checkin_window( $event );
+        if ( $now >= $start && $now <= $end ) {
+            return $event;
+        }
+    }
+    return null;
+}
+
+/**
  * What the app needs to draw itself for this kiosk.
  */
 function sp_kiosk_config( object $device ): array {
     $settings = sp_settings();
     $logo_id  = (int) get_theme_mod( 'custom_logo' );
     $jobs     = array_values( array_intersect( array_keys( sp_kiosk_jobs() ), explode( ',', (string) $device->modules_enabled ) ) );
+    $scheduled = sp_kiosk_scheduled_event( $device );
 
     return [
         'kiosk_id'     => (int) $device->id,
@@ -149379,6 +149531,11 @@ function sp_kiosk_config( object $device ): array {
         'jobs'         => $jobs,
         'attended'     => (bool) $device->attended,
         'idle_seconds' => max( 30, (int) $device->idle_seconds ),
+        // The schedule's choice of mode. A volunteer can override it on the
+        // iPad; the app asks again every minute, so the schedule takes back
+        // over when the event window opens or closes.
+        'scheduled_mode'     => $scheduled && in_array( 'events', $jobs, true ) ? 'checkin' : 'library',
+        'scheduled_event_id' => $scheduled && in_array( 'events', $jobs, true ) ? (int) $scheduled->id : 0,
         'api_version'  => 1,
     ];
 }
@@ -149474,6 +149631,54 @@ function sp_handle_kiosks_post(): void {
         ] );
         $id = (int) $wpdb->insert_id;
         sp_audit( 'kiosk_added', sprintf( 'Kiosk "%s" added', $name ), 'kiosk', $id );
+    } elseif ( 'pin_new' === $do ) {
+        check_admin_referer( 'sp_kiosk_pin_new' );
+        $user_id = (int) ( $_POST['pin_user_id'] ?? 0 );
+        $user    = $user_id ? get_userdata( $user_id ) : false;
+        if ( ! $user ) {
+            sp_screen_post_error( __( 'Choose a person to give a PIN to.', 'societypress' ) );
+            return;
+        }
+        $pin = sp_kiosk_new_pin( $user_id );
+        sp_audit( 'kiosk_pin_set', sprintf( 'Kiosk PIN set for %s', $user->display_name ), 'user', $user_id );
+        // Shown once, from a per-user transient for the same reason as codes.
+        set_transient( 'sp_kiosk_pin_' . get_current_user_id(), [ 'name' => $user->display_name, 'pin' => $pin ], 10 * MINUTE_IN_SECONDS );
+        wp_safe_redirect( add_query_arg( 'sp_kiosk_msg', 'pin', $back ) );
+        exit;
+    } elseif ( 'pin_off' === $do ) {
+        $user_id = (int) ( $_POST['pin_user_id'] ?? 0 );
+        check_admin_referer( 'sp_kiosk_pin_off_' . $user_id );
+        $wpdb->update( $wpdb->prefix . 'sp_kiosk_pins', [ 'status' => 'off' ], [ 'user_id' => $user_id ] );
+        $user = get_userdata( $user_id );
+        sp_audit( 'kiosk_pin_off', sprintf( 'Kiosk PIN turned off for %s', $user ? $user->display_name : '#' . $user_id ), 'user', $user_id );
+        wp_safe_redirect( add_query_arg( 'sp_kiosk_msg', 'pin_off', $back ) );
+        exit;
+    } elseif ( 'assign' === $do ) {
+        check_admin_referer( 'sp_kiosk_assign' );
+        $id    = (int) ( $_POST['assign_kiosk_id'] ?? 0 );
+        $event = $wpdb->get_row( $wpdb->prepare( "SELECT id, title, recurrence_parent_id FROM {$wpdb->prefix}sp_events WHERE id = %d", (int) ( $_POST['assign_event_id'] ?? 0 ) ) );
+        if ( ! $id || ! $event || ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d", $id ) ) ) {
+            sp_screen_post_error( __( 'Choose an iPad and an event.', 'societypress' ) );
+            return;
+        }
+        $repeats = ! empty( $_POST['assign_repeats'] ) ? 1 : 0;
+        // "Every time it repeats" hangs off the series, whichever date was picked.
+        $event_id = $repeats && $event->recurrence_parent_id ? (int) $event->recurrence_parent_id : (int) $event->id;
+        $wpdb->insert( $wpdb->prefix . 'sp_kiosk_assignments', [
+            'kiosk_device_id' => $id,
+            'event_id'        => $event_id,
+            'include_repeats' => $repeats,
+            'created_at'      => current_time( 'mysql', true ),
+        ] );
+        sp_audit( 'kiosk_assigned', sprintf( 'Kiosk #%d set to check in "%s"', $id, $event->title ), 'kiosk', $id );
+        wp_safe_redirect( add_query_arg( 'sp_kiosk_msg', 'assigned', $back ) );
+        exit;
+    } elseif ( 'unassign' === $do ) {
+        $aid = (int) ( $_POST['assignment_id'] ?? 0 );
+        check_admin_referer( 'sp_kiosk_unassign_' . $aid );
+        $wpdb->delete( $wpdb->prefix . 'sp_kiosk_assignments', [ 'id' => $aid ] );
+        wp_safe_redirect( $back );
+        exit;
     } elseif ( 'code' === $do || 'remove' === $do ) {
         $id = (int) ( $_POST['kiosk_id'] ?? 0 );
         check_admin_referer( 'sp_kiosk_' . $do . '_' . $id );
@@ -149483,6 +149688,7 @@ function sp_handle_kiosks_post(): void {
         }
         if ( 'remove' === $do ) {
             $wpdb->delete( $wpdb->prefix . 'sp_kiosk_pairing_codes', [ 'kiosk_device_id' => $id ] );
+            $wpdb->delete( $wpdb->prefix . 'sp_kiosk_assignments', [ 'kiosk_device_id' => $id ] );
             $wpdb->delete( $table, [ 'id' => $id ] );
             sp_audit( 'kiosk_removed', sprintf( 'Kiosk "%s" removed', $device->name ), 'kiosk', $id );
             wp_safe_redirect( add_query_arg( 'sp_kiosk_msg', 'removed', $back ) );
@@ -149517,6 +149723,32 @@ function sp_render_kiosks_page(): void {
         delete_transient( 'sp_kiosk_code_' . get_current_user_id() );
     }
     $dt_fmt = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+    $pin_shown = 'pin' === $msg ? get_transient( 'sp_kiosk_pin_' . get_current_user_id() ) : false;
+    if ( $pin_shown ) {
+        delete_transient( 'sp_kiosk_pin_' . get_current_user_id() );
+    }
+    $pins = $wpdb->get_results(
+        "SELECT p.user_id, p.last_used_at, u.display_name FROM {$wpdb->prefix}sp_kiosk_pins p
+         JOIN {$wpdb->users} u ON u.ID = p.user_id
+         WHERE p.status = 'active' ORDER BY u.display_name"
+    );
+    $people = $wpdb->get_results(
+        "SELECT user_id, first_name, last_name FROM {$wpdb->prefix}sp_members
+         WHERE status = 'active' AND user_id > 0 ORDER BY last_name, first_name"
+    );
+    $assignments = $wpdb->get_results(
+        "SELECT a.id, a.include_repeats, d.name AS kiosk_name, e.title, e.event_date, e.start_time
+         FROM {$wpdb->prefix}sp_kiosk_assignments a
+         JOIN {$wpdb->prefix}sp_kiosk_devices d ON d.id = a.kiosk_device_id
+         JOIN {$wpdb->prefix}sp_events e ON e.id = a.event_id
+         ORDER BY e.event_date, e.start_time"
+    );
+    $upcoming = $wpdb->get_results( $wpdb->prepare(
+        "SELECT id, title, event_date, start_time, recurrence_parent_id, recurrence_rule FROM {$wpdb->prefix}sp_events
+         WHERE status = 'scheduled' AND event_date >= %s AND event_date <= %s AND visibility <> 'committee_only'
+         ORDER BY event_date, start_time LIMIT 300",
+        wp_date( 'Y-m-d' ), wp_date( 'Y-m-d', strtotime( '+180 days' ) )
+    ) );
     ?>
     <div class="wrap">
         <h1><?php esc_html_e( 'Kiosks', 'societypress' ); ?></h1>
@@ -149535,6 +149767,18 @@ function sp_render_kiosks_page(): void {
             </div>
         <?php elseif ( 'code' === $msg ) : ?>
             <div class="notice notice-warning"><p><?php esc_html_e( 'That pairing code has already been shown. Click “New pairing code” to get another.', 'societypress' ); ?></p></div>
+        <?php elseif ( is_array( $pin_shown ) ) : ?>
+            <div class="notice notice-success sp-kiosk-code">
+                <p><?php printf( /* translators: %s: person's name */ esc_html__( '%s’s volunteer PIN is:', 'societypress' ), esc_html( $pin_shown['name'] ) ); ?></p>
+                <p class="sp-kiosk-code__digits"><?php echo esc_html( $pin_shown['pin'] ); ?></p>
+                <p><?php esc_html_e( 'Write it down and give it to them. It won’t be shown again; if they forget it, click “New PIN” next to their name.', 'societypress' ); ?></p>
+            </div>
+        <?php elseif ( 'pin' === $msg ) : ?>
+            <div class="notice notice-warning"><p><?php esc_html_e( 'That PIN has already been shown. Click “New PIN” next to the person’s name to get another.', 'societypress' ); ?></p></div>
+        <?php elseif ( 'pin_off' === $msg ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'PIN turned off. It no longer opens the volunteer screen on any iPad.', 'societypress' ); ?></p></div>
+        <?php elseif ( 'assigned' === $msg ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Saved. The iPad will switch to check-in 30 minutes before the event starts.', 'societypress' ); ?></p></div>
         <?php endif; ?>
 
         <?php if ( $devices ) : ?>
@@ -149618,6 +149862,658 @@ function sp_render_kiosks_page(): void {
             </table>
             <p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Add iPad and get pairing code', 'societypress' ); ?></button></p>
         </form>
+
+        <?php if ( $devices ) : ?>
+        <h2><?php esc_html_e( 'Check-in schedule', 'societypress' ); ?></h2>
+        <p class="description"><?php esc_html_e( 'Pick an iPad and an event. On the day, the iPad switches itself to check-in 30 minutes before the event starts, and back when it ends. A volunteer can still switch it by hand with their PIN.', 'societypress' ); ?></p>
+        <?php if ( $assignments ) : ?>
+            <table class="wp-list-table widefat fixed striped">
+                <thead><tr>
+                    <th><?php esc_html_e( 'iPad', 'societypress' ); ?></th>
+                    <th><?php esc_html_e( 'Event', 'societypress' ); ?></th>
+                    <th><?php esc_html_e( 'Actions', 'societypress' ); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ( $assignments as $a ) : ?>
+                    <tr>
+                        <td><?php echo esc_html( $a->kiosk_name ); ?></td>
+                        <td>
+                            <strong><?php echo esc_html( $a->title ); ?></strong><br>
+                            <span class="description"><?php echo $a->include_repeats ? esc_html__( 'Every time it repeats', 'societypress' ) : esc_html( wp_date( get_option( 'date_format' ), strtotime( $a->event_date . ' 12:00:00' ) ) ); ?></span>
+                        </td>
+                        <td>
+                            <form method="post" class="sp-inline-form">
+                                <input type="hidden" name="sp_kiosk_action" value="unassign">
+                                <input type="hidden" name="assignment_id" value="<?php echo (int) $a->id; ?>">
+                                <?php wp_nonce_field( 'sp_kiosk_unassign_' . (int) $a->id ); ?>
+                                <button type="submit" class="button-link-delete"><?php esc_html_e( 'Remove', 'societypress' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+        <form method="post">
+            <input type="hidden" name="sp_kiosk_action" value="assign">
+            <?php wp_nonce_field( 'sp_kiosk_assign' ); ?>
+            <table class="form-table">
+                <tr>
+                    <th scope="row"><label for="sp-assign-kiosk"><?php esc_html_e( 'iPad', 'societypress' ); ?></label></th>
+                    <td><select id="sp-assign-kiosk" name="assign_kiosk_id">
+                        <?php foreach ( $devices as $d ) : ?>
+                            <option value="<?php echo (int) $d->id; ?>"><?php echo esc_html( $d->name ); ?></option>
+                        <?php endforeach; ?>
+                    </select></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="sp-assign-event"><?php esc_html_e( 'Event', 'societypress' ); ?></label></th>
+                    <td><select id="sp-assign-event" name="assign_event_id">
+                        <option value=""><?php echo esc_html( '— ' . __( 'Choose an event', 'societypress' ) . ' —' ); ?></option>
+                        <?php foreach ( $upcoming as $e ) : ?>
+                            <option value="<?php echo (int) $e->id; ?>"><?php echo esc_html( wp_date( get_option( 'date_format' ), strtotime( $e->event_date . ' 12:00:00' ) ) . ' — ' . $e->title ); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <label class="sp-block-mb-6"><input type="checkbox" name="assign_repeats" value="1"> <?php esc_html_e( 'And every time this event repeats', 'societypress' ); ?></label></td>
+                </tr>
+            </table>
+            <p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Add to schedule', 'societypress' ); ?></button></p>
+        </form>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Volunteer PINs', 'societypress' ); ?></h2>
+        <p class="description"><?php esc_html_e( 'A volunteer’s PIN opens the volunteer screen on any iPad: switch between library and check-in, or check someone in by name. Each volunteer has their own, so the iPad records who did what.', 'societypress' ); ?></p>
+        <?php if ( $pins ) : ?>
+            <table class="wp-list-table widefat fixed striped">
+                <thead><tr>
+                    <th><?php esc_html_e( 'Volunteer', 'societypress' ); ?></th>
+                    <th><?php esc_html_e( 'Last used', 'societypress' ); ?></th>
+                    <th><?php esc_html_e( 'Actions', 'societypress' ); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ( $pins as $pin_row ) : ?>
+                    <tr>
+                        <td><?php echo esc_html( $pin_row->display_name ); ?></td>
+                        <td><?php echo $pin_row->last_used_at ? esc_html( wp_date( $dt_fmt, strtotime( $pin_row->last_used_at . ' UTC' ) ) ) : esc_html__( 'Not yet', 'societypress' ); ?></td>
+                        <td>
+                            <form method="post" class="sp-inline-form" data-sp-confirm="<?php echo esc_attr__( 'Give this person a new PIN? Their old one stops working.', 'societypress' ); ?>">
+                                <input type="hidden" name="sp_kiosk_action" value="pin_new">
+                                <input type="hidden" name="pin_user_id" value="<?php echo (int) $pin_row->user_id; ?>">
+                                <?php wp_nonce_field( 'sp_kiosk_pin_new' ); ?>
+                                <button type="submit" class="button"><?php esc_html_e( 'New PIN', 'societypress' ); ?></button>
+                            </form>
+                            <form method="post" class="sp-inline-form" data-sp-confirm="<?php echo esc_attr__( 'Turn off this PIN? It stops working on every iPad right away.', 'societypress' ); ?>">
+                                <input type="hidden" name="sp_kiosk_action" value="pin_off">
+                                <input type="hidden" name="pin_user_id" value="<?php echo (int) $pin_row->user_id; ?>">
+                                <?php wp_nonce_field( 'sp_kiosk_pin_off_' . (int) $pin_row->user_id ); ?>
+                                <button type="submit" class="button-link-delete"><?php esc_html_e( 'Turn off', 'societypress' ); ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+        <form method="post">
+            <input type="hidden" name="sp_kiosk_action" value="pin_new">
+            <?php wp_nonce_field( 'sp_kiosk_pin_new' ); ?>
+            <p>
+                <label for="sp-pin-user" class="screen-reader-text"><?php esc_html_e( 'Person', 'societypress' ); ?></label>
+                <select id="sp-pin-user" name="pin_user_id">
+                    <option value=""><?php echo esc_html( '— ' . __( 'Choose a person', 'societypress' ) . ' —' ); ?></option>
+                    <?php foreach ( $people as $person ) : ?>
+                        <option value="<?php echo (int) $person->user_id; ?>"><?php echo esc_html( trim( $person->last_name . ', ' . $person->first_name, ', ' ) ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="button button-primary"><?php esc_html_e( 'Give a PIN', 'societypress' ); ?></button>
+            </p>
+        </form>
     </div>
     <?php
 }
+
+// ============================================================================
+// iPAD KIOSK — class sign-up, check-in and the volunteer screen
+//
+// WHY its own endpoints rather than the website's signup handler: that one
+// trusts a logged-in browser session and a nonce. A kiosk has neither; it has
+// its paired pass, and anything member-only rides on an emailed one-time code
+// (docs/KIOSK-SPEC.md, decisions 6–18).
+// ============================================================================
+
+/**
+ * Digits only, for comparing phone numbers typed any which way.
+ */
+function sp_kiosk_digits( string $phone ): string {
+    return preg_replace( '/\D/', '', $phone );
+}
+
+/**
+ * "Mary S." — enough for a person to spot their own name, too little to
+ * learn a stranger's from a number typed at random.
+ */
+function sp_kiosk_short_name( string $first, string $last ): string {
+    $first = trim( $first );
+    $last  = trim( $last );
+    return trim( $first . ( '' !== $last ? ' ' . mb_substr( $last, 0, 1 ) . '.' : '' ) );
+}
+
+/**
+ * The kiosk's view of one event: what the sign-up and check-in screens need.
+ */
+function sp_kiosk_event_payload( object $event ): array {
+    global $wpdb;
+    $confirmed = (int) $wpdb->get_var( $wpdb->prepare(
+        "SELECT COALESCE(SUM(party_size), 0) FROM {$wpdb->prefix}sp_event_registrations WHERE event_id = %d AND status = 'confirmed'",
+        $event->id
+    ) );
+    $left  = $event->registration_limit ? max( 0, (int) $event->registration_limit - $confirmed ) : null;
+    $slots = [];
+    foreach ( sp_slots_get_by_event( (int) $event->id, true ) as $slot ) {
+        $remaining = sp_slot_get_remaining_capacity( (int) $slot->id );
+        $slots[]   = [
+            'id'          => (int) $slot->id,
+            'time_range'  => sp_slot_format_time_range( $slot ),
+            'description' => (string) $slot->description,
+            'spots_left'  => $remaining,
+            'full'        => null !== $remaining && $remaining < 1,
+        ];
+    }
+    return [
+        'id'                  => (int) $event->id,
+        'title'               => wp_strip_all_tags( (string) $event->title ),
+        'date'                => (string) $event->event_date,
+        'date_label'          => wp_date( get_option( 'date_format' ), strtotime( $event->event_date . ' 12:00:00' ) ),
+        'start_time'          => $event->start_time ? sp_format_wall_clock( (string) $event->start_time, get_option( 'time_format' ) ) : '',
+        'end_time'            => $event->end_time ? sp_format_wall_clock( (string) $event->end_time, get_option( 'time_format' ) ) : '',
+        'location'            => (string) $event->location_name,
+        'members_only'        => 'members_only' === $event->visibility,
+        'guests_allowed'      => (bool) $event->guest_registration && 'members_only' !== $event->visibility,
+        'member_price'        => (float) $event->member_price,
+        'nonmember_price'     => (float) $event->nonmember_price,
+        'price_note'          => (string) $event->price_description,
+        'spots_left'          => $slots ? null : $left,
+        'full'                => ! $slots && null !== $left && $left < 1,
+        'slots'               => $slots,
+        'one_slot_per_person' => (bool) $event->one_slot_per_person,
+    ];
+}
+
+/**
+ * An event the kiosk may show, or null. Committee-only events never leave
+ * the admin, and only events taking sign-ups are offered.
+ */
+function sp_kiosk_get_event( int $event_id ): ?object {
+    global $wpdb;
+    $event = $wpdb->get_row( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_events WHERE id = %d AND status = 'scheduled'
+         AND registration_enabled = 1 AND ( notice_only = 0 OR notice_only IS NULL )
+         AND visibility IN ('public', 'members_only')",
+        $event_id
+    ) );
+    return $event ?: null;
+}
+
+/**
+ * Who a member token belongs to (user ID), or 0.
+ *
+ * WHY tokens: the emailed code proves the person at the iPad reads that
+ * member's email. The token carries that proof through the next few screens
+ * without asking again, and only on the iPad it was earned on.
+ */
+function sp_kiosk_member_from_token( string $token, object $device ): int {
+    if ( '' === $token ) {
+        return 0;
+    }
+    $data = get_transient( 'sp_kiosk_mtok_' . hash( 'sha256', $token ) );
+    return is_array( $data ) && (int) $data['device'] === (int) $device->id ? (int) $data['user'] : 0;
+}
+
+/**
+ * The volunteer behind a PIN, after counting the try against this iPad.
+ *
+ * WHY a per-iPad limit: four digits are guessable. Five wrong tries locks
+ * that iPad's volunteer screen for 15 minutes.
+ */
+function sp_kiosk_volunteer( WP_REST_Request $request ): int {
+    $device = $request->get_param( '_sp_kiosk_device' );
+    $key    = 'sp_kiosk_pinfail_' . (int) $device->id;
+    if ( (int) get_transient( $key ) >= 5 ) {
+        return -1;
+    }
+    $user_id = sp_kiosk_pin_user( (string) $request->get_param( 'pin' ) );
+    if ( ! $user_id ) {
+        set_transient( $key, (int) get_transient( $key ) + 1, 15 * MINUTE_IN_SECONDS );
+        return 0;
+    }
+    delete_transient( $key );
+    global $wpdb;
+    $wpdb->update( $wpdb->prefix . 'sp_kiosk_pins', [ 'last_used_at' => current_time( 'mysql', true ) ], [ 'user_id' => $user_id ] );
+    return $user_id;
+}
+
+function sp_kiosk_pin_error( int $result ): WP_Error {
+    return -1 === $result
+        ? new WP_Error( 'sp_kiosk_pin_locked', __( 'Too many wrong PINs. The volunteer screen is locked for 15 minutes.', 'societypress' ), [ 'status' => 429 ] )
+        : new WP_Error( 'sp_kiosk_bad_pin', __( 'That PIN didn’t work.', 'societypress' ), [ 'status' => 403 ] );
+}
+
+/**
+ * Sign someone up from the kiosk. Shared by library-mode sign-up and
+ * check-in-mode walk-ins.
+ */
+function sp_kiosk_rest_register( WP_REST_Request $request ) {
+    global $wpdb;
+    $device    = $request->get_param( '_sp_kiosk_device' );
+    $event     = sp_kiosk_get_event( (int) $request['id'] );
+    $reg_table = $wpdb->prefix . 'sp_event_registrations';
+    if ( ! $event ) {
+        return new WP_Error( 'sp_kiosk_no_event', __( 'That event isn’t taking sign-ups.', 'societypress' ), [ 'status' => 404 ] );
+    }
+
+    // A retried request (the iPad lost its connection waiting for the answer)
+    // returns the first result instead of signing the person up twice.
+    $action_id = substr( preg_replace( '/[^A-Za-z0-9-]/', '', (string) $request->get_param( 'action_id' ) ), 0, 36 );
+    if ( '' !== $action_id ) {
+        $prior = $wpdb->get_row( $wpdb->prepare( "SELECT id, status, fee_amount FROM {$reg_table} WHERE kiosk_action_id = %s", $action_id ) );
+        if ( $prior ) {
+            return rest_ensure_response( [ 'registration_id' => (int) $prior->id, 'status' => $prior->status, 'fee_amount' => (float) $prior->fee_amount ] );
+        }
+    }
+
+    $user_id  = sp_kiosk_member_from_token( (string) $request->get_param( 'member_token' ), $device );
+    $member   = $user_id ? sp_get_member_by_user_id( $user_id ) : null;
+    $is_guest = ! $member;
+    $name     = sanitize_text_field( (string) $request->get_param( 'name' ) );
+    $email    = sanitize_email( (string) $request->get_param( 'email' ) );
+    $phone    = sanitize_text_field( (string) $request->get_param( 'phone' ) );
+    $no_phone = (bool) $request->get_param( 'no_phone' );
+    $slot_id  = (int) $request->get_param( 'slot_id' ) ?: null;
+
+    if ( 'members_only' === $event->visibility && ! $member ) {
+        return new WP_Error( 'sp_kiosk_members_only', __( 'This event is for members. Confirm with the code we email you to sign up.', 'societypress' ), [ 'status' => 403 ] );
+    }
+    if ( $is_guest && ! $event->guest_registration ) {
+        return new WP_Error( 'sp_kiosk_no_guests', __( 'This event is for members only.', 'societypress' ), [ 'status' => 403 ] );
+    }
+    if ( $is_guest ) {
+        if ( '' === $name ) {
+            return new WP_Error( 'sp_kiosk_need_name', __( 'Please enter your name.', 'societypress' ), [ 'status' => 400 ] );
+        }
+        if ( strlen( sp_kiosk_digits( $phone ) ) < 7 && ! $no_phone ) {
+            return new WP_Error( 'sp_kiosk_need_phone', __( 'Please enter your phone number, or tap “I don’t have a phone number.”', 'societypress' ), [ 'status' => 400 ] );
+        }
+        if ( strlen( sp_kiosk_digits( $phone ) ) < 7 && ! is_email( $email ) ) {
+            return new WP_Error( 'sp_kiosk_need_email', __( 'Without a phone number we need your email address.', 'societypress' ), [ 'status' => 400 ] );
+        }
+    } elseif ( '' === sp_member_primary_phone( $member ) && strlen( sp_kiosk_digits( $phone ) ) >= 7 ) {
+        // A member with no phone on file gives one here, as on the website.
+        $wpdb->update( $wpdb->prefix . 'sp_members', [ 'phone' => substr( $phone, 0, 30 ) ], [ 'id' => $member->id ] );
+    }
+
+    $slots = sp_slots_get_by_event( (int) $event->id, true );
+    if ( $slots && ! $slot_id ) {
+        return new WP_Error( 'sp_kiosk_need_slot', __( 'Please pick a time.', 'societypress' ), [ 'status' => 400 ] );
+    }
+    if ( $slot_id ) {
+        $slot = sp_slot_get( $slot_id );
+        if ( ! $slot || (int) $slot->event_id !== (int) $event->id || ! $slot->is_active ) {
+            return new WP_Error( 'sp_kiosk_bad_slot', __( 'That time isn’t available.', 'societypress' ), [ 'status' => 400 ] );
+        }
+    }
+
+    // Already signed up for this one (same slot, or the event if no slots)?
+    $held = sp_event_person_held_slot( (int) $event->id, $user_id, $email, $phone );
+    if ( $slot_id && $held === $slot_id ) {
+        return new WP_Error( 'sp_kiosk_already', __( 'You’re already signed up for this time.', 'societypress' ), [ 'status' => 409 ] );
+    }
+    if ( $slot_id && $held && $event->one_slot_per_person ) {
+        return new WP_Error( 'sp_kiosk_one_slot', __( 'You already have a time this day. Each person may sign up for one time slot, so everyone gets a turn.', 'societypress' ), [ 'status' => 409 ] );
+    }
+    if ( ! $slot_id && $user_id && $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$reg_table} WHERE event_id = %d AND user_id = %d AND status IN ('confirmed','waitlisted')", $event->id, $user_id ) ) ) {
+        return new WP_Error( 'sp_kiosk_already', __( 'You’re already signed up for this event.', 'societypress' ), [ 'status' => 409 ] );
+    }
+
+    $member_pricing = $member && 'active' === $member->status;
+    $fee            = (float) ( $member_pricing ? $event->member_price : $event->nonmember_price );
+    $pay_method     = sanitize_key( (string) $request->get_param( 'pay_method' ) );
+    if ( $fee > 0 && ! in_array( $pay_method, [ 'cash', 'check' ], true ) ) {
+        return new WP_Error( 'sp_kiosk_need_payment', __( 'Please choose how you’ll pay.', 'societypress' ), [ 'status' => 400 ] );
+    }
+
+    // Same lock as the website's signup, so the two can't both take the last seat.
+    $lock = 'sp_event_reg_' . (int) $event->id;
+    if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock ) ) ) {
+        return new WP_Error( 'sp_kiosk_busy', __( 'This event is busy right now. Please try again in a moment.', 'societypress' ), [ 'status' => 503 ] );
+    }
+    $status = 'confirmed';
+    if ( $slot_id ) {
+        $remaining = sp_slot_get_remaining_capacity( $slot_id );
+        if ( null !== $remaining && $remaining < 1 ) {
+            $status = 'waitlisted';
+        }
+    } elseif ( $event->registration_limit ) {
+        $taken = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table} WHERE event_id = %d AND status = 'confirmed'", $event->id ) );
+        if ( $taken >= (int) $event->registration_limit ) {
+            $status = 'waitlisted';
+        }
+    }
+    if ( 'waitlisted' === $status && ! $request->get_param( 'waitlist_ok' ) ) {
+        $wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+        return new WP_Error( 'sp_kiosk_full', __( 'This is full. Would you like to join the waitlist?', 'societypress' ), [ 'status' => 409, 'waitlist' => true ] );
+    }
+
+    $walk_in = (bool) $request->get_param( 'walk_in' );
+    $wpdb->insert( $reg_table, [
+        'event_id'        => (int) $event->id,
+        'slot_id'         => $slot_id,
+        'user_id'         => $user_id ?: null,
+        'guest_name'      => $is_guest ? mb_substr( $name, 0, 200 ) : null,
+        'guest_email'     => $is_guest && is_email( $email ) ? $email : null,
+        'guest_phone'     => $is_guest && '' !== $phone ? mb_substr( $phone, 0, 50 ) : null,
+        'status'          => $status,
+        'party_size'      => 1,
+        'fee_amount'      => 'waitlisted' === $status ? 0 : $fee,
+        'payment_status'  => $fee > 0 && 'waitlisted' !== $status ? 'pending' : 'none',
+        'payment_method'  => $fee > 0 && 'waitlisted' !== $status ? $pay_method : null,
+        'walk_in'         => $walk_in ? 1 : 0,
+        'attended'        => $walk_in && 'confirmed' === $status ? 1 : null,
+        'checked_in_at'   => $walk_in && 'confirmed' === $status ? current_time( 'mysql', true ) : null,
+        'checked_in_via'  => $walk_in && 'confirmed' === $status ? 'kiosk' : null,
+        'kiosk_action_id' => '' !== $action_id ? $action_id : null,
+        'registered_at'   => current_time( 'mysql' ),
+    ] );
+    $reg_id = (int) $wpdb->insert_id;
+    $wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+    if ( ! $reg_id ) {
+        return new WP_Error( 'sp_kiosk_save_failed', __( 'Something went wrong saving that. Please try again.', 'societypress' ), [ 'status' => 500 ] );
+    }
+
+    $to = $member ? (string) get_userdata( $user_id )->user_email : ( is_email( $email ) ? $email : '' );
+    if ( '' !== $to ) {
+        sp_send_registration_email( $event, $reg_id, $status, $to, 1, 'waitlisted' === $status ? 0.0 : $fee );
+    }
+    // "Send me news" adds a guest to the public mailing list, which still asks
+    // them to confirm by email before anything is sent to them.
+    if ( $is_guest && is_email( $email ) && $request->get_param( 'news_optin' ) ) {
+        sp_subscriber_add( $email, $name, 'kiosk' );
+    }
+    sp_audit( 'kiosk_registration', sprintf( 'Kiosk "%s" signed up %s for "%s" (%s)', $device->name, $is_guest ? $name : $member->first_name . ' ' . $member->last_name, $event->title, $status ), 'event', (int) $event->id );
+
+    return rest_ensure_response( [
+        'registration_id' => $reg_id,
+        'status'          => $status,
+        'fee_amount'      => 'waitlisted' === $status ? 0.0 : $fee,
+        'checked_in'      => $walk_in && 'confirmed' === $status,
+    ] );
+}
+
+/**
+ * Everyone signed up for an event, with the numbers and names used to find
+ * them at the door.
+ */
+function sp_kiosk_event_attendees( int $event_id ): array {
+    global $wpdb;
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT r.id, r.slot_id, r.user_id, r.guest_name, r.guest_email, r.guest_phone, r.attended, s.start_time, s.end_time
+         FROM {$wpdb->prefix}sp_event_registrations r
+         LEFT JOIN {$wpdb->prefix}sp_event_slots s ON s.id = r.slot_id
+         WHERE r.event_id = %d AND r.status = 'confirmed'",
+        $event_id
+    ) );
+    $out = [];
+    foreach ( $rows as $row ) {
+        $phones = [];
+        $email  = (string) $row->guest_email;
+        $first  = '';
+        $last   = '';
+        if ( $row->user_id ) {
+            $member = sp_get_member_by_user_id( (int) $row->user_id );
+            if ( $member ) {
+                foreach ( [ 'phone', 'cell', 'work_phone', 'alt_phone', 'joint_phone' ] as $col ) {
+                    $phones[] = (string) ( $member->$col ?? '' );
+                }
+                $first = (string) $member->first_name;
+                $last  = (string) $member->last_name;
+            }
+            $user  = get_userdata( (int) $row->user_id );
+            $email = $user ? $user->user_email : $email;
+        } else {
+            $phones[] = (string) $row->guest_phone;
+            $parts    = preg_split( '/\s+/', trim( (string) $row->guest_name ) );
+            $first    = (string) array_shift( $parts );
+            $last     = (string) array_pop( $parts );
+        }
+        $out[] = [
+            'registration_id' => (int) $row->id,
+            'name'            => sp_kiosk_short_name( $first, $last ),
+            'full_name'       => trim( $first . ' ' . $last ),
+            'time'            => $row->slot_id ? sp_slot_format_time_range( $row ) : '',
+            'checked_in'      => (bool) $row->attended,
+            'phones'          => array_values( array_filter( array_map( 'sp_kiosk_digits', $phones ), static fn( $d ) => strlen( $d ) >= 7 ) ),
+            'email'           => strtolower( $email ),
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Strip what the iPad shouldn't hold before sending matches back.
+ */
+function sp_kiosk_public_match( array $a, bool $full_name = false ): array {
+    return [
+        'registration_id' => $a['registration_id'],
+        'name'            => $full_name ? $a['full_name'] : $a['name'],
+        'time'            => $a['time'],
+        'checked_in'      => $a['checked_in'],
+    ];
+}
+
+add_action( 'rest_api_init', function () {
+    $ns  = 'societypress/v1';
+    $job = static fn( string ...$jobs ) => static function ( WP_REST_Request $request ) use ( $jobs ) {
+        $ok = sp_kiosk_permission( $request );
+        if ( true !== $ok ) {
+            return $ok;
+        }
+        $allowed = explode( ',', (string) $request->get_param( '_sp_kiosk_device' )->modules_enabled );
+        return array_intersect( $jobs, $allowed )
+            ? true
+            : new WP_Error( 'sp_kiosk_not_allowed', __( 'This iPad isn’t set up for that.', 'societypress' ), [ 'status' => 403 ] );
+    };
+
+    // Library mode: what's open for sign-up.
+    register_rest_route( $ns, '/kiosk/events', [
+        'methods'             => 'GET',
+        'permission_callback' => $job( 'classes' ),
+        'callback'            => function () {
+            global $wpdb;
+            $rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}sp_events WHERE status = 'scheduled' AND registration_enabled = 1
+                 AND ( notice_only = 0 OR notice_only IS NULL ) AND visibility IN ('public', 'members_only')
+                 AND event_date >= %s AND event_date <= %s ORDER BY event_date, start_time LIMIT 100",
+                wp_date( 'Y-m-d' ), wp_date( 'Y-m-d', strtotime( '+120 days' ) )
+            ) );
+            return rest_ensure_response( array_map( 'sp_kiosk_event_payload', $rows ) );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/events/(?P<id>\d+)', [
+        'methods'             => 'GET',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            $event = sp_kiosk_get_event( (int) $request['id'] );
+            return $event ? rest_ensure_response( sp_kiosk_event_payload( $event ) ) : new WP_Error( 'sp_kiosk_no_event', __( 'That event isn’t taking sign-ups.', 'societypress' ), [ 'status' => 404 ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/events/(?P<id>\d+)/register', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => 'sp_kiosk_rest_register',
+    ] );
+
+    // Members confirm who they are with a code sent to their email.
+    register_rest_route( $ns, '/kiosk/member/code', [
+        'methods'             => 'POST',
+        'permission_callback' => 'sp_kiosk_permission',
+        'callback'            => function ( WP_REST_Request $request ) {
+            $device = $request->get_param( '_sp_kiosk_device' );
+            $email  = strtolower( sanitize_email( (string) $request->get_param( 'email' ) ) );
+            if ( sp_rate_limit_hit( 'sp_kiosk_mcode_' . (int) $device->id, 20, HOUR_IN_SECONDS ) ) {
+                return new WP_Error( 'sp_kiosk_rate_limited', __( 'Too many codes asked for. Please try again later.', 'societypress' ), [ 'status' => 429 ] );
+            }
+            $user   = is_email( $email ) ? get_user_by( 'email', $email ) : false;
+            $member = $user ? sp_get_member_by_user_id( (int) $user->ID ) : null;
+            // The same answer either way, so the iPad can't be used to test
+            // whether an address belongs to a member.
+            if ( $member ) {
+                $code = str_pad( (string) random_int( 0, 999999 ), 6, '0', STR_PAD_LEFT );
+                set_transient( 'sp_kiosk_mcode_' . md5( $device->id . '|' . $email ), [ 'hash' => hash( 'sha256', $code ), 'user' => (int) $user->ID, 'tries' => 0 ], 10 * MINUTE_IN_SECONDS );
+                $body = '<p>' . esc_html__( 'Type this code on the iPad to confirm it’s you:', 'societypress' ) . '</p>'
+                      . '<p style="font-size: 28px; letter-spacing: 4px;"><strong>' . esc_html( $code ) . '</strong></p>'
+                      . '<p>' . esc_html__( 'It works for 10 minutes. If you didn’t ask for it, ignore this email.', 'societypress' ) . '</p>';
+                wp_mail( $email, __( 'Your sign-in code', 'societypress' ), sp_build_email_html( __( 'Your sign-in code', 'societypress' ), $body, '', true ), sp_get_email_headers() );
+            }
+            return rest_ensure_response( [ 'sent' => true ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/member/verify', [
+        'methods'             => 'POST',
+        'permission_callback' => 'sp_kiosk_permission',
+        'callback'            => function ( WP_REST_Request $request ) {
+            $device = $request->get_param( '_sp_kiosk_device' );
+            $email  = strtolower( sanitize_email( (string) $request->get_param( 'email' ) ) );
+            $key    = 'sp_kiosk_mcode_' . md5( $device->id . '|' . $email );
+            $data   = get_transient( $key );
+            $code   = preg_replace( '/\D/', '', (string) $request->get_param( 'code' ) );
+            if ( ! is_array( $data ) || $data['tries'] >= 5 ) {
+                delete_transient( $key );
+                return new WP_Error( 'sp_kiosk_code_expired', __( 'That code has run out. Ask for a new one.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            if ( ! hash_equals( $data['hash'], hash( 'sha256', $code ) ) ) {
+                $data['tries']++;
+                set_transient( $key, $data, 10 * MINUTE_IN_SECONDS );
+                return new WP_Error( 'sp_kiosk_bad_code', __( 'That code didn’t match. Check the email and try again.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            delete_transient( $key );
+            $member = sp_get_member_by_user_id( (int) $data['user'] );
+            $token  = wp_generate_password( 40, false );
+            set_transient( 'sp_kiosk_mtok_' . hash( 'sha256', $token ), [ 'user' => (int) $data['user'], 'device' => (int) $device->id ], 20 * MINUTE_IN_SECONDS );
+            return rest_ensure_response( [
+                'member_token' => $token,
+                'name'         => $member ? sp_kiosk_short_name( (string) $member->first_name, (string) $member->last_name ) : '',
+                'active'       => $member && 'active' === $member->status,
+                'needs_phone'  => $member && '' === sp_member_primary_phone( $member ),
+            ] );
+        },
+    ] );
+
+    // Check-in mode: find people by phone (or email) and check them in.
+    register_rest_route( $ns, '/kiosk/events/(?P<id>\d+)/lookup', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            if ( ! sp_kiosk_get_event( (int) $request['id'] ) ) {
+                return new WP_Error( 'sp_kiosk_no_event', __( 'That event isn’t taking sign-ups.', 'societypress' ), [ 'status' => 404 ] );
+            }
+            $device = $request->get_param( '_sp_kiosk_device' );
+            if ( sp_rate_limit_hit( 'sp_kiosk_lookup_' . (int) $device->id, 300, HOUR_IN_SECONDS ) ) {
+                return new WP_Error( 'sp_kiosk_rate_limited', __( 'Too many lookups. Please see the volunteer.', 'societypress' ), [ 'status' => 429 ] );
+            }
+            $digits = sp_kiosk_digits( (string) $request->get_param( 'phone' ) );
+            $email  = strtolower( sanitize_email( (string) $request->get_param( 'email' ) ) );
+            $found  = [];
+            foreach ( sp_kiosk_event_attendees( (int) $request['id'] ) as $a ) {
+                $by_phone = strlen( $digits ) >= 7 && array_filter( $a['phones'], static fn( $p ) => $p === $digits || ( strlen( $digits ) >= 10 && substr( $p, -10 ) === substr( $digits, -10 ) ) );
+                $by_email = '' !== $email && $a['email'] === $email;
+                if ( $by_phone || $by_email ) {
+                    $found[] = sp_kiosk_public_match( $a );
+                }
+            }
+            return rest_ensure_response( [ 'matches' => $found ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/events/(?P<id>\d+)/checkin', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $device = $request->get_param( '_sp_kiosk_device' );
+            $ids    = array_filter( array_map( 'intval', (array) $request->get_param( 'registration_ids' ) ) );
+            $by     = 0;
+            if ( null !== $request->get_param( 'pin' ) ) {
+                $by = sp_kiosk_volunteer( $request );
+                if ( $by < 1 ) {
+                    return sp_kiosk_pin_error( $by );
+                }
+            }
+            $done = 0;
+            foreach ( $ids as $rid ) {
+                // Only this event's confirmed sign-ups, so a tampered request
+                // can't mark someone at another event.
+                $done += (int) $wpdb->query( $wpdb->prepare(
+                    "UPDATE {$wpdb->prefix}sp_event_registrations
+                     SET attended = 1, checked_in_at = %s, checked_in_via = 'kiosk', checked_in_by = %d
+                     WHERE id = %d AND event_id = %d AND status = 'confirmed' AND ( attended IS NULL OR attended = 0 )",
+                    current_time( 'mysql', true ), $by, $rid, (int) $request['id']
+                ) );
+            }
+            if ( $done ) {
+                sp_audit( 'kiosk_checkin', sprintf( 'Kiosk "%s" checked in %d at event #%d%s', $device->name, $done, (int) $request['id'], $by ? ' (volunteer #' . $by . ')' : '' ), 'event', (int) $request['id'] );
+            }
+            return rest_ensure_response( [ 'checked_in' => $done ] );
+        },
+    ] );
+
+    // The volunteer screen.
+    register_rest_route( $ns, '/kiosk/volunteer', [
+        'methods'             => 'POST',
+        'permission_callback' => 'sp_kiosk_permission',
+        'callback'            => function ( WP_REST_Request $request ) {
+            $by = sp_kiosk_volunteer( $request );
+            if ( $by < 1 ) {
+                return sp_kiosk_pin_error( $by );
+            }
+            $device = $request->get_param( '_sp_kiosk_device' );
+            $mode   = sanitize_key( (string) $request->get_param( 'mode' ) );
+            $user   = get_userdata( $by );
+            // A mode switch is recorded so there's a trail of who moved the iPad off schedule.
+            if ( in_array( $mode, [ 'library', 'checkin' ], true ) ) {
+                sp_audit( 'kiosk_mode', sprintf( '%s switched kiosk "%s" to %s%s', $user ? $user->display_name : '#' . $by, $device->name, $mode, 'checkin' === $mode ? ' (event #' . (int) $request->get_param( 'event_id' ) . ')' : '' ), 'kiosk', (int) $device->id );
+            }
+            $today = [];
+            if ( in_array( 'events', explode( ',', (string) $device->modules_enabled ), true ) ) {
+                global $wpdb;
+                $rows = $wpdb->get_results( $wpdb->prepare(
+                    "SELECT * FROM {$wpdb->prefix}sp_events WHERE status = 'scheduled' AND registration_enabled = 1
+                     AND visibility IN ('public', 'members_only') AND event_date = %s ORDER BY start_time",
+                    wp_date( 'Y-m-d' )
+                ) );
+                $today = array_map( 'sp_kiosk_event_payload', $rows );
+            }
+            return rest_ensure_response( [ 'volunteer' => $user ? $user->display_name : '', 'todays_events' => $today ] );
+        },
+    ] );
+
+    register_rest_route( $ns, '/kiosk/events/(?P<id>\d+)/search', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            $by = sp_kiosk_volunteer( $request );
+            if ( $by < 1 ) {
+                return sp_kiosk_pin_error( $by );
+            }
+            $q     = mb_strtolower( trim( sanitize_text_field( (string) $request->get_param( 'name' ) ) ) );
+            $found = [];
+            foreach ( sp_kiosk_event_attendees( (int) $request['id'] ) as $a ) {
+                if ( '' === $q || false !== mb_strpos( mb_strtolower( $a['full_name'] ), $q ) ) {
+                    $found[] = sp_kiosk_public_match( $a, true );
+                }
+            }
+            return rest_ensure_response( [ 'matches' => $found ] );
+        },
+    ] );
+} );

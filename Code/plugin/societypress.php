@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.196
+ * Version:     1.5.197
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.196' );
+define( 'SOCIETYPRESS_VERSION', '1.5.197' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44210,7 +44210,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.196',
+            'version'     => '1.5.197',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44218,7 +44218,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.196',
+            'version'     => '1.5.197',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44226,7 +44226,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.196',
+            'version'     => '1.5.197',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44234,7 +44234,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.196',
+            'version'     => '1.5.197',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44242,7 +44242,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.196',
+            'version'     => '1.5.197',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -76717,10 +76717,24 @@ add_action( 'template_redirect', function () {
     // would otherwise hit a different Stripe endpoint.
     if ( $payment_status !== 'success' || ! sp_stripe_session_id_is_valid( $session_id ) ) return;
 
+    sp_event_confirm_stripe_session( $session_id );
+} );
+
+/**
+ * Ask Stripe whether a registration's Checkout Session is paid, and if so
+ * mark the registration paid and send its confirmation. Returns true when paid.
+ *
+ * WHY shared: the payer's return to the event page and the kiosk waiting at
+ * its QR code both need the same check. The kiosk can't rely on the return,
+ * because the person's phone may never come back to the page.
+ */
+function sp_event_confirm_stripe_session( string $session_id ): bool {
+    if ( ! sp_stripe_session_id_is_valid( $session_id ) ) return false;
+
     $settings   = sp_settings();
     $secret_key = sp_stripe_get_secret_key( $settings );
 
-    if ( empty( $secret_key ) ) return;
+    if ( empty( $secret_key ) ) return false;
 
     // Verify the Checkout Session with Stripe
     // WHY: We never trust the URL parameters alone — an attacker could craft a
@@ -76733,15 +76747,15 @@ add_action( 'template_redirect', function () {
         ],
     ] );
 
-    if ( is_wp_error( $response ) ) return;
+    if ( is_wp_error( $response ) ) return false;
 
     $body = json_decode( wp_remote_retrieve_body( $response ), true );
 
-    if ( empty( $body['payment_status'] ) || $body['payment_status'] !== 'paid' ) return;
+    if ( empty( $body['payment_status'] ) || $body['payment_status'] !== 'paid' ) return false;
 
     // Find the registration from the session metadata
     $registration_id = (int) ( $body['client_reference_id'] ?? 0 );
-    if ( ! $registration_id ) return;
+    if ( ! $registration_id ) return false;
 
     global $wpdb;
     $reg_table = $wpdb->prefix . 'sp_event_registrations';
@@ -76753,7 +76767,8 @@ add_action( 'template_redirect', function () {
         "SELECT * FROM {$reg_table} WHERE id = %d", $registration_id
     ) );
 
-    if ( ! $reg || $reg->payment_status === 'paid' ) return;
+    if ( ! $reg ) return false;
+    if ( $reg->payment_status === 'paid' ) return true;
 
     $wpdb->update(
         $reg_table,
@@ -76789,7 +76804,8 @@ add_action( 'template_redirect', function () {
             );
         }
     }
-} );
+    return true;
+}
 
 
 // ============================================================================
@@ -149531,6 +149547,7 @@ function sp_kiosk_config( object $device ): array {
         'jobs'         => $jobs,
         'attended'     => (bool) $device->attended,
         'idle_seconds' => max( 30, (int) $device->idle_seconds ),
+        'card_payments' => sp_stripe_is_configured( $settings ),
         // The schedule's choice of mode. A volunteer can override it on the
         // iPad; the app asks again every minute, so the schedule takes back
         // over when the event window opens or closes.
@@ -150212,9 +150229,15 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
     $member_pricing = $member && 'active' === $member->status;
     $fee            = (float) ( $member_pricing ? $event->member_price : $event->nonmember_price );
     $pay_method     = sanitize_key( (string) $request->get_param( 'pay_method' ) );
-    if ( $fee > 0 && ! in_array( $pay_method, [ 'cash', 'check' ], true ) ) {
+    if ( $fee > 0 && ! in_array( $pay_method, [ 'cash', 'check', 'qr', 'card' ], true ) ) {
         return new WP_Error( 'sp_kiosk_need_payment', __( 'Please choose how you’ll pay.', 'societypress' ), [ 'status' => 400 ] );
     }
+    $settings = sp_settings();
+    if ( $fee > 0 && in_array( $pay_method, [ 'qr', 'card' ], true ) && ! sp_stripe_is_configured( $settings ) ) {
+        return new WP_Error( 'sp_kiosk_no_cards', __( 'Card payments aren’t set up. Please pay by cash or check.', 'societypress' ), [ 'status' => 400 ] );
+    }
+    // Paying by card (phone or reader) is recorded as Stripe, like the website.
+    $stored_method = in_array( $pay_method, [ 'qr', 'card' ], true ) ? 'stripe' : $pay_method;
 
     // Same lock as the website's signup, so the two can't both take the last seat.
     $lock = 'sp_event_reg_' . (int) $event->id;
@@ -150250,7 +150273,7 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
         'party_size'      => 1,
         'fee_amount'      => 'waitlisted' === $status ? 0 : $fee,
         'payment_status'  => $fee > 0 && 'waitlisted' !== $status ? 'pending' : 'none',
-        'payment_method'  => $fee > 0 && 'waitlisted' !== $status ? $pay_method : null,
+        'payment_method'  => $fee > 0 && 'waitlisted' !== $status ? $stored_method : null,
         'walk_in'         => $walk_in ? 1 : 0,
         'attended'        => $walk_in && 'confirmed' === $status ? 1 : null,
         'checked_in_at'   => $walk_in && 'confirmed' === $status ? current_time( 'mysql', true ) : null,
@@ -150264,8 +150287,20 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
         return new WP_Error( 'sp_kiosk_save_failed', __( 'Something went wrong saving that. Please try again.', 'societypress' ), [ 'status' => 500 ] );
     }
 
+    // A card payment by QR code gets a Stripe page to pay on; its confirmation
+    // email waits until the payment goes through, as on the website.
+    $checkout_url = '';
+    $paying_now   = $fee > 0 && 'waitlisted' !== $status && in_array( $pay_method, [ 'qr', 'card' ], true );
+    if ( $paying_now && 'qr' === $pay_method ) {
+        $checkout_url = sp_create_stripe_checkout_session( $event, $reg_id, $fee, $settings );
+        if ( is_wp_error( $checkout_url ) ) {
+            $wpdb->update( $reg_table, [ 'payment_method' => 'cash' ], [ 'id' => $reg_id ] );
+            return new WP_Error( 'sp_kiosk_card_failed', __( 'Card payment isn’t working right now. You’re signed up — please pay by cash or check at the desk.', 'societypress' ), [ 'status' => 502, 'registration_id' => $reg_id ] );
+        }
+    }
+
     $to = $member ? (string) get_userdata( $user_id )->user_email : ( is_email( $email ) ? $email : '' );
-    if ( '' !== $to ) {
+    if ( '' !== $to && ! $paying_now ) {
         sp_send_registration_email( $event, $reg_id, $status, $to, 1, 'waitlisted' === $status ? 0.0 : $fee );
     }
     // "Send me news" adds a guest to the public mailing list, which still asks
@@ -150280,7 +150315,20 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
         'status'          => $status,
         'fee_amount'      => 'waitlisted' === $status ? 0.0 : $fee,
         'checked_in'      => $walk_in && 'confirmed' === $status,
+        'checkout_url'    => $checkout_url,
     ] );
+}
+
+/**
+ * A kiosk registration that is still waiting for a card payment, or null.
+ */
+function sp_kiosk_unpaid_registration( int $id ): ?object {
+    global $wpdb;
+    $reg = $wpdb->get_row( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_event_registrations WHERE id = %d AND kiosk_action_id IS NOT NULL",
+        $id
+    ) );
+    return $reg ?: null;
 }
 
 /**
@@ -150379,6 +150427,40 @@ add_action( 'rest_api_init', function () {
         'callback'            => function ( WP_REST_Request $request ) {
             $event = sp_kiosk_get_event( (int) $request['id'] );
             return $event ? rest_ensure_response( sp_kiosk_event_payload( $event ) ) : new WP_Error( 'sp_kiosk_no_event', __( 'That event isn’t taking sign-ups.', 'societypress' ), [ 'status' => 404 ] );
+        },
+    ] );
+
+    // The iPad waits at its QR code, asking every few seconds whether the
+    // person has paid on their phone.
+    register_rest_route( $ns, '/kiosk/registrations/(?P<id>\d+)/payment', [
+        'methods'             => 'GET',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            $reg = sp_kiosk_unpaid_registration( (int) $request['id'] );
+            if ( ! $reg ) {
+                return new WP_Error( 'sp_kiosk_no_registration', __( 'That sign-up wasn’t found.', 'societypress' ), [ 'status' => 404 ] );
+            }
+            $paid = 'paid' === $reg->payment_status;
+            if ( ! $paid && preg_match( '/stripe_session:(cs_[A-Za-z0-9_]+)/', (string) $reg->notes, $m ) ) {
+                $paid = sp_event_confirm_stripe_session( $m[1] );
+            }
+            return rest_ensure_response( [ 'paid' => $paid ] );
+        },
+    ] );
+
+    // "Pay another way": the person at the QR code would rather pay cash or check.
+    register_rest_route( $ns, '/kiosk/registrations/(?P<id>\d+)/pay-another-way', [
+        'methods'             => 'POST',
+        'permission_callback' => $job( 'classes', 'events' ),
+        'callback'            => function ( WP_REST_Request $request ) {
+            global $wpdb;
+            $reg    = sp_kiosk_unpaid_registration( (int) $request['id'] );
+            $method = sanitize_key( (string) $request->get_param( 'pay_method' ) );
+            if ( ! $reg || 'paid' === $reg->payment_status || ! in_array( $method, [ 'cash', 'check' ], true ) ) {
+                return new WP_Error( 'sp_kiosk_cannot_change', __( 'That can’t be changed now.', 'societypress' ), [ 'status' => 400 ] );
+            }
+            $wpdb->update( $wpdb->prefix . 'sp_event_registrations', [ 'payment_method' => $method ], [ 'id' => $reg->id ] );
+            return rest_ensure_response( [ 'pay_method' => $method ] );
         },
     ] );
 

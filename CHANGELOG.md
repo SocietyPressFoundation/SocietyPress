@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.197] — 2026-11-29
+
+### Added
+- Kiosks: pay by card with your own phone. When a class has a fee, the
+  iPad can show a QR code; the person scans it, pays on their phone (card,
+  Apple Pay or Google Pay), and the iPad sees the payment go through on
+  its own. "Pay another way" switches to cash or check at the desk.
+
+### Changed
+- Event payments by card are confirmed by asking Stripe directly, so a
+  payment counts even if the payer's phone never returns to the website.
+
 ## [1.5.196] — 2026-11-29
 
 ### Added

@@ -34,7 +34,7 @@ If your bank statement and SocietyPress don't agree, the difference is almost al
 
 ## How to see what came in (SocietyPress)
 
-**Money → Payment History.** Every payment the society received, online or by hand: dues, donations, store sales, event fees. The boxes at the top total each kind.
+**Money → Payment History.** Dues and other member payments, online or by hand, with boxes at the top that also total your store sales and event fees.
 
 - Filter by **Type**, **Method**, or date range to narrow it down — "every Stripe payment in March," for instance.
 - Click **Export CSV** to get a spreadsheet for your books or your board report.
@@ -55,11 +55,18 @@ That list is your proof for the deposit. Export it if your auditor or finance co
 
 ## How to give someone their money back
 
-Where you start depends on what they paid for.
+Do it from SocietyPress. Where you start depends on what they paid for:
 
-- **Event registration:** **Events**, open the event, find the person in the registrations list, and click the refund button. SocietyPress tells Stripe to refund the card and marks the registration refunded.
-- **Store order:** **Money → Store Orders**, open the order, and click **Refund**. Same thing — Stripe refunds the card and SocietyPress marks the order refunded.
-- **Dues or a donation:** Refund it in Stripe: find the payment under **Payments**, open it, and click **Refund**. Then go back to SocietyPress and fix the record there, because Stripe doesn't tell SocietyPress about refunds made this way.
+- **Dues or another member payment:** **Money → Payment History**, find the payment, click **Refund**. The amount is filled in with the whole payment; change it if you're only giving part back. Click **Refund** again and confirm.
+- **A donation:** **Money → Donations**, click **Refund** on the donation, check the amount, and click **Refund**.
+- **Event registration:** **Events**, open the event, find the person in the registrations list, and click the refund button.
+- **Store order:** **Money → Store Orders**, open the order, and click **Refund**.
+
+The money goes back to the card it came from. SocietyPress adds a minus line for it, so your totals stay right. The original payment stays on the list, too, so you can see both.
+
+**Refunding dues doesn't end anyone's membership.** People get refunds for paying twice or picking the wrong level. If the person really is leaving, change their status on their member record.
+
+**Refunded on the Stripe website instead?** That's fine. Stripe tells SocietyPress, the same minus line appears on its own, and you get an email about it.
 
 Refunds take a few business days to show on the card holder's statement. Stripe generally does **not** give back its original fee on a refunded payment, so a refund costs the society a little.
 
@@ -84,7 +91,9 @@ SocietyPress hears about the cancellation automatically and stops expecting furt
 
 **A deposit is smaller than the payments added up.** Stripe's fees, or a refund taken out of that day's money. Open the payout in Stripe — it shows both.
 
-**Stripe emails about a "dispute."** A card holder told their bank they didn't recognize the charge. Stripe pulls the money back while it's sorted out and charges a dispute fee. Answer it in Stripe right away — there's a deadline — and include what SocietyPress has on that person: their membership record, the receipt email, the event registration. Often the member simply didn't recognize the society's name on their statement.
+**You get an email about a "dispute."** A card holder told their bank they didn't recognize the charge. Stripe pulls the money back while it's sorted out and charges a dispute fee. SocietyPress marks the payment **Disputed** and emails you the deadline. Answer it in Stripe before then, and include what SocietyPress has on that person: their membership record, the receipt email, the event registration. Often the member simply didn't recognize the society's name on their statement. If the bank sides with the card holder, SocietyPress records the money as refunded. If it sides with you, the Disputed mark goes away.
+
+**A refund or dispute email says SocietyPress "couldn't match" it.** The payment is one SocietyPress has no record of, often a very old one. Open it in Stripe to see who it was, and record it by hand.
 
 **You've changed banks.** Changing the bank account in Stripe is a security-sensitive change. Do it in Stripe under the payout settings, and expect Stripe to ask you to confirm who you are.
 

@@ -61,7 +61,7 @@ When a donor picks Monthly or Annually, Stripe creates a subscription. SocietyPr
 
 If a donor cancels their subscription (via Stripe's customer portal or by emailing you to cancel), the webhook (`customer.subscription.deleted`) flips your record to `subscription_canceled`. No more renewal rows are created.
 
-To set up the webhook: in your Stripe dashboard, add an endpoint URL `https://yoursite.org/wp-json/societypress/v1/webhooks/stripe`. Pick the three events: `checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`. Copy the signing secret into **Settings → Payments → Webhook Signing Secret**.
+To set up the webhook: in your Stripe dashboard, add an endpoint URL `https://yoursite.org/wp-json/societypress/v1/webhooks/stripe`. Pick these events: `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. The last three keep refunds and card disputes in step with your books (see [Stripe for Treasurers](stripe-for-treasurers.md)). Copy the signing secret into **Settings → Payments → Webhook Signing Secret**.
 
 ## How to record a donation by hand
 

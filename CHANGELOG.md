@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.205] — 2026-11-30
+
+**Move from EasyNetSites: clearer messages.**
+- When the member file names photos that haven't been uploaded yet, the message now links to the Member photos step. It used to name a folder on the web server.
+- Uploading the same photo zip twice now says those members already had their photo, instead of announcing them again.
+- Each step now shows what's already on the site, such as "So far: 22 members brought over from EasyNetSites", so a step you've already done no longer looks untouched when you come back to it.
+
+---
+
 ## [1.5.204] — 2026-11-30
 
 ### Added

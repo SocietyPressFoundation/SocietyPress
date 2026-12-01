@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.204
+ * Version:     1.5.205
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.204' );
+define( 'SOCIETYPRESS_VERSION', '1.5.205' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -33172,11 +33172,18 @@ function sp_render_import_page(): void {
                         // textContent: the file names come from the uploaded CSV.
                         photoNote.textContent =
                             totals.photos_missing
-                            + <?php echo wp_json_encode( ' ' . __( 'photos named in your file were not found in wp-content/uploads/sp-profile-photos, so those members have no photo yet.', 'societypress' ) ); ?>
+                            + <?php echo wp_json_encode( ' ' . __( 'members have a photo named in your file that hasn\'t been uploaded yet, so they have no photo for now.', 'societypress' ) ); ?>
                             + (totals.photos_missing_names.length
                                 ? <?php echo wp_json_encode( ' ' . __( 'For example:', 'societypress' ) . ' ' ); ?> + totals.photos_missing_names.join(', ') + '.'
                                 : '')
-                            + <?php echo wp_json_encode( ' ' . __( 'Upload the photos to that folder and import the same file again — that attaches them without duplicating anyone.', 'societypress' ) ); ?>;
+                            + <?php echo wp_json_encode( ' ' . __( 'Put the photos from your old site in one zip file and upload it on the Member photos step:', 'societypress' ) . ' ' ); ?>;
+                        // WHY a link and not a folder path: this used to name a
+                        // folder on the web server, which a volunteer has no way
+                        // to reach. The wizard's photo step takes a zip instead.
+                        var photoLink = document.createElement('a');
+                        photoLink.href = <?php echo wp_json_encode( sp_ens_wizard_url( 'photos' ) ); ?>;
+                        photoLink.textContent = <?php echo wp_json_encode( __( 'Upload member photos', 'societypress' ) ); ?>;
+                        photoNote.appendChild(photoLink);
                         errorsEl.appendChild(photoNote);
                     }
 
@@ -44352,7 +44359,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.204',
+            'version'     => '1.5.205',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44360,7 +44367,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.204',
+            'version'     => '1.5.205',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44368,7 +44375,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.204',
+            'version'     => '1.5.205',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44376,7 +44383,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.204',
+            'version'     => '1.5.205',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44384,7 +44391,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.204',
+            'version'     => '1.5.205',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -136346,6 +136353,50 @@ function sp_ens_wizard_steps(): array {
 }
 
 /**
+ * What a step has already brought in, read fresh from the site.
+ *
+ * WHY from the data and not from saved results: the imports run on their own
+ *      screens too, and a society may come back weeks later. Counting what is
+ *      actually there is always true; a stored "last result" goes stale. Without
+ *      it, returning to a finished step looked exactly like one never started.
+ *
+ * @return string A sentence, or '' when nothing is there yet.
+ */
+function sp_ens_wizard_have( string $step ): string {
+    global $wpdb;
+    $p = $wpdb->prefix . 'sp_';
+    switch ( $step ) {
+        case 'members':
+            $n = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}members WHERE ens_record_id IS NOT NULL AND ens_record_id <> ''" );
+            /* translators: %s: number of members */
+            return $n ? sprintf( _n( 'So far: %s member brought over from EasyNetSites.', 'So far: %s members brought over from EasyNetSites.', $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+        case 'photos':
+            $n = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}members WHERE ens_record_id IS NOT NULL AND ens_record_id <> '' AND photo_url IS NOT NULL AND photo_url <> ''" );
+            /* translators: %s: number of members */
+            return $n ? sprintf( _n( 'So far: %s member from EasyNetSites has a photo.', 'So far: %s members from EasyNetSites have a photo.', $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+    }
+    $tables = [
+        'events'      => [ 'events', /* translators: %s: number of items */ _n_noop( 'So far: %s event on your calendar.', 'So far: %s events on your calendar.', 'societypress' ) ],
+        'library'     => [ 'library_items', /* translators: %s: number of items */ _n_noop( 'So far: %s item in your library catalog.', 'So far: %s items in your library catalog.', 'societypress' ) ],
+        'links'       => [ 'resources', /* translators: %s: number of items */ _n_noop( 'So far: %s link.', 'So far: %s links.', 'societypress' ) ],
+        'newsletters' => [ 'newsletters', /* translators: %s: number of items */ _n_noop( 'So far: %s newsletter issue.', 'So far: %s newsletter issues.', 'societypress' ) ],
+        'gallery'     => [ 'photo_album_items', /* translators: %s: number of items */ _n_noop( 'So far: %s photo in your galleries.', 'So far: %s photos in your galleries.', 'societypress' ) ],
+        'records'     => [ 'records', /* translators: %s: number of items */ _n_noop( 'So far: %s record.', 'So far: %s records.', 'societypress' ) ],
+        'committees'  => [ 'committees', /* translators: %s: number of items */ _n_noop( 'So far: %s committee.', 'So far: %s committees.', 'societypress' ) ],
+        'volunteers'  => [ 'volunteer_roles', /* translators: %s: number of items */ _n_noop( 'So far: %s volunteer role.', 'So far: %s volunteer roles.', 'societypress' ) ],
+        'openings'    => [ 'volunteer_opportunities', /* translators: %s: number of items */ _n_noop( 'So far: %s volunteer opening.', 'So far: %s volunteer openings.', 'societypress' ) ],
+    ];
+    if ( ! isset( $tables[ $step ] ) ) {
+        return '';
+    }
+    [ $table, $label ] = $tables[ $step ];
+    $suppress = $wpdb->suppress_errors( true ); // A module's table may not exist yet.
+    $n        = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}{$table}" );
+    $wpdb->suppress_errors( $suppress );
+    return $n ? sprintf( translate_nooped_plural( $label, $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+}
+
+/**
  * The wizard's saved progress.
  *
  * @return array{site:string,steps:array<string,string>,finished:bool,dismissed:bool}
@@ -136611,6 +136662,10 @@ function sp_render_ens_wizard_page(): void {
                     ?></p>
                     <h2><?php echo esc_html( $step['label'] ); ?></h2>
                     <p class="sp-ens-wizard-intro"><?php echo esc_html( $step['intro'] ); ?></p>
+                    <?php $sp_have = sp_ens_wizard_have( $current ); ?>
+                    <?php if ( '' !== $sp_have ) : ?>
+                        <p class="sp-ens-wizard-have"><strong><?php echo esc_html( $sp_have ); ?></strong></p>
+                    <?php endif; ?>
                     <div class="sp-ens-wizard-pane">
                         <?php
                         if ( isset( $step['render'] ) && is_callable( $step['render'] ) ) {
@@ -136649,10 +136704,22 @@ function sp_render_ens_wizard_photos_step(): void {
     if ( is_wp_error( $result ) ) {
         echo '<div class="notice notice-error"><p>' . esc_html( $result->get_error_message() ) . '</p></div>';
     } elseif ( is_array( $result ) ) {
-        echo '<div class="notice notice-success"><p>';
-        /* translators: 1: photos matched to members, 2: photos in the zip */
-        printf( esc_html__( '%1$d members now have their photo, from %2$d pictures in your zip file.', 'societypress' ), (int) $result['linked'], (int) $result['files'] );
-        echo '</p>';
+        echo '<div class="notice notice-success">';
+        if ( $result['linked'] || ! $result['already'] ) {
+            echo '<p>';
+            /* translators: 1: photos matched to members, 2: photos in the zip */
+            printf( esc_html( _n( '%1$d member now has their photo, from %2$d pictures in your zip file.', '%1$d members now have their photo, from %2$d pictures in your zip file.', (int) $result['linked'], 'societypress' ) ), (int) $result['linked'], (int) $result['files'] );
+            echo '</p>';
+        }
+        // WHY its own line: uploading the same zip twice used to repeat "now
+        // have their photo" for members who already had it, which reads as if
+        // the first upload hadn't worked.
+        if ( $result['already'] ) {
+            echo '<p>';
+            /* translators: %d: members whose photo was already attached */
+            printf( esc_html( _n( '%d member already had this photo from an earlier upload.', '%d members already had this photo from an earlier upload.', (int) $result['already'], 'societypress' ) ), (int) $result['already'] );
+            echo '</p>';
+        }
         if ( $result['kept'] ) {
             echo '<p>';
             /* translators: %d: members who already had a photo */
@@ -136662,7 +136729,7 @@ function sp_render_ens_wizard_photos_step(): void {
         if ( $result['missing'] ) {
             echo '<p>';
             /* translators: 1: members whose photo wasn't in the zip, 2: example file names */
-            printf( esc_html__( '%1$d members have a photo named in the member file that wasn\'t in the zip — for example: %2$s', 'societypress' ), (int) $result['missing'], esc_html( implode( ', ', $result['missing_names'] ) ) );
+            printf( esc_html( _n( '%1$d member has a photo named in the member file that wasn\'t in the zip — for example: %2$s', '%1$d members have a photo named in the member file that wasn\'t in the zip — for example: %2$s', (int) $result['missing'], 'societypress' ) ), (int) $result['missing'], esc_html( implode( ', ', $result['missing_names'] ) ) );
             echo '</p>';
         }
         echo '</div>';
@@ -136744,15 +136811,18 @@ function sp_ens_import_photo_zip( array $file ) {
     }
     $zip->close();
 
-    $linked = 0;
-    $kept   = 0;
+    $linked  = 0;
+    $already = 0;
+    $kept    = 0;
     $miss   = 0;
     $names  = [];
     $rows   = $wpdb->get_results( "SELECT user_id, image_filename FROM {$wpdb->prefix}sp_members WHERE image_filename IS NOT NULL AND image_filename <> ''" );
     foreach ( $rows as $r ) {
         $status = sp_import_link_member_photo( (int) $r->user_id, (string) $r->image_filename );
-        if ( 'linked' === $status || 'unchanged' === $status ) {
+        if ( 'linked' === $status ) {
             $linked++;
+        } elseif ( 'unchanged' === $status ) {
+            $already++;
         } elseif ( 'kept' === $status ) {
             $kept++;
         } elseif ( 'missing' === $status ) {
@@ -136762,7 +136832,7 @@ function sp_ens_import_photo_zip( array $file ) {
             }
         }
     }
-    return [ 'files' => $files, 'linked' => $linked, 'kept' => $kept, 'missing' => $miss, 'missing_names' => $names ];
+    return [ 'files' => $files, 'linked' => $linked, 'already' => $already, 'kept' => $kept, 'missing' => $miss, 'missing_names' => $names ];
 }
 
 /**

@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.209] — 2026-12-01
+
+**Two-step login.** Under Settings → Security a society can require it for everyone who can open the SocietyPress admin, and any member can turn it on for themselves from My Account. After the password, a person types a 6-digit code from an authenticator app (the QR code is drawn on the society's own server) or, once the society connects a Twilio account, from a text message. Everyone gets ten single-use backup codes, can trust a computer for 30 days, and can be reset by an administrator from the member's edit screen. Accounts that use it can't sign in through XML-RPC or application passwords, which would skip the second step.
+
+**Breached-password check.** New passwords that appear in known data breaches are refused on My Account, password resets, first-time setup for imported members, the admin's user screens, and the installer's first administrator. Only the first five characters of a scrambled fingerprint leave the site.
+
+**Show and Hide buttons** on My Account's password fields.
+
+Every sentence members read on the two-step screens, the sign-in text message, and the breached-password message can be reworded under Settings → Security.
+
+---
+
 ## [1.5.208] — 2026-12-01
 
 **Send Acknowledgment Email no longer deletes a donation.** On the Donations list, clicking Send Acknowledgment Email deleted the donation at the top of the list instead of sending anything. The top row's Delete button also skipped its "are you sure?" question. Both buttons now do what they say.

@@ -908,6 +908,12 @@ function sp_installer_process(): void {
     if ( $admin_pass !== $admin_pass2 ) {
         $errors[] = 'Passwords do not match.';
     }
+    // WHY here as well as in the plugin: this is the first administrator, the
+    // account with the most reach on the whole site, and it is created before
+    // the plugin exists to check it.
+    if ( empty( $errors ) && sp_installer_password_breached( $admin_pass ) ) {
+        $errors[] = 'That admin password has appeared in a known data breach, so it is one of the first that criminals try. Please choose a different one — a short phrase of several unrelated words works well.';
+    }
     if ( ! empty( $db_prefix ) && ! preg_match( '/^[a-zA-Z_][a-zA-Z0-9_]*$/', $db_prefix ) ) {
         $errors[] = 'Table prefix must start with a letter or underscore and contain only letters, numbers, and underscores.';
     }
@@ -2181,6 +2187,43 @@ function sp_installer_download( string $url, string $dest ): bool {
         $GLOBALS['sp_installer_last_download_error'] = 'This server has neither cURL nor allow_url_fopen enabled, so it can’t download files. Ask your host to enable one of them.';
     }
 
+    return false;
+}
+
+/**
+ * Has this password appeared in a known data breach (Have I Been Pwned)?
+ *
+ * WHY it is private: only the first five characters of the password's SHA-1
+ * fingerprint are sent; the match happens here. WHY it allows the password
+ * when the service can't be reached: a host with outbound calls blocked must
+ * still be able to install.
+ */
+function sp_installer_password_breached( string $password ): bool {
+    if ( $password === '' || ! function_exists( 'curl_init' ) ) {
+        return false;
+    }
+    $sha1 = strtoupper( sha1( $password ) );
+    $ch   = curl_init( 'https://api.pwnedpasswords.com/range/' . substr( $sha1, 0, 5 ) );
+    curl_setopt_array( $ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_USERAGENT      => 'SocietyPress-Installer/1.0',
+        CURLOPT_HTTPHEADER     => [ 'Add-Padding: true' ],
+    ] );
+    $body = curl_exec( $ch );
+    $code = (int) curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+    curl_close( $ch );
+    if ( ! is_string( $body ) || $code !== 200 ) {
+        return false;
+    }
+    $suffix = substr( $sha1, 5 );
+    foreach ( preg_split( '/\r?\n/', $body ) as $line ) {
+        $parts = explode( ':', trim( $line ) );
+        if ( count( $parts ) === 2 && hash_equals( $suffix, $parts[0] ) && (int) $parts[1] > 0 ) {
+            return true;
+        }
+    }
     return false;
 }
 

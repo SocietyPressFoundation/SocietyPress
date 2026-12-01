@@ -484,6 +484,10 @@ $sp_section_locked = function ( $section ) {
                         case 'password-short':
                             esc_html_e( 'Your new password must be at least 8 characters.', 'societypress' );
                             break;
+                        case 'password-breached':
+                            // The wording is the society's own, set under Settings → Security.
+                            echo esc_html( function_exists( 'sp_breached_password_message' ) ? sp_breached_password_message() : __( 'That password has shown up in a known data breach. Please choose a different one.', 'societypress' ) );
+                            break;
                         case 'email-invalid':
                             esc_html_e( 'Please enter a valid email address.', 'societypress' );
                             break;
@@ -1759,15 +1763,19 @@ $sp_section_locked = function ( $section ) {
 
                     <div class="sp-form-field">
                         <label for="sp-current-password"><?php esc_html_e( 'Current Password', 'societypress' ); ?></label>
+                        <span class="sp-password-wrap">
                         <input type="password"
                                id="sp-current-password"
                                name="current_password"
                                required
                                autocomplete="current-password" />
+                        <button type="button" class="sp-password-toggle" aria-controls="sp-current-password" aria-pressed="false"><?php esc_html_e( 'Show', 'societypress' ); ?></button>
+                        </span>
                     </div>
 
                     <div class="sp-form-field">
                         <label for="sp-new-password"><?php esc_html_e( 'New Password', 'societypress' ); ?></label>
+                        <span class="sp-password-wrap">
                         <input type="password"
                                id="sp-new-password"
                                name="new_password"
@@ -1775,23 +1783,61 @@ $sp_section_locked = function ( $section ) {
                                minlength="8"
                                autocomplete="new-password"
                                aria-describedby="sp-new-password-hint" />
+                        <button type="button" class="sp-password-toggle" aria-controls="sp-new-password" aria-pressed="false"><?php esc_html_e( 'Show', 'societypress' ); ?></button>
+                        </span>
                         <p class="sp-field-hint" id="sp-new-password-hint"><?php esc_html_e( 'At least 8 characters.', 'societypress' ); ?></p>
                     </div>
 
                     <div class="sp-form-field">
                         <label for="sp-confirm-password"><?php esc_html_e( 'Confirm New Password', 'societypress' ); ?></label>
+                        <span class="sp-password-wrap">
                         <input type="password"
                                id="sp-confirm-password"
                                name="confirm_password"
                                required
                                minlength="8"
                                autocomplete="new-password" />
+                        <button type="button" class="sp-password-toggle" aria-controls="sp-confirm-password" aria-pressed="false"><?php esc_html_e( 'Show', 'societypress' ); ?></button>
+                        </span>
                     </div>
 
                     <button type="submit" class="sp-button"><?php esc_html_e( 'Change Password', 'societypress' ); ?></button>
                 </form>
                 <?php endif; ?>
             </section>
+
+            <?php
+            // ================================================================
+            // SECTION 11: TWO-STEP LOGIN
+            // WHY: Any member can protect their own account with a code from
+            // their phone. The setup itself happens on the sign-in screens so
+            // there is one set of steps to maintain, not two.
+            // ================================================================
+            if ( function_exists( 'sp_twofa_method' ) ) :
+                $sp_twofa_method   = sp_twofa_method( (int) $user->ID );
+                $sp_twofa_required = sp_twofa_required_for( (int) $user->ID );
+            ?>
+            <section class="sp-account-section" id="two-step">
+                <h2><?php esc_html_e( 'Two-Step Login', 'societypress' ); ?></h2>
+                <p><?php echo esc_html( sp_twofa_text( 'text_setup_intro' ) ); ?></p>
+                <p class="sp-two-step-status">
+                    <?php
+                    if ( 'app' === $sp_twofa_method ) {
+                        esc_html_e( 'On — your codes come from an authenticator app.', 'societypress' );
+                    } elseif ( 'sms' === $sp_twofa_method ) {
+                        esc_html_e( 'On — your codes come by text message.', 'societypress' );
+                    } elseif ( $sp_twofa_required ) {
+                        esc_html_e( 'Required for your account, but not set up yet.', 'societypress' );
+                    } else {
+                        esc_html_e( 'Off.', 'societypress' );
+                    }
+                    ?>
+                </p>
+                <a class="sp-button<?php echo '' !== $sp_twofa_method ? ' sp-button--secondary' : ''; ?>" href="<?php echo esc_url( sp_twofa_manage_url( get_permalink() . '#two-step' ) ); ?>">
+                    <?php echo '' !== $sp_twofa_method ? esc_html__( 'Manage Two-Step Login', 'societypress' ) : esc_html__( 'Turn On Two-Step Login', 'societypress' ); ?>
+                </a>
+            </section>
+            <?php endif; ?>
 
         </article>
 
@@ -1837,6 +1883,33 @@ $sp_section_locked = function ( $section ) {
 
     var phoneFields = document.querySelectorAll('input[type="tel"]');
     phoneFields.forEach(formatPhone);
+
+    // Show / hide a password while typing.
+    // WHY: Passwords with capitals and symbols are easy to mistype unseen,
+    // and members who can't see a typo just get "incorrect" with no clue why.
+    var showLabel = <?php echo wp_json_encode( __( 'Show', 'societypress' ) ); ?>;
+    var hideLabel = <?php echo wp_json_encode( __( 'Hide', 'societypress' ) ); ?>;
+    document.querySelectorAll('.sp-password-toggle').forEach(function(btn) {
+        var input = document.getElementById(btn.getAttribute('aria-controls'));
+        if (!input) return;
+        btn.addEventListener('click', function() {
+            var showing = input.type === 'text';
+            input.type = showing ? 'password' : 'text';
+            btn.textContent = showing ? showLabel : hideLabel;
+            btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+            input.focus();
+        });
+    });
+    // Never submit with a password left visible: some browsers would then
+    // offer to remember it as ordinary form text.
+    document.querySelectorAll('.sp-password-wrap').forEach(function(wrap) {
+        var form = wrap.closest('form');
+        if (form) {
+            form.addEventListener('submit', function() {
+                form.querySelectorAll('.sp-password-wrap input').forEach(function(i) { i.type = 'password'; });
+            });
+        }
+    });
 
     // "Do not send me any email" switches off the four category checkboxes.
     // WHY: They'd have no effect while it's ticked, and a live control that

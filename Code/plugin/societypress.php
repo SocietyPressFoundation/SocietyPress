@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.201
+ * Version:     1.5.202
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.201' );
+define( 'SOCIETYPRESS_VERSION', '1.5.202' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -12588,6 +12588,9 @@ function sp_handle_account_forms() {
         if ( ! wp_check_password( $current, $user->user_pass, $user->ID ) ) { wp_redirect( add_query_arg( 'sp-error', 'password-wrong', $account_url . '#password' ) ); exit; }
         if ( strlen( $new ) < 8 ) { wp_redirect( add_query_arg( 'sp-error', 'password-short', $account_url . '#password' ) ); exit; }
         if ( $new !== $confirm ) { wp_redirect( add_query_arg( 'sp-error', 'password-mismatch', $account_url . '#password' ) ); exit; }
+        // The check runs on the real password; the slash-escaped copy above is
+        // only what gets stored, for the reason given there.
+        if ( sp_password_is_breached( wp_unslash( $new ) ) ) { wp_redirect( add_query_arg( 'sp-error', 'password-breached', $account_url . '#password' ) ); exit; }
         wp_set_password( $new, $user->ID );
         wp_set_current_user( $user->ID );
         wp_set_auth_cookie( $user->ID, true );
@@ -15208,7 +15211,7 @@ function sp_default_menu_config(): array {
               'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports' ] ],
 
             [ 'id' => 'settings', 'label' => __( 'Settings', 'societypress' ), 'icon' => 'dashicons-admin-generic',
-              'items' => [ 'sp-settings-website', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
+              'items' => [ 'sp-settings-website', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'sp-settings-security', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
                            // Screens that change the admin itself rather than the
                            // public site. Kept apart from the Website group so the
                            // two kinds of "appearance" never sit side by side again.
@@ -28792,6 +28795,7 @@ function sp_render_member_edit_page(): void {
                         onclick="spConfirm('<?php echo esc_js( __( 'Reset this member\'s password and email them a new sign-in link? Their current password will stop working.', 'societypress' ) ); ?>', function(){var f=document.createElement('form');f.method='post';f.action='<?php echo esc_url( admin_url( 'admin.php?page=sp-members' ) ); ?>';var d=[['_wpnonce','<?php echo esc_js( wp_create_nonce( 'sp_reset_invite_' . $user_id ) ); ?>'],['sp_action','reset_invite'],['member','<?php echo (int) $user_id; ?>'],['redirect_to','edit']];d.forEach(function(p){var i=document.createElement('input');i.type='hidden';i.name=p[0];i.value=p[1];f.appendChild(i);});document.body.appendChild(f);f.submit();});return false;">
                         <?php esc_html_e( 'Reset password &amp; send sign-in invite', 'societypress' ); ?>
                     </button>
+                    <?php sp_twofa_render_reset_button( (int) $user_id ); ?>
                 </div>
             </div>
             <?php endif; ?>
@@ -44252,7 +44256,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44260,7 +44264,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44268,7 +44272,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44276,7 +44280,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44284,7 +44288,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.201',
+            'version'     => '1.5.202',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -151207,3 +151211,2172 @@ function sp_render_library_visits_page(): void {
     </div>
     <?php
 }
+
+// ============================================================================
+// TWO-STEP LOGIN — authenticator codes, text-message codes, QR, breach check
+// ============================================================================
+//
+// WHY this exists: a society's admin accounts can read every member's name,
+// address and payment history. A password alone protects that with whatever
+// a volunteer typed years ago. Two-step login means a stolen or shoulder-
+// surfed password is not enough by itself.
+//
+// WHY it is a society-level switch and not always-on: some societies run with
+// one or two volunteers who would lock themselves out on day one. Turned on,
+// it is required for anyone who can reach the SocietyPress admin; ordinary
+// members can opt in from My Account.
+//
+// WHY everything is built here rather than pulled from a library: the QR code
+// carries the account's secret. Drawing it on our own server means the secret
+// never touches a third-party image service, and a society's host needs no
+// extra PHP extension beyond what SocietyPress already requires.
+// ============================================================================
+
+/**
+ * Settings for the Security screen, merged over the shipped defaults.
+ *
+ * WHY a separate option from societypress_settings: these settings decide who
+ * can sign in at all, so only full administrators may change them. Keeping
+ * them in their own option lets the Settings API gate them on manage_options
+ * without touching the shared sanitizer every other screen relies on.
+ */
+function sp_security_settings(): array {
+    $saved = get_option( 'sp_security', [] );
+    return array_merge(
+        [
+            'twofa_enabled'    => 0,
+            'trust_enabled'    => 1,
+            'breach_check'     => 1,
+            'twilio_sid'       => '',
+            'twilio_token'     => '',
+            'twilio_from'      => '',
+            'text_setup_intro' => '',
+            'text_challenge'   => '',
+            'text_backup'      => '',
+            'text_sms'         => '',
+            'text_breached'    => '',
+        ],
+        is_array( $saved ) ? $saved : []
+    );
+}
+
+/**
+ * Is two-step login switched on for this site?
+ *
+ * WHY the constant: the escape hatch for a society whose only administrator
+ * has lost both their phone and their backup codes. Whoever controls the host
+ * can add it to wp-config.php, sign in, and turn things back on properly.
+ */
+function sp_twofa_site_enabled(): bool {
+    if ( defined( 'SP_DISABLE_TWO_STEP' ) && SP_DISABLE_TWO_STEP ) {
+        return false;
+    }
+    return ! empty( sp_security_settings()['twofa_enabled'] );
+}
+
+/**
+ * Must this user use two-step login?
+ *
+ * Anyone who can reach the SocietyPress admin, or is a WordPress
+ * administrator, is required once the society turns it on.
+ */
+function sp_twofa_required_for( int $user_id ): bool {
+    if ( ! sp_twofa_site_enabled() || $user_id <= 0 ) {
+        return false;
+    }
+    return user_can( $user_id, 'manage_options' ) || sp_user_can_access_admin( $user_id );
+}
+
+/**
+ * The method this user has set up: 'app', 'sms', or '' for none.
+ */
+function sp_twofa_method( int $user_id ): string {
+    $method = (string) get_user_meta( $user_id, 'sp_2fa_method', true );
+    return in_array( $method, [ 'app', 'sms' ], true ) ? $method : '';
+}
+
+/**
+ * Should this user be asked for a code when they sign in?
+ *
+ * WHY members who opted in are still asked when the site switch is off: they
+ * chose to protect their own account, and the society turning the requirement
+ * off for staff shouldn't silently drop that protection.
+ */
+function sp_twofa_active_for( int $user_id ): bool {
+    if ( defined( 'SP_DISABLE_TWO_STEP' ) && SP_DISABLE_TWO_STEP ) {
+        return false;
+    }
+    return '' !== sp_twofa_method( $user_id );
+}
+
+// ----------------------------------------------------------------------------
+// Editable text — every sentence a member reads here can be reworded on the
+// Security screen. A blank setting falls back to these shipped defaults.
+// ----------------------------------------------------------------------------
+
+function sp_twofa_text_defaults(): array {
+    return [
+        'text_setup_intro' => __( "Two-step login protects your account even if someone learns your password. After you type your password, you'll also enter a short code that only you can get — from an app on your phone, or by text message.", 'societypress' ),
+        'text_challenge'   => __( 'Enter the 6-digit code to finish signing in. If you don\'t have your phone, you can type one of your backup codes instead.', 'societypress' ),
+        'text_backup'      => __( "These backup codes let you sign in if your phone is lost or not with you. Each one works once. Print them or write them down and keep them somewhere safe — they won't be shown again.", 'societypress' ),
+        /* translators: {code} = the sign-in code; {society_name} = the site name. Keep these tokens as-is. */
+        'text_sms'         => __( '{code} is your {society_name} sign-in code. It expires in 10 minutes. Never share it with anyone.', 'societypress' ),
+        'text_breached'    => __( 'That password has shown up in a known data breach, which makes it one of the first that criminals try. Please choose a different one. A short phrase of several unrelated words is easy to remember and hard to guess.', 'societypress' ),
+    ];
+}
+
+/**
+ * Saved text for one of the editable messages, or its shipped default.
+ */
+function sp_twofa_text( string $key ): string {
+    $saved = trim( (string) ( sp_security_settings()[ $key ] ?? '' ) );
+    if ( '' !== $saved ) {
+        return $saved;
+    }
+    return sp_twofa_text_defaults()[ $key ] ?? '';
+}
+
+/**
+ * The message shown when a new password appears in a known breach.
+ *
+ * WHY a standalone function: the theme's My Account page shows this message
+ * too, and calls it by name.
+ */
+function sp_breached_password_message(): string {
+    return sp_twofa_text( 'text_breached' );
+}
+
+// ----------------------------------------------------------------------------
+// Base32 and time-based codes (RFC 4648 / RFC 6238)
+// ----------------------------------------------------------------------------
+
+function sp_base32_encode( string $bytes ): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits     = '';
+    foreach ( str_split( $bytes ) as $c ) {
+        $bits .= str_pad( decbin( ord( $c ) ), 8, '0', STR_PAD_LEFT );
+    }
+    $out = '';
+    foreach ( str_split( $bits, 5 ) as $chunk ) {
+        $out .= $alphabet[ bindec( str_pad( $chunk, 5, '0', STR_PAD_RIGHT ) ) ];
+    }
+    return $out;
+}
+
+function sp_base32_decode( string $text ): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $text     = strtoupper( preg_replace( '/[^A-Za-z2-7]/', '', $text ) );
+    $bits     = '';
+    foreach ( str_split( $text ) as $c ) {
+        $pos = strpos( $alphabet, $c );
+        if ( false === $pos ) {
+            return '';
+        }
+        $bits .= str_pad( decbin( $pos ), 5, '0', STR_PAD_LEFT );
+    }
+    $out = '';
+    foreach ( str_split( $bits, 8 ) as $byte ) {
+        if ( strlen( $byte ) === 8 ) {
+            $out .= chr( bindec( $byte ) );
+        }
+    }
+    return $out;
+}
+
+/**
+ * The 6-digit code for a secret at a given 30-second step.
+ */
+function sp_totp_code( string $secret_bytes, int $step ): string {
+    $hash   = hash_hmac( 'sha1', pack( 'J', $step ), $secret_bytes, true );
+    $offset = ord( $hash[19] ) & 0x0F;
+    $value  = ( ( ord( $hash[ $offset ] ) & 0x7F ) << 24 )
+            | ( ord( $hash[ $offset + 1 ] ) << 16 )
+            | ( ord( $hash[ $offset + 2 ] ) << 8 )
+            | ord( $hash[ $offset + 3 ] );
+    return str_pad( (string) ( $value % 1000000 ), 6, '0', STR_PAD_LEFT );
+}
+
+/**
+ * Which time step, if any, a typed code matches.
+ *
+ * WHY one step either side: phones drift, and a volunteer reading a code off
+ * one device and typing it on another can easily take longer than 30 seconds.
+ *
+ * @return int|null The matching step, or null when nothing matches.
+ */
+function sp_totp_match( string $secret_bytes, string $code, ?int $now = null ): ?int {
+    $code = preg_replace( '/\D/', '', $code );
+    if ( strlen( $code ) !== 6 || '' === $secret_bytes ) {
+        return null;
+    }
+    $step = intdiv( $now ?? time(), 30 );
+    foreach ( [ 0, -1, 1 ] as $drift ) {
+        if ( hash_equals( sp_totp_code( $secret_bytes, $step + $drift ), $code ) ) {
+            return $step + $drift;
+        }
+    }
+    return null;
+}
+
+/**
+ * The otpauth:// address an authenticator app reads from the QR code.
+ */
+function sp_totp_uri( string $secret_b32, string $account ): string {
+    $issuer = trim( (string) ( sp_settings()['organization_name'] ?? '' ) ) ?: get_bloginfo( 'name' );
+    $issuer = html_entity_decode( $issuer, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+    // A colon in either half would break the label's "Issuer:account" form.
+    $issuer  = str_replace( ':', '', $issuer );
+    $account = str_replace( ':', '', $account );
+    return 'otpauth://totp/' . rawurlencode( $issuer ) . ':' . rawurlencode( $account )
+        . '?secret=' . $secret_b32
+        . '&issuer=' . rawurlencode( $issuer )
+        . '&algorithm=SHA1&digits=6&period=30';
+}
+
+// ----------------------------------------------------------------------------
+// QR code generator — byte mode, error correction level M, versions 1–20.
+//
+// WHY level M: it survives a smudged or dim phone screen (about 15% damage)
+// while keeping the code small enough to scan from a laptop at arm's length.
+// Version 20 holds over 600 bytes, far more than any otpauth address.
+// ----------------------------------------------------------------------------
+
+/**
+ * Multiply two elements of GF(256) with the QR polynomial 0x11D.
+ */
+function sp_qr_gf_mul( int $x, int $y ): int {
+    $z = 0;
+    for ( $i = 7; $i >= 0; $i-- ) {
+        $z = ( ( $z << 1 ) ^ ( ( $z >> 7 ) * 0x11D ) ) & 0xFF;
+        $z ^= ( ( $y >> $i ) & 1 ) * $x;
+    }
+    return $z;
+}
+
+/**
+ * Reed–Solomon error-correction bytes for one block of data.
+ */
+function sp_qr_rs_ecc( array $data, int $degree ): array {
+    // Generator polynomial for this degree.
+    $div  = array_fill( 0, $degree, 0 );
+    $div[ $degree - 1 ] = 1;
+    $root = 1;
+    for ( $i = 0; $i < $degree; $i++ ) {
+        for ( $j = 0; $j < $degree; $j++ ) {
+            $div[ $j ] = sp_qr_gf_mul( $div[ $j ], $root );
+            if ( $j + 1 < $degree ) {
+                $div[ $j ] ^= $div[ $j + 1 ];
+            }
+        }
+        $root = sp_qr_gf_mul( $root, 0x02 );
+    }
+
+    $rem = array_fill( 0, $degree, 0 );
+    foreach ( $data as $b ) {
+        $factor = $b ^ array_shift( $rem );
+        $rem[]  = 0;
+        for ( $i = 0; $i < $degree; $i++ ) {
+            $rem[ $i ] ^= sp_qr_gf_mul( $div[ $i ], $factor );
+        }
+    }
+    return $rem;
+}
+
+/**
+ * Build the module grid for a string.
+ *
+ * @return array|null Rows of booleans (true = dark), or null when the text is
+ *                    too long for the largest supported version.
+ */
+function sp_qr_matrix( string $text ): ?array {
+    // Level M, indexed by version (index 0 unused).
+    $ecc_per_block = [ 0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26 ];
+    $num_blocks    = [ 0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16 ];
+
+    $raw_modules = static function ( int $ver ): int {
+        $result = ( 16 * $ver + 128 ) * $ver + 64;
+        if ( $ver >= 2 ) {
+            $num_align = intdiv( $ver, 7 ) + 2;
+            $result   -= ( 25 * $num_align - 10 ) * $num_align - 55;
+            if ( $ver >= 7 ) {
+                $result -= 36;
+            }
+        }
+        return $result;
+    };
+
+    $bytes = array_values( unpack( 'C*', $text ) ?: [] );
+    $len   = count( $bytes );
+
+    // Smallest version that fits.
+    $version = 0;
+    for ( $v = 1; $v <= 20; $v++ ) {
+        $capacity_bits = ( intdiv( $raw_modules( $v ), 8 ) - $ecc_per_block[ $v ] * $num_blocks[ $v ] ) * 8;
+        $count_bits    = $v <= 9 ? 8 : 16;
+        if ( 4 + $count_bits + $len * 8 <= $capacity_bits ) {
+            $version = $v;
+            break;
+        }
+    }
+    if ( 0 === $version ) {
+        return null;
+    }
+
+    // ---- Data bits: mode, length, bytes, terminator, padding ----
+    $data_cw   = intdiv( $raw_modules( $version ), 8 ) - $ecc_per_block[ $version ] * $num_blocks[ $version ];
+    $bits      = '0100' . str_pad( decbin( $len ), $version <= 9 ? 8 : 16, '0', STR_PAD_LEFT );
+    foreach ( $bytes as $b ) {
+        $bits .= str_pad( decbin( $b ), 8, '0', STR_PAD_LEFT );
+    }
+    $cap   = $data_cw * 8;
+    $bits .= str_repeat( '0', min( 4, $cap - strlen( $bits ) ) );
+    $bits .= str_repeat( '0', ( 8 - strlen( $bits ) % 8 ) % 8 );
+    $data  = [];
+    foreach ( str_split( $bits, 8 ) as $byte ) {
+        $data[] = bindec( $byte );
+    }
+    for ( $pad = 0xEC; count( $data ) < $data_cw; $pad ^= 0xEC ^ 0x11 ) {
+        $data[] = $pad;
+    }
+
+    // ---- Split into blocks, add error correction, interleave ----
+    $blocks_n   = $num_blocks[ $version ];
+    $ecc_len    = $ecc_per_block[ $version ];
+    $raw_cw     = intdiv( $raw_modules( $version ), 8 );
+    $short_n    = $blocks_n - $raw_cw % $blocks_n;
+    $short_len  = intdiv( $raw_cw, $blocks_n );
+    $blocks     = [];
+    $k          = 0;
+    for ( $i = 0; $i < $blocks_n; $i++ ) {
+        $dlen  = $short_len - $ecc_len + ( $i < $short_n ? 0 : 1 );
+        $dat   = array_slice( $data, $k, $dlen );
+        $k    += $dlen;
+        $ecc   = sp_qr_rs_ecc( $dat, $ecc_len );
+        if ( $i < $short_n ) {
+            $dat[] = 0; // Placeholder so every block lines up; skipped below.
+        }
+        $blocks[] = array_merge( $dat, $ecc );
+    }
+    $codewords = [];
+    $block_len = count( $blocks[0] );
+    for ( $i = 0; $i < $block_len; $i++ ) {
+        for ( $j = 0; $j < $blocks_n; $j++ ) {
+            if ( $i !== $short_len - $ecc_len || $j >= $short_n ) {
+                $codewords[] = $blocks[ $j ][ $i ];
+            }
+        }
+    }
+
+    // ---- Function patterns ----
+    $size = $version * 4 + 17;
+    $mod  = array_fill( 0, $size, array_fill( 0, $size, false ) );
+    $fn   = array_fill( 0, $size, array_fill( 0, $size, false ) );
+    $set  = static function ( int $x, int $y, bool $dark ) use ( &$mod, &$fn ): void {
+        $mod[ $y ][ $x ] = $dark;
+        $fn[ $y ][ $x ]  = true;
+    };
+
+    for ( $i = 0; $i < $size; $i++ ) {
+        $set( 6, $i, 0 === $i % 2 );
+        $set( $i, 6, 0 === $i % 2 );
+    }
+    foreach ( [ [ 3, 3 ], [ $size - 4, 3 ], [ 3, $size - 4 ] ] as [ $cx, $cy ] ) {
+        for ( $dy = -4; $dy <= 4; $dy++ ) {
+            for ( $dx = -4; $dx <= 4; $dx++ ) {
+                $x = $cx + $dx;
+                $y = $cy + $dy;
+                if ( $x >= 0 && $x < $size && $y >= 0 && $y < $size ) {
+                    $dist = max( abs( $dx ), abs( $dy ) );
+                    $set( $x, $y, 2 !== $dist && 4 !== $dist );
+                }
+            }
+        }
+    }
+    if ( $version > 1 ) {
+        $num_align = intdiv( $version, 7 ) + 2;
+        $step      = intdiv( $version * 8 + $num_align * 3 + 5, $num_align * 4 - 4 ) * 2;
+        $pos       = [ 6 ];
+        for ( $p = $size - 7; count( $pos ) < $num_align; $p -= $step ) {
+            array_splice( $pos, 1, 0, [ $p ] );
+        }
+        foreach ( $pos as $i => $ay ) {
+            foreach ( $pos as $j => $ax ) {
+                $last = $num_align - 1;
+                if ( ( 0 === $i && 0 === $j ) || ( 0 === $i && $last === $j ) || ( $last === $i && 0 === $j ) ) {
+                    continue;
+                }
+                for ( $dy = -2; $dy <= 2; $dy++ ) {
+                    for ( $dx = -2; $dx <= 2; $dx++ ) {
+                        $set( $ax + $dx, $ay + $dy, 1 !== max( abs( $dx ), abs( $dy ) ) );
+                    }
+                }
+            }
+        }
+    }
+
+    $draw_format = static function ( int $mask ) use ( $set, $size ): void {
+        $data = ( 0 << 3 ) | $mask; // Level M's format bits are 00.
+        $rem  = $data;
+        for ( $i = 0; $i < 10; $i++ ) {
+            $rem = ( $rem << 1 ) ^ ( ( $rem >> 9 ) * 0x537 );
+        }
+        $bits = ( ( $data << 10 ) | ( $rem & 0x3FF ) ) ^ 0x5412;
+        $bit  = static fn( int $i ): bool => 1 === ( ( $bits >> $i ) & 1 );
+        for ( $i = 0; $i <= 5; $i++ ) {
+            $set( 8, $i, $bit( $i ) );
+        }
+        $set( 8, 7, $bit( 6 ) );
+        $set( 8, 8, $bit( 7 ) );
+        $set( 7, 8, $bit( 8 ) );
+        for ( $i = 9; $i < 15; $i++ ) {
+            $set( 14 - $i, 8, $bit( $i ) );
+        }
+        for ( $i = 0; $i < 8; $i++ ) {
+            $set( $size - 1 - $i, 8, $bit( $i ) );
+        }
+        for ( $i = 8; $i < 15; $i++ ) {
+            $set( 8, $size - 15 + $i, $bit( $i ) );
+        }
+        $set( 8, $size - 8, true );
+    };
+    $draw_format( 0 );
+
+    if ( $version >= 7 ) {
+        $rem = $version;
+        for ( $i = 0; $i < 12; $i++ ) {
+            $rem = ( $rem << 1 ) ^ ( ( $rem >> 11 ) * 0x1F25 );
+        }
+        $vbits = ( $version << 12 ) | ( $rem & 0xFFF );
+        for ( $i = 0; $i < 18; $i++ ) {
+            $dark = 1 === ( ( $vbits >> $i ) & 1 );
+            $a    = $size - 11 + $i % 3;
+            $b    = intdiv( $i, 3 );
+            $set( $a, $b, $dark );
+            $set( $b, $a, $dark );
+        }
+    }
+
+    // ---- Place the codewords in the zigzag ----
+    $total_bits = count( $codewords ) * 8;
+    $i          = 0;
+    for ( $right = $size - 1; $right >= 1; $right -= 2 ) {
+        if ( 6 === $right ) {
+            $right = 5;
+        }
+        for ( $vert = 0; $vert < $size; $vert++ ) {
+            for ( $j = 0; $j < 2; $j++ ) {
+                $x      = $right - $j;
+                $upward = 0 === ( ( $right + 1 ) & 2 );
+                $y      = $upward ? $size - 1 - $vert : $vert;
+                if ( ! $fn[ $y ][ $x ] && $i < $total_bits ) {
+                    $mod[ $y ][ $x ] = 1 === ( ( $codewords[ $i >> 3 ] >> ( 7 - ( $i & 7 ) ) ) & 1 );
+                    $i++;
+                }
+            }
+        }
+    }
+
+    // ---- Try all eight masks; keep the one with the lowest penalty ----
+    $mask_fn = [
+        static fn( $x, $y ) => 0 === ( $x + $y ) % 2,
+        static fn( $x, $y ) => 0 === $y % 2,
+        static fn( $x, $y ) => 0 === $x % 3,
+        static fn( $x, $y ) => 0 === ( $x + $y ) % 3,
+        static fn( $x, $y ) => 0 === ( intdiv( $x, 3 ) + intdiv( $y, 2 ) ) % 2,
+        static fn( $x, $y ) => 0 === $x * $y % 2 + $x * $y % 3,
+        static fn( $x, $y ) => 0 === ( $x * $y % 2 + $x * $y % 3 ) % 2,
+        static fn( $x, $y ) => 0 === ( ( $x + $y ) % 2 + $x * $y % 3 ) % 2,
+    ];
+    $apply = static function ( array $grid, int $m ) use ( $fn, $mask_fn, $size ): array {
+        for ( $y = 0; $y < $size; $y++ ) {
+            for ( $x = 0; $x < $size; $x++ ) {
+                if ( ! $fn[ $y ][ $x ] && $mask_fn[ $m ]( $x, $y ) ) {
+                    $grid[ $y ][ $x ] = ! $grid[ $y ][ $x ];
+                }
+            }
+        }
+        return $grid;
+    };
+    $penalty = static function ( array $g ) use ( $size ): int {
+        $score = 0;
+        $lines = [];
+        for ( $y = 0; $y < $size; $y++ ) {
+            $row = '';
+            $col = '';
+            for ( $x = 0; $x < $size; $x++ ) {
+                $row .= $g[ $y ][ $x ] ? '1' : '0';
+                $col .= $g[ $x ][ $y ] ? '1' : '0';
+            }
+            $lines[] = $row;
+            $lines[] = $col;
+        }
+        foreach ( $lines as $line ) {
+            preg_match_all( '/0{5,}|1{5,}/', $line, $runs );
+            foreach ( $runs[0] as $run ) {
+                $score += 3 + strlen( $run ) - 5;
+            }
+            // Finder-lookalikes, with the four light modules a quiet zone gives.
+            $padded = '0000' . $line . '0000';
+            $score += 40 * ( preg_match_all( '/(?=10111010000)/', $padded ) + preg_match_all( '/(?=00001011101)/', $padded ) );
+        }
+        $dark = 0;
+        for ( $y = 0; $y < $size; $y++ ) {
+            for ( $x = 0; $x < $size; $x++ ) {
+                $dark += $g[ $y ][ $x ] ? 1 : 0;
+                if ( $y < $size - 1 && $x < $size - 1
+                    && $g[ $y ][ $x ] === $g[ $y ][ $x + 1 ]
+                    && $g[ $y ][ $x ] === $g[ $y + 1 ][ $x ]
+                    && $g[ $y ][ $x ] === $g[ $y + 1 ][ $x + 1 ] ) {
+                    $score += 3;
+                }
+            }
+        }
+        $total  = $size * $size;
+        $score += 10 * max( 0, (int) ceil( abs( $dark * 20 - $total * 10 ) / $total ) - 1 );
+        return $score;
+    };
+
+    $best       = null;
+    $best_score = PHP_INT_MAX;
+    for ( $m = 0; $m < 8; $m++ ) {
+        $draw_format( $m );
+        $candidate = $apply( $mod, $m );
+        // Format bits were written into $mod by $draw_format; copy them over.
+        $score = $penalty( $candidate );
+        if ( $score < $best_score ) {
+            $best_score = $score;
+            $best       = $candidate;
+        }
+    }
+    return $best;
+}
+
+/**
+ * The QR code for a string as an inline SVG.
+ *
+ * WHY always dark-on-white regardless of the page's theme: phone cameras read
+ * the light quiet zone as the code's edge. An inverted code fails on many
+ * older authenticator apps.
+ */
+function sp_qr_svg( string $text, string $label ): string {
+    $grid = sp_qr_matrix( $text );
+    if ( null === $grid ) {
+        return '';
+    }
+    $size  = count( $grid );
+    $quiet = 4;
+    $full  = $size + $quiet * 2;
+    $path  = '';
+    foreach ( $grid as $y => $row ) {
+        foreach ( $row as $x => $dark ) {
+            if ( $dark ) {
+                $path .= 'M' . ( $x + $quiet ) . ' ' . ( $y + $quiet ) . 'h1v1h-1z';
+            }
+        }
+    }
+    return '<svg class="sp-qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $full . ' ' . $full . '" role="img" aria-label="' . esc_attr( $label ) . '" shape-rendering="crispEdges">'
+        . '<rect width="' . $full . '" height="' . $full . '" fill="#fff"/>'
+        . '<path d="' . $path . '" fill="#000"/></svg>';
+}
+
+// ----------------------------------------------------------------------------
+// Text messages (Twilio)
+// ----------------------------------------------------------------------------
+
+/**
+ * Can this site send sign-in codes by text message?
+ *
+ * WHY all three must be present: a half-filled form would offer members a
+ * choice that fails the moment they pick it.
+ */
+function sp_twofa_sms_available(): bool {
+    $s = sp_security_settings();
+    return '' !== $s['twilio_sid'] && '' !== $s['twilio_token'] && '' !== $s['twilio_from'];
+}
+
+/**
+ * Turn whatever a member typed into an international (E.164) phone number.
+ *
+ * WHY assume North America for ten digits: that is how nearly every member
+ * will type their number, and Twilio refuses anything without a country code.
+ *
+ * @return string The number with a leading +, or '' when it can't be a phone.
+ */
+function sp_twofa_normalize_phone( string $raw ): string {
+    $raw    = trim( $raw );
+    $digits = preg_replace( '/\D/', '', $raw );
+    if ( str_starts_with( $raw, '+' ) ) {
+        return ( strlen( $digits ) >= 8 && strlen( $digits ) <= 15 ) ? '+' . $digits : '';
+    }
+    if ( strlen( $digits ) === 10 ) {
+        return '+1' . $digits;
+    }
+    if ( strlen( $digits ) === 11 && str_starts_with( $digits, '1' ) ) {
+        return '+' . $digits;
+    }
+    return '';
+}
+
+/**
+ * A phone number with everything but the last four digits hidden.
+ */
+function sp_twofa_mask_phone( string $e164 ): string {
+    return '•••-•••-' . substr( preg_replace( '/\D/', '', $e164 ), -4 );
+}
+
+/**
+ * Send one text message through Twilio.
+ *
+ * @return true|WP_Error
+ */
+function sp_twofa_send_sms( string $to, string $body ) {
+    if ( ! sp_twofa_sms_available() ) {
+        return new WP_Error( 'sp_sms_off', __( 'Text messages are not set up on this website.', 'societypress' ) );
+    }
+    $s     = sp_security_settings();
+    $sid   = $s['twilio_sid'];
+    $token = sp_decrypt( (string) $s['twilio_token'] );
+    if ( ! is_string( $token ) || '' === $token ) {
+        return new WP_Error( 'sp_sms_key', __( 'The saved Twilio Auth Token could not be read. Please enter it again on the Security screen.', 'societypress' ) );
+    }
+
+    $fields = [ 'To' => $to, 'Body' => $body ];
+    // A Messaging Service (MG…) lets Twilio pick the sending number; otherwise
+    // the society's own number is the sender.
+    if ( str_starts_with( $s['twilio_from'], 'MG' ) ) {
+        $fields['MessagingServiceSid'] = $s['twilio_from'];
+    } else {
+        $fields['From'] = $s['twilio_from'];
+    }
+
+    $response = wp_remote_post(
+        'https://api.twilio.com/2010-04-01/Accounts/' . rawurlencode( $sid ) . '/Messages.json',
+        [
+            'timeout' => 15,
+            'headers' => [ 'Authorization' => 'Basic ' . base64_encode( $sid . ':' . $token ) ],
+            'body'    => $fields,
+        ]
+    );
+    if ( is_wp_error( $response ) ) {
+        return $response;
+    }
+    $code = (int) wp_remote_retrieve_response_code( $response );
+    if ( $code >= 200 && $code < 300 ) {
+        return true;
+    }
+    $json = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+    $why  = is_array( $json ) && ! empty( $json['message'] ) ? (string) $json['message'] : (string) $code;
+    /* translators: %s: the reason Twilio gave */
+    return new WP_Error( 'sp_sms_failed', sprintf( __( 'The text message could not be sent. Twilio said: %s', 'societypress' ), $why ) );
+}
+
+/**
+ * Text a fresh sign-in code to a phone.
+ *
+ * WHY the two limits: one text a minute stops a stuck finger from sending a
+ * dozen; five an hour stops anyone using the login page to run up the
+ * society's texting bill.
+ *
+ * @return array|WP_Error ['hash' => …, 'exp' => …] to store, or why it failed.
+ */
+function sp_twofa_text_code( int $user_id, string $phone ) {
+    if ( sp_rate_limit_hit( 'sp_2fa_sms_min_' . $user_id, 1, MINUTE_IN_SECONDS ) ) {
+        return new WP_Error( 'sp_sms_wait', __( 'A code was just sent. Please wait a minute before asking for another.', 'societypress' ) );
+    }
+    if ( sp_rate_limit_hit( 'sp_2fa_sms_hour_' . $user_id, 5, HOUR_IN_SECONDS ) ) {
+        return new WP_Error( 'sp_sms_limit', __( 'Too many codes have been sent to this account in the last hour. Please try again later, or use a backup code.', 'societypress' ) );
+    }
+    $code = str_pad( (string) random_int( 0, 999999 ), 6, '0', STR_PAD_LEFT );
+    $name = trim( (string) ( sp_settings()['organization_name'] ?? '' ) ) ?: get_bloginfo( 'name' );
+    $body = str_replace( [ '{code}', '{society_name}' ], [ $code, wp_specialchars_decode( $name, ENT_QUOTES ) ], sp_twofa_text( 'text_sms' ) );
+    $sent = sp_twofa_send_sms( $phone, $body );
+    if ( is_wp_error( $sent ) ) {
+        return $sent;
+    }
+    return [ 'hash' => sp_twofa_sms_hash( $user_id, $code ), 'exp' => time() + 10 * MINUTE_IN_SECONDS ];
+}
+
+function sp_twofa_sms_hash( int $user_id, string $code ): string {
+    return hash_hmac( 'sha256', $user_id . '|' . $code, wp_salt( 'auth' ) );
+}
+
+// ----------------------------------------------------------------------------
+// Backup codes
+// ----------------------------------------------------------------------------
+
+/**
+ * Make ten new backup codes, store their hashes, and return the plain codes.
+ *
+ * WHY no 0/o, 1/l/i: a code copied by hand from a printout must not be
+ * ambiguous to someone reading it back years later.
+ */
+function sp_twofa_new_backup_codes( int $user_id ): array {
+    $alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    $codes    = [];
+    $hashes   = [];
+    for ( $n = 0; $n < 10; $n++ ) {
+        $code = '';
+        for ( $i = 0; $i < 8; $i++ ) {
+            $code .= $alphabet[ random_int( 0, strlen( $alphabet ) - 1 ) ];
+        }
+        $codes[]  = substr( $code, 0, 4 ) . '-' . substr( $code, 4 );
+        $hashes[] = wp_hash_password( $code );
+    }
+    update_user_meta( $user_id, 'sp_2fa_backup', $hashes );
+    return $codes;
+}
+
+/**
+ * Use up a backup code if it matches one of the user's unused codes.
+ */
+function sp_twofa_use_backup_code( int $user_id, string $typed ): bool {
+    $typed = strtolower( preg_replace( '/[^A-Za-z0-9]/', '', $typed ) );
+    if ( strlen( $typed ) !== 8 ) {
+        return false;
+    }
+    $hashes = get_user_meta( $user_id, 'sp_2fa_backup', true );
+    if ( ! is_array( $hashes ) ) {
+        return false;
+    }
+    foreach ( $hashes as $i => $hash ) {
+        if ( wp_check_password( $typed, $hash ) ) {
+            unset( $hashes[ $i ] );
+            update_user_meta( $user_id, 'sp_2fa_backup', array_values( $hashes ) );
+            sp_audit( 'two_step_backup_used', sprintf( 'Backup code used (%d left): User #%d', count( $hashes ), $user_id ), 'user', $user_id );
+            return true;
+        }
+    }
+    return false;
+}
+
+function sp_twofa_backup_count( int $user_id ): int {
+    $hashes = get_user_meta( $user_id, 'sp_2fa_backup', true );
+    return is_array( $hashes ) ? count( $hashes ) : 0;
+}
+
+// ----------------------------------------------------------------------------
+// Checking a typed code
+// ----------------------------------------------------------------------------
+
+/**
+ * Is this account temporarily locked after too many wrong codes?
+ *
+ * WHY: six digits is a million combinations. Ten tries per fifteen minutes
+ * makes guessing hopeless while a member who fumbles a few times is fine.
+ */
+function sp_twofa_locked( int $user_id ): bool {
+    $f = get_user_meta( $user_id, 'sp_2fa_fail', true );
+    return is_array( $f ) && (int) ( $f['n'] ?? 0 ) >= 10 && (int) ( $f['until'] ?? 0 ) > time();
+}
+
+function sp_twofa_note_failure( int $user_id ): void {
+    $f = get_user_meta( $user_id, 'sp_2fa_fail', true );
+    if ( ! is_array( $f ) || (int) ( $f['until'] ?? 0 ) <= time() ) {
+        $f = [ 'n' => 0, 'until' => time() + 15 * MINUTE_IN_SECONDS ];
+    }
+    $f['n'] = (int) $f['n'] + 1;
+    update_user_meta( $user_id, 'sp_2fa_fail', $f );
+    sp_audit( 'two_step_failed', 'Wrong two-step code: User #' . $user_id, 'user', $user_id );
+}
+
+/**
+ * Check a code typed by a user who already has two-step login set up.
+ *
+ * @param array $sms The stored text-message code (hash + expiry), if one was sent.
+ */
+function sp_twofa_check_code( int $user_id, string $typed, array $sms = [] ): bool {
+    $typed = trim( $typed );
+    if ( '' === $typed || sp_twofa_locked( $user_id ) ) {
+        return false;
+    }
+
+    $ok     = false;
+    $digits = preg_replace( '/\D/', '', $typed );
+    $method = sp_twofa_method( $user_id );
+
+    if ( strlen( $digits ) === 6 && strlen( preg_replace( '/[\s-]/', '', $typed ) ) === 6 ) {
+        if ( 'app' === $method ) {
+            $secret = sp_decrypt( (string) get_user_meta( $user_id, 'sp_2fa_secret', true ) );
+            $step   = is_string( $secret ) ? sp_totp_match( sp_base32_decode( $secret ), $digits ) : null;
+            // WHY the last-step check: a code someone watched being typed must
+            // not work a second time inside the same 30-second window.
+            if ( null !== $step && $step > (int) get_user_meta( $user_id, 'sp_2fa_last_step', true ) ) {
+                update_user_meta( $user_id, 'sp_2fa_last_step', $step );
+                $ok = true;
+            }
+        } elseif ( 'sms' === $method && ! empty( $sms['hash'] ) && (int) ( $sms['exp'] ?? 0 ) > time() ) {
+            $ok = hash_equals( (string) $sms['hash'], sp_twofa_sms_hash( $user_id, $digits ) );
+        }
+    } else {
+        $ok = sp_twofa_use_backup_code( $user_id, $typed );
+    }
+
+    if ( $ok ) {
+        delete_user_meta( $user_id, 'sp_2fa_fail' );
+    } else {
+        sp_twofa_note_failure( $user_id );
+    }
+    return $ok;
+}
+
+/**
+ * Remove a user's two-step setup entirely.
+ */
+function sp_twofa_clear( int $user_id ): void {
+    foreach ( [ 'sp_2fa_method', 'sp_2fa_secret', 'sp_2fa_phone', 'sp_2fa_backup', 'sp_2fa_last_step', 'sp_2fa_draft', 'sp_2fa_pending', 'sp_2fa_fail' ] as $key ) {
+        delete_user_meta( $user_id, $key );
+    }
+    sp_twofa_forget_trusted( $user_id );
+}
+
+// ----------------------------------------------------------------------------
+// "Trust this computer for 30 days"
+// ----------------------------------------------------------------------------
+
+function sp_twofa_trust_cookie_name( int $user_id ): string {
+    return 'sp_trust_' . COOKIEHASH . '_' . $user_id;
+}
+
+/**
+ * The signature that makes a trust cookie valid.
+ *
+ * WHY part of the password hash is mixed in: changing a password should end
+ * every trusted computer, the same way WordPress ends every login session.
+ */
+function sp_twofa_trust_mac( WP_User $user, int $expires ): string {
+    $gen = (int) get_user_meta( $user->ID, 'sp_2fa_trust_gen', true );
+    return hash_hmac( 'sha256', $user->ID . '|' . $expires . '|' . $gen . '|' . substr( $user->user_pass, 8, 4 ), wp_salt( 'auth' ) );
+}
+
+function sp_twofa_set_trusted( WP_User $user ): void {
+    $expires = time() + 30 * DAY_IN_SECONDS;
+    setcookie(
+        sp_twofa_trust_cookie_name( $user->ID ),
+        $user->ID . '|' . $expires . '|' . sp_twofa_trust_mac( $user, $expires ),
+        [
+            'expires'  => $expires,
+            'path'     => COOKIEPATH ?: '/',
+            'domain'   => COOKIE_DOMAIN ?: '',
+            'secure'   => is_ssl(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]
+    );
+}
+
+function sp_twofa_is_trusted( WP_User $user ): bool {
+    if ( empty( sp_security_settings()['trust_enabled'] ) ) {
+        return false;
+    }
+    $raw   = (string) ( $_COOKIE[ sp_twofa_trust_cookie_name( $user->ID ) ] ?? '' );
+    $parts = explode( '|', $raw );
+    if ( count( $parts ) !== 3 || (int) $parts[0] !== $user->ID || (int) $parts[1] < time() ) {
+        return false;
+    }
+    return hash_equals( sp_twofa_trust_mac( $user, (int) $parts[1] ), $parts[2] );
+}
+
+/**
+ * End every trusted computer for this user at once.
+ */
+function sp_twofa_forget_trusted( int $user_id ): void {
+    update_user_meta( $user_id, 'sp_2fa_trust_gen', (int) get_user_meta( $user_id, 'sp_2fa_trust_gen', true ) + 1 );
+}
+
+// ----------------------------------------------------------------------------
+// The login step
+// ----------------------------------------------------------------------------
+
+/**
+ * After the password is accepted, stop and ask for the code.
+ *
+ * WHY on the authenticate filter rather than after login: stopping here means
+ * no login cookie is ever issued until the second step passes. Hooking
+ * wp_login instead would set the cookie first and have to take it back.
+ *
+ * WHY priority 100: after WordPress has checked the password (20) and its
+ * spam-account check (99), so a wrong password never reaches this step.
+ */
+add_filter( 'authenticate', function ( $user, $username, $password ) {
+    if ( ! $user instanceof WP_User ) {
+        return $user;
+    }
+    $uid = (int) $user->ID;
+    if ( ! sp_twofa_active_for( $uid ) && ! sp_twofa_required_for( $uid ) ) {
+        return $user;
+    }
+
+    // Anything other than the sign-in form (XML-RPC, another plugin calling
+    // wp_signon) has no way to ask for a code, so it can't be let through.
+    if ( ! did_action( 'login_form_login' ) ) {
+        return new WP_Error( 'sp_two_step_required', __( 'This account uses two-step login. Please sign in on the website.', 'societypress' ) );
+    }
+
+    if ( sp_twofa_active_for( $uid ) && sp_twofa_is_trusted( $user ) ) {
+        return $user;
+    }
+
+    $token   = wp_generate_password( 40, false );
+    $pending = [
+        'hash'     => hash( 'sha256', $token ),
+        'exp'      => time() + 15 * MINUTE_IN_SECONDS,
+        'remember' => ! empty( $_POST['rememberme'] ),
+        'redirect' => isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '',
+        'interim'  => ! empty( $_REQUEST['interim-login'] ),
+        'tries'    => 0,
+        'enrolled' => false,
+    ];
+    update_user_meta( $uid, 'sp_2fa_pending', $pending );
+
+    $ctx = [ 'mode' => 'login', 'uid' => $uid, 'token' => $token ];
+
+    if ( '' === sp_twofa_method( $uid ) ) {
+        sp_twofa_render_enroll_start( $ctx );
+    }
+
+    $error = null;
+    if ( 'sms' === sp_twofa_method( $uid ) ) {
+        $error = sp_twofa_send_pending_sms( $uid );
+    }
+    sp_twofa_render_challenge( $ctx, $error );
+}, 100, 3 );
+
+/**
+ * Text a code for a pending sign-in and remember it on the pending record.
+ *
+ * @return WP_Error|null Why it couldn't be sent, if it couldn't.
+ */
+function sp_twofa_send_pending_sms( int $uid ): ?WP_Error {
+    if ( ! sp_twofa_sms_available() ) {
+        return new WP_Error( 'sp_sms_off', __( 'Text messages aren\'t available on this website right now. Please use one of your backup codes, or ask an administrator to reset your two-step login.', 'societypress' ) );
+    }
+    $phone = sp_decrypt( (string) get_user_meta( $uid, 'sp_2fa_phone', true ) );
+    $sent  = is_string( $phone ) && '' !== $phone ? sp_twofa_text_code( $uid, $phone ) : new WP_Error( 'sp_sms_phone', __( 'No phone number is on file for this account. Please use a backup code.', 'societypress' ) );
+    if ( is_wp_error( $sent ) ) {
+        return $sent;
+    }
+    $pending        = (array) get_user_meta( $uid, 'sp_2fa_pending', true );
+    $pending['sms'] = $sent;
+    update_user_meta( $uid, 'sp_2fa_pending', $pending );
+    return null;
+}
+
+/**
+ * Load the pending sign-in a form post refers to, or stop with an explanation.
+ */
+function sp_twofa_load_pending(): array {
+    $uid     = isset( $_POST['sp_uid'] ) ? (int) $_POST['sp_uid'] : 0;
+    $token   = isset( $_POST['sp_token'] ) ? (string) wp_unslash( $_POST['sp_token'] ) : '';
+    $pending = $uid ? get_user_meta( $uid, 'sp_2fa_pending', true ) : null;
+
+    if ( ! is_array( $pending ) || '' === $token || ! hash_equals( (string) ( $pending['hash'] ?? '' ), hash( 'sha256', $token ) ) || (int) ( $pending['exp'] ?? 0 ) < time() ) {
+        wp_safe_redirect( add_query_arg( 'sp_2fa', 'expired', wp_login_url() ) );
+        exit;
+    }
+    return [ $uid, $token, $pending ];
+}
+
+/**
+ * Form posts from the code and setup screens shown during sign-in.
+ */
+add_action( 'login_form_sp_2fa', function () {
+    if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+        wp_safe_redirect( wp_login_url() );
+        exit;
+    }
+    [ $uid, $token, $pending ] = sp_twofa_load_pending();
+    $ctx  = [ 'mode' => 'login', 'uid' => $uid, 'token' => $token ];
+    $step = sanitize_key( $_POST['sp_step'] ?? '' );
+
+    // ---- Already set up: checking the code ----
+    if ( '' !== sp_twofa_method( $uid ) && empty( $pending['enrolled'] ) ) {
+        if ( 'resend' === $step ) {
+            sp_twofa_render_challenge( $ctx, sp_twofa_send_pending_sms( $uid ), __( 'A new code is on its way.', 'societypress' ) );
+        }
+
+        $pending['tries'] = (int) ( $pending['tries'] ?? 0 ) + 1;
+        update_user_meta( $uid, 'sp_2fa_pending', $pending );
+
+        if ( sp_twofa_locked( $uid ) ) {
+            delete_user_meta( $uid, 'sp_2fa_pending' );
+            wp_safe_redirect( add_query_arg( 'sp_2fa', 'locked', wp_login_url() ) );
+            exit;
+        }
+        $typed = (string) wp_unslash( $_POST['sp_code'] ?? '' );
+        if ( sp_twofa_check_code( $uid, $typed, (array) ( $pending['sms'] ?? [] ) ) ) {
+            sp_twofa_complete_login( $uid, $pending, ! empty( $_POST['sp_trust'] ) );
+        }
+        // Five wrong tries on one sign-in: start over from the password.
+        if ( $pending['tries'] >= 5 ) {
+            delete_user_meta( $uid, 'sp_2fa_pending' );
+            wp_safe_redirect( add_query_arg( 'sp_2fa', 'tries', wp_login_url() ) );
+            exit;
+        }
+        sp_twofa_render_challenge( $ctx, new WP_Error( 'sp_wrong', __( 'That code didn\'t work. Please check it and try again.', 'societypress' ) ) );
+    }
+
+    // ---- Setting up for the first time during sign-in ----
+    if ( 'finish' === $step && ! empty( $pending['enrolled'] ) ) {
+        sp_twofa_complete_login( $uid, $pending, ! empty( $_POST['sp_trust'] ) );
+    }
+    sp_twofa_handle_enroll_step( $ctx, $step );
+} );
+
+/**
+ * Issue the login cookie and send the person where they were going.
+ */
+function sp_twofa_complete_login( int $uid, array $pending, bool $trust ): void {
+    delete_user_meta( $uid, 'sp_2fa_pending' );
+    delete_user_meta( $uid, 'sp_2fa_draft' );
+    $user = get_userdata( $uid );
+    if ( ! $user ) {
+        wp_safe_redirect( wp_login_url() );
+        exit;
+    }
+
+    wp_set_auth_cookie( $uid, ! empty( $pending['remember'] ) );
+    if ( $trust ) {
+        sp_twofa_set_trusted( $user );
+    }
+    // WordPress's own login never finished (the authenticate filter stopped
+    // it), so the hooks that normally follow a sign-in run here instead —
+    // the audit log, the privacy acknowledgment, last-login tracking.
+    do_action( 'wp_login', $user->user_login, $user );
+
+    if ( ! empty( $pending['interim'] ) ) {
+        // The "session expired" pop-up inside the admin: WordPress closes it
+        // when it sees this message, so mirror what wp-login.php shows.
+        login_header( '', '<p class="message">' . esc_html__( 'You have logged in successfully.', 'societypress' ) . '</p>' );
+        echo '</div>';
+        do_action( 'login_footer' );
+        echo '</body></html>';
+        exit;
+    }
+
+    $requested = (string) ( $pending['redirect'] ?? '' );
+    $redirect  = '' !== $requested ? $requested : admin_url();
+    $redirect  = apply_filters( 'login_redirect', $redirect, $requested, $user );
+
+    // WordPress periodically asks an administrator to confirm the site's admin
+    // email right after signing in. That check lives in the sign-in code this
+    // step replaced, so it is repeated here rather than silently skipped.
+    $interval = (int) apply_filters( 'admin_email_check_interval', 6 * MONTH_IN_SECONDS );
+    if ( $interval > 0 && $user->has_cap( 'manage_options' ) && time() > (int) get_option( 'admin_email_lifespan' ) ) {
+        $redirect = add_query_arg(
+            [ 'action' => 'confirm_admin_email', 'wp_lang' => get_user_locale( $user ) ],
+            wp_login_url( $redirect )
+        );
+    }
+    wp_safe_redirect( $redirect );
+    exit;
+}
+
+/**
+ * Messages shown on the ordinary sign-in form after a two-step sign-in ends.
+ */
+add_filter( 'login_message', function ( $message ) {
+    $why = isset( $_GET['sp_2fa'] ) ? sanitize_key( $_GET['sp_2fa'] ) : '';
+    $map = [
+        'expired' => __( 'That sign-in took too long, so it was cancelled for your safety. Please sign in again.', 'societypress' ),
+        'tries'   => __( 'Too many wrong codes. Please sign in again with your password.', 'societypress' ),
+        'locked'  => __( 'Too many wrong codes have been tried on this account. Please wait 15 minutes, then sign in again.', 'societypress' ),
+    ];
+    if ( isset( $map[ $why ] ) ) {
+        $message .= '<div id="login_error" class="notice notice-error"><p>' . esc_html( $map[ $why ] ) . '</p></div>';
+    }
+    return $message;
+} );
+
+// ----------------------------------------------------------------------------
+// Screens
+// ----------------------------------------------------------------------------
+
+/**
+ * Hidden fields that carry a screen's context to the next post.
+ */
+function sp_twofa_hidden_fields( array $ctx, string $step ): string {
+    $html = '<input type="hidden" name="sp_step" value="' . esc_attr( $step ) . '">';
+    if ( 'login' === $ctx['mode'] ) {
+        $html .= '<input type="hidden" name="sp_uid" value="' . (int) $ctx['uid'] . '">'
+               . '<input type="hidden" name="sp_token" value="' . esc_attr( $ctx['token'] ) . '">';
+    } else {
+        $html .= wp_nonce_field( 'sp_2fa_manage', '_wpnonce', true, false );
+        if ( ! empty( $ctx['return'] ) ) {
+            $html .= '<input type="hidden" name="sp_return" value="' . esc_attr( $ctx['return'] ) . '">';
+        }
+    }
+    return $html;
+}
+
+function sp_twofa_form_action( array $ctx ): string {
+    return site_url( 'wp-login.php?action=' . ( 'login' === $ctx['mode'] ? 'sp_2fa' : 'sp_2fa_manage' ), 'login_post' );
+}
+
+/**
+ * Draw a full screen on the branded sign-in page and stop.
+ */
+function sp_twofa_screen( string $title, string $body, ?WP_Error $error = null, string $notice = '' ): void {
+    $message = '' !== $notice ? '<p class="message">' . esc_html( $notice ) . '</p>' : '';
+    login_header( $title, $message, $error );
+    echo $body; // Built from escaped parts by the callers below.
+    login_footer();
+    exit;
+}
+
+function sp_twofa_code_field( string $label ): string {
+    return '<p><label for="sp_code">' . esc_html( $label ) . '</label>'
+        . '<input type="text" name="sp_code" id="sp_code" class="input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" autofocus required></p>';
+}
+
+function sp_twofa_trust_field(): string {
+    if ( empty( sp_security_settings()['trust_enabled'] ) ) {
+        return '';
+    }
+    return '<p class="forgetmenot"><label><input type="checkbox" name="sp_trust" value="1"> '
+        . esc_html__( 'Trust this computer for 30 days', 'societypress' ) . '</label></p>';
+}
+
+function sp_twofa_submit( string $label, string $name = '' ): string {
+    return '<p class="submit"><button type="submit" class="button button-primary button-large"' . ( '' !== $name ? ' name="' . esc_attr( $name ) . '" value="1"' : '' ) . '>' . esc_html( $label ) . '</button></p>';
+}
+
+/**
+ * The "enter your code" screen for someone already set up.
+ */
+function sp_twofa_render_challenge( array $ctx, ?WP_Error $error = null, string $notice = '' ): void {
+    $uid    = (int) $ctx['uid'];
+    $method = sp_twofa_method( $uid );
+    $lead   = sp_twofa_text( 'text_challenge' );
+
+    if ( 'sms' === $method ) {
+        $phone = sp_decrypt( (string) get_user_meta( $uid, 'sp_2fa_phone', true ) );
+        if ( is_string( $phone ) && '' !== $phone ) {
+            /* translators: %s: phone number with all but the last four digits hidden */
+            $lead = sprintf( __( 'We texted a code to %s.', 'societypress' ), sp_twofa_mask_phone( $phone ) ) . ' ' . $lead;
+        }
+    }
+
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    $body .= '<p class="sp-2fa-lead">' . esc_html( $lead ) . '</p>';
+    $body .= sp_twofa_hidden_fields( $ctx, 'verify' );
+    $body .= sp_twofa_code_field( __( 'Code', 'societypress' ) );
+    $body .= sp_twofa_trust_field();
+    $body .= sp_twofa_submit( __( 'Sign In', 'societypress' ) );
+    $body .= '</form>';
+
+    if ( 'sms' === $method && sp_twofa_sms_available() ) {
+        $body .= '<form class="sp-2fa-aside" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">'
+            . sp_twofa_hidden_fields( $ctx, 'resend' )
+            . '<button type="submit" class="button-link">' . esc_html__( 'Text me a new code', 'societypress' ) . '</button></form>';
+    }
+
+    sp_twofa_screen( __( 'Two-step login', 'societypress' ), $body, $error, $notice );
+}
+
+/**
+ * The first setup screen: why, and which method.
+ */
+function sp_twofa_render_enroll_start( array $ctx, ?WP_Error $error = null ): void {
+    if ( ! sp_twofa_sms_available() ) {
+        sp_twofa_render_enroll_app( $ctx, $error );
+    }
+
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    $body .= sp_twofa_setup_lead( $ctx );
+    $body .= sp_twofa_hidden_fields( $ctx, 'choose' );
+    $body .= '<fieldset class="sp-2fa-choice"><legend>' . esc_html__( 'How would you like to get your codes?', 'societypress' ) . '</legend>';
+    $body .= '<label><input type="radio" name="sp_method" value="app" checked> <strong>' . esc_html__( 'An authenticator app (recommended)', 'societypress' ) . '</strong><br><span>' . esc_html__( 'A free app on your phone shows a new code every 30 seconds. Works without cell service.', 'societypress' ) . '</span></label>';
+    $body .= '<label><input type="radio" name="sp_method" value="sms"> <strong>' . esc_html__( 'Text message', 'societypress' ) . '</strong><br><span>' . esc_html__( 'We text a code to your cell phone each time you sign in.', 'societypress' ) . '</span></label>';
+    $body .= '</fieldset>';
+    $body .= sp_twofa_submit( __( 'Continue', 'societypress' ) );
+    $body .= '</form>';
+
+    sp_twofa_screen( __( 'Set up two-step login', 'societypress' ), $body, $error );
+}
+
+function sp_twofa_setup_lead( array $ctx ): string {
+    $html = '<p class="sp-2fa-lead">' . esc_html( sp_twofa_text( 'text_setup_intro' ) ) . '</p>';
+    if ( 'login' === $ctx['mode'] && sp_twofa_required_for( (int) $ctx['uid'] ) ) {
+        $html .= '<p class="sp-2fa-lead">' . esc_html__( 'Your society requires this for everyone who helps run the website. It takes about two minutes.', 'societypress' ) . '</p>';
+    }
+    return $html;
+}
+
+/**
+ * The draft a person is part-way through setting up (secret, phone, code).
+ */
+function sp_twofa_draft( int $uid ): array {
+    $draft = get_user_meta( $uid, 'sp_2fa_draft', true );
+    return is_array( $draft ) ? $draft : [];
+}
+
+/**
+ * Authenticator-app setup: QR code, typed key, and a code to prove it worked.
+ */
+function sp_twofa_render_enroll_app( array $ctx, ?WP_Error $error = null ): void {
+    $uid   = (int) $ctx['uid'];
+    $draft = sp_twofa_draft( $uid );
+    if ( empty( $draft['secret'] ) || ( $draft['method'] ?? '' ) !== 'app' ) {
+        $draft = [ 'method' => 'app', 'secret' => sp_encrypt( sp_base32_encode( random_bytes( 20 ) ) ), 'reauth' => $draft['reauth'] ?? 0 ];
+        update_user_meta( $uid, 'sp_2fa_draft', $draft );
+    }
+    $secret = (string) sp_decrypt( (string) $draft['secret'] );
+    $user   = get_userdata( $uid );
+    $uri    = sp_totp_uri( $secret, $user ? $user->user_email : (string) $uid );
+
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    $body .= sp_twofa_sms_available() ? '' : sp_twofa_setup_lead( $ctx );
+    $body .= '<ol class="sp-2fa-steps">';
+    $body .= '<li>' . esc_html__( 'On your phone, install a free authenticator app if you don\'t have one — Google Authenticator and Microsoft Authenticator both work, and iPhones have one built into the Passwords app.', 'societypress' ) . '</li>';
+    $body .= '<li>' . esc_html__( 'In the app, choose to add an account, then point your camera at this square:', 'societypress' ) . '</li>';
+    $body .= '</ol>';
+    $body .= '<div class="sp-2fa-qr">' . sp_qr_svg( $uri, __( 'QR code to scan with your authenticator app', 'societypress' ) ) . '</div>';
+    $body .= '<p class="sp-2fa-key-label">' . esc_html__( 'Can\'t scan it? Type this key into the app instead:', 'societypress' ) . '</p>';
+    $body .= '<p class="sp-2fa-key"><code>' . esc_html( trim( chunk_split( $secret, 4, ' ' ) ) ) . '</code></p>';
+    $body .= '<ol class="sp-2fa-steps" start="3"><li>' . esc_html__( 'Type the 6-digit code the app shows:', 'societypress' ) . '</li></ol>';
+    $body .= sp_twofa_hidden_fields( $ctx, 'app_verify' );
+    $body .= sp_twofa_code_field( __( 'Code from the app', 'societypress' ) );
+    $body .= sp_twofa_submit( __( 'Turn On Two-Step Login', 'societypress' ) );
+    $body .= '</form>';
+
+    sp_twofa_screen( __( 'Set up your authenticator app', 'societypress' ), $body, $error );
+}
+
+/**
+ * Text-message setup, first part: the phone number.
+ */
+function sp_twofa_render_enroll_phone( array $ctx, ?WP_Error $error = null ): void {
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    $body .= '<p class="sp-2fa-lead">' . esc_html__( 'Enter the cell phone number that should get your sign-in codes. Standard text rates from your carrier may apply.', 'societypress' ) . '</p>';
+    $body .= sp_twofa_hidden_fields( $ctx, 'sms_send' );
+    $body .= '<p><label for="sp_phone">' . esc_html__( 'Cell phone number', 'societypress' ) . '</label>'
+        . '<input type="tel" name="sp_phone" id="sp_phone" class="input" autocomplete="tel" autofocus required></p>';
+    $body .= sp_twofa_submit( __( 'Text Me a Code', 'societypress' ) );
+    $body .= '</form>';
+    sp_twofa_screen( __( 'Set up text-message codes', 'societypress' ), $body, $error );
+}
+
+/**
+ * Text-message setup, second part: the code that was just sent.
+ */
+function sp_twofa_render_enroll_sms_code( array $ctx, ?WP_Error $error = null, string $notice = '' ): void {
+    $draft = sp_twofa_draft( (int) $ctx['uid'] );
+    $phone = sp_decrypt( (string) ( $draft['phone'] ?? '' ) );
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    /* translators: %s: phone number with all but the last four digits hidden */
+    $body .= '<p class="sp-2fa-lead">' . esc_html( sprintf( __( 'We texted a code to %s. Type it below to finish.', 'societypress' ), sp_twofa_mask_phone( (string) $phone ) ) ) . '</p>';
+    $body .= sp_twofa_hidden_fields( $ctx, 'sms_verify' );
+    $body .= sp_twofa_code_field( __( 'Code from the text', 'societypress' ) );
+    $body .= sp_twofa_submit( __( 'Turn On Two-Step Login', 'societypress' ) );
+    $body .= '</form>';
+    $body .= '<form class="sp-2fa-aside" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">'
+        . sp_twofa_hidden_fields( $ctx, 'sms_phone' )
+        . '<button type="submit" class="button-link">' . esc_html__( 'Use a different number, or send again', 'societypress' ) . '</button></form>';
+    sp_twofa_screen( __( 'Set up text-message codes', 'societypress' ), $body, $error, $notice );
+}
+
+/**
+ * Show freshly made backup codes once.
+ */
+function sp_twofa_render_backup_codes( array $ctx, array $codes ): void {
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
+    $body .= '<p class="sp-2fa-lead">' . esc_html( sp_twofa_text( 'text_backup' ) ) . '</p>';
+    $body .= '<ol class="sp-2fa-codes">';
+    foreach ( $codes as $code ) {
+        $body .= '<li><code>' . esc_html( $code ) . '</code></li>';
+    }
+    $body .= '</ol>';
+    $body .= '<p class="sp-2fa-print"><button type="button" class="button" onclick="window.print()">' . esc_html__( 'Print These Codes', 'societypress' ) . '</button></p>';
+
+    if ( 'login' === $ctx['mode'] ) {
+        $body .= sp_twofa_hidden_fields( $ctx, 'finish' );
+        $body .= sp_twofa_trust_field();
+        $body .= sp_twofa_submit( __( 'I\'ve Saved My Codes — Continue', 'societypress' ) );
+    } else {
+        $body .= '<p class="submit"><a class="button button-primary button-large" href="' . esc_url( sp_twofa_manage_url( $ctx['return'] ?? '' ) ) . '">' . esc_html__( 'I\'ve Saved My Codes', 'societypress' ) . '</a></p>';
+    }
+    $body .= '</form>';
+    sp_twofa_screen( __( 'Your backup codes', 'societypress' ), $body );
+}
+
+/**
+ * Move a setup along one step. Shared by sign-in and My Account.
+ */
+function sp_twofa_handle_enroll_step( array $ctx, string $step ): void {
+    $uid   = (int) $ctx['uid'];
+    $draft = sp_twofa_draft( $uid );
+
+    switch ( $step ) {
+        case 'choose':
+            $method = sanitize_key( $_POST['sp_method'] ?? 'app' );
+            if ( 'sms' === $method && sp_twofa_sms_available() ) {
+                sp_twofa_render_enroll_phone( $ctx );
+            }
+            sp_twofa_render_enroll_app( $ctx );
+            break;
+
+        case 'app_verify':
+            $secret = sp_decrypt( (string) ( $draft['secret'] ?? '' ) );
+            $step_n = is_string( $secret ) ? sp_totp_match( sp_base32_decode( $secret ), (string) wp_unslash( $_POST['sp_code'] ?? '' ) ) : null;
+            if ( null === $step_n || ( $draft['method'] ?? '' ) !== 'app' ) {
+                sp_twofa_render_enroll_app( $ctx, new WP_Error( 'sp_wrong', __( 'That code didn\'t match. Make sure the app finished adding the account, then type the code it shows now.', 'societypress' ) ) );
+            }
+            sp_twofa_clear_method_only( $uid );
+            update_user_meta( $uid, 'sp_2fa_method', 'app' );
+            update_user_meta( $uid, 'sp_2fa_secret', $draft['secret'] );
+            update_user_meta( $uid, 'sp_2fa_last_step', $step_n );
+            sp_twofa_enrolled( $ctx );
+            break;
+
+        case 'sms_phone':
+            if ( ! sp_twofa_sms_available() ) {
+                sp_twofa_render_enroll_app( $ctx );
+            }
+            sp_twofa_render_enroll_phone( $ctx );
+            break;
+
+        case 'sms_send':
+            if ( ! sp_twofa_sms_available() ) {
+                sp_twofa_render_enroll_app( $ctx );
+            }
+            $phone = sp_twofa_normalize_phone( (string) wp_unslash( $_POST['sp_phone'] ?? '' ) );
+            if ( '' === $phone ) {
+                sp_twofa_render_enroll_phone( $ctx, new WP_Error( 'sp_phone', __( 'That doesn\'t look like a phone number. Please include the area code.', 'societypress' ) ) );
+            }
+            $sent = sp_twofa_text_code( $uid, $phone );
+            if ( is_wp_error( $sent ) ) {
+                sp_twofa_render_enroll_phone( $ctx, $sent );
+            }
+            update_user_meta( $uid, 'sp_2fa_draft', [ 'method' => 'sms', 'phone' => sp_encrypt( $phone ), 'sms' => $sent, 'reauth' => $draft['reauth'] ?? 0 ] );
+            sp_twofa_render_enroll_sms_code( $ctx );
+            break;
+
+        case 'sms_verify':
+            $sms    = (array) ( $draft['sms'] ?? [] );
+            $digits = preg_replace( '/\D/', '', (string) wp_unslash( $_POST['sp_code'] ?? '' ) );
+            $ok     = ( $draft['method'] ?? '' ) === 'sms' && ! empty( $sms['hash'] ) && (int) ( $sms['exp'] ?? 0 ) > time()
+                && strlen( $digits ) === 6 && hash_equals( (string) $sms['hash'], sp_twofa_sms_hash( $uid, $digits ) );
+            if ( ! $ok ) {
+                sp_twofa_note_failure( $uid );
+                if ( sp_twofa_locked( $uid ) && 'login' === $ctx['mode'] ) {
+                    delete_user_meta( $uid, 'sp_2fa_pending' );
+                    wp_safe_redirect( add_query_arg( 'sp_2fa', 'locked', wp_login_url() ) );
+                    exit;
+                }
+                sp_twofa_render_enroll_sms_code( $ctx, new WP_Error( 'sp_wrong', __( 'That code didn\'t match, or it has expired. Please try again.', 'societypress' ) ) );
+            }
+            sp_twofa_clear_method_only( $uid );
+            update_user_meta( $uid, 'sp_2fa_method', 'sms' );
+            update_user_meta( $uid, 'sp_2fa_phone', $draft['phone'] );
+            sp_twofa_enrolled( $ctx );
+            break;
+
+        default:
+            sp_twofa_render_enroll_start( $ctx );
+    }
+}
+
+/**
+ * Drop the old method's secret or phone when switching, keeping nothing stale.
+ */
+function sp_twofa_clear_method_only( int $uid ): void {
+    delete_user_meta( $uid, 'sp_2fa_secret' );
+    delete_user_meta( $uid, 'sp_2fa_phone' );
+    delete_user_meta( $uid, 'sp_2fa_last_step' );
+}
+
+/**
+ * Setup just succeeded: record it, make backup codes, and show them.
+ */
+function sp_twofa_enrolled( array $ctx ): void {
+    $uid = (int) $ctx['uid'];
+    delete_user_meta( $uid, 'sp_2fa_draft' );
+    delete_user_meta( $uid, 'sp_2fa_fail' );
+    sp_audit( 'two_step_enabled', 'Two-step login set up (' . sp_twofa_method( $uid ) . '): User #' . $uid, 'user', $uid );
+
+    if ( 'login' === $ctx['mode'] ) {
+        $pending = (array) get_user_meta( $uid, 'sp_2fa_pending', true );
+        $pending['enrolled'] = true;
+        update_user_meta( $uid, 'sp_2fa_pending', $pending );
+    }
+    sp_twofa_render_backup_codes( $ctx, sp_twofa_new_backup_codes( $uid ) );
+}
+
+// ----------------------------------------------------------------------------
+// Managing it from My Account (and the admin profile)
+// ----------------------------------------------------------------------------
+
+/**
+ * Address of the screen where a signed-in person manages two-step login.
+ */
+function sp_twofa_manage_url( string $return = '' ): string {
+    $url = site_url( 'wp-login.php?action=sp_2fa_manage', 'login' );
+    return '' !== $return ? add_query_arg( 'sp_return', rawurlencode( $return ), $url ) : $url;
+}
+
+/**
+ * Where the "Back" link on the manage screen goes.
+ */
+function sp_twofa_return_url( int $uid, string $requested ): string {
+    $fallback = sp_user_can_access_admin( $uid ) ? admin_url( 'admin.php?page=societypress' ) : sp_get_member_portal_url();
+    return '' !== $requested ? wp_validate_redirect( $requested, $fallback ) : $fallback;
+}
+
+add_action( 'login_form_sp_2fa_manage', function () {
+    if ( ! is_user_logged_in() ) {
+        wp_safe_redirect( wp_login_url( sp_twofa_manage_url() ) );
+        exit;
+    }
+    $uid    = get_current_user_id();
+    $return = sp_twofa_return_url( $uid, isset( $_REQUEST['sp_return'] ) ? esc_url_raw( wp_unslash( $_REQUEST['sp_return'] ) ) : '' );
+    $ctx    = [ 'mode' => 'manage', 'uid' => $uid, 'return' => $return ];
+
+    if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+        delete_user_meta( $uid, 'sp_2fa_draft' );
+        sp_twofa_render_manage( $ctx );
+    }
+    check_admin_referer( 'sp_2fa_manage' );
+
+    $step     = sanitize_key( $_POST['sp_step'] ?? '' );
+    $enrolled = '' !== sp_twofa_method( $uid );
+
+    // Not set up yet: straight through the setup steps.
+    if ( ! $enrolled ) {
+        if ( 'start' === $step ) {
+            sp_twofa_render_enroll_start( $ctx );
+        }
+        sp_twofa_handle_enroll_step( $ctx, $step );
+    }
+
+    // Set up already: changing the method continues through setup once the
+    // person has proven, within the last ten minutes, that they hold it now.
+    $draft = sp_twofa_draft( $uid );
+    if ( in_array( $step, [ 'choose', 'app_verify', 'sms_phone', 'sms_send', 'sms_verify' ], true ) ) {
+        if ( (int) ( $draft['reauth'] ?? 0 ) < time() - 10 * MINUTE_IN_SECONDS ) {
+            sp_twofa_render_manage( $ctx, new WP_Error( 'sp_reauth', __( 'For your safety, please enter a current code first.', 'societypress' ) ) );
+        }
+        sp_twofa_handle_enroll_step( $ctx, $step );
+    }
+
+    if ( 'send' === $step ) {
+        $sent = sp_twofa_manage_send_sms( $uid );
+        sp_twofa_render_manage( $ctx, $sent, null === $sent ? __( 'A code is on its way.', 'societypress' ) : '' );
+    }
+
+    if ( 'forget' === $step ) {
+        sp_twofa_forget_trusted( $uid );
+        sp_audit( 'two_step_forget_devices', 'Trusted computers forgotten: User #' . $uid, 'user', $uid );
+        sp_twofa_render_manage( $ctx, null, __( 'Every trusted computer will now ask for a code again.', 'societypress' ) );
+    }
+
+    // Everything below needs a current code.
+    $typed = (string) wp_unslash( $_POST['sp_code'] ?? '' );
+    if ( ! sp_twofa_check_code( $uid, $typed, (array) ( $draft['sms'] ?? [] ) ) ) {
+        sp_twofa_render_manage( $ctx, new WP_Error( 'sp_wrong', __( 'That code didn\'t work. Please check it and try again.', 'societypress' ) ) );
+    }
+
+    $do = sanitize_key( $_POST['sp_do'] ?? '' );
+    if ( 'codes' === $do ) {
+        sp_audit( 'two_step_new_backup_codes', 'New backup codes made: User #' . $uid, 'user', $uid );
+        sp_twofa_render_backup_codes( $ctx, sp_twofa_new_backup_codes( $uid ) );
+    }
+    if ( 'switch' === $do ) {
+        update_user_meta( $uid, 'sp_2fa_draft', [ 'reauth' => time() ] );
+        sp_twofa_render_enroll_start( $ctx );
+    }
+    if ( 'off' === $do && ! sp_twofa_required_for( $uid ) ) {
+        sp_twofa_clear( $uid );
+        sp_audit( 'two_step_disabled', 'Two-step login turned off: User #' . $uid, 'user', $uid );
+        sp_twofa_render_manage( $ctx, null, __( 'Two-step login is off for your account.', 'societypress' ) );
+    }
+    sp_twofa_render_manage( $ctx );
+} );
+
+/**
+ * Text a code so a text-message user can confirm a change on the manage screen.
+ */
+function sp_twofa_manage_send_sms( int $uid ): ?WP_Error {
+    $phone = sp_decrypt( (string) get_user_meta( $uid, 'sp_2fa_phone', true ) );
+    if ( ! sp_twofa_sms_available() || ! is_string( $phone ) || '' === $phone ) {
+        return new WP_Error( 'sp_sms_off', __( 'Text messages aren\'t available right now. You can use a backup code instead.', 'societypress' ) );
+    }
+    $sent = sp_twofa_text_code( $uid, $phone );
+    if ( is_wp_error( $sent ) ) {
+        return $sent;
+    }
+    update_user_meta( $uid, 'sp_2fa_draft', [ 'sms' => $sent ] );
+    return null;
+}
+
+/**
+ * The manage screen: status and the things a person can do.
+ */
+function sp_twofa_render_manage( array $ctx, ?WP_Error $error = null, string $notice = '' ): void {
+    $uid      = (int) $ctx['uid'];
+    $method   = sp_twofa_method( $uid );
+    $required = sp_twofa_required_for( $uid );
+    $action   = esc_url( sp_twofa_form_action( $ctx ) );
+    $back     = '<p class="sp-2fa-back"><a href="' . esc_url( $ctx['return'] ) . '">' . esc_html__( '← Back', 'societypress' ) . '</a></p>';
+
+    if ( '' === $method ) {
+        $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . $action . '">';
+        $body .= sp_twofa_setup_lead( $ctx );
+        if ( $required ) {
+            $body .= '<p class="sp-2fa-lead"><strong>' . esc_html__( 'Your society requires two-step login for everyone who helps run the website. Please set it up now to keep using the admin.', 'societypress' ) . '</strong></p>';
+        }
+        $body .= sp_twofa_hidden_fields( $ctx, 'start' );
+        $body .= sp_twofa_submit( __( 'Set Up Two-Step Login', 'societypress' ) );
+        $body .= '</form>';
+        if ( ! $required ) {
+            $body .= $back;
+        }
+        sp_twofa_screen( __( 'Two-step login', 'societypress' ), $body, $error, $notice );
+    }
+
+    if ( 'app' === $method ) {
+        $status = __( 'Two-step login is on. Your codes come from an authenticator app.', 'societypress' );
+    } else {
+        $phone  = sp_decrypt( (string) get_user_meta( $uid, 'sp_2fa_phone', true ) );
+        /* translators: %s: phone number with all but the last four digits hidden */
+        $status = sprintf( __( 'Two-step login is on. Your codes are texted to %s.', 'societypress' ), sp_twofa_mask_phone( (string) $phone ) );
+    }
+    $left = sp_twofa_backup_count( $uid );
+    /* translators: %d: number of unused backup codes */
+    $status .= ' ' . sprintf( _n( 'You have %d unused backup code.', 'You have %d unused backup codes.', $left, 'societypress' ), $left );
+
+    $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . $action . '">';
+    $body .= '<p class="sp-2fa-lead">' . esc_html( $status ) . '</p>';
+    $body .= '<p class="sp-2fa-lead">' . esc_html__( 'To make a change, enter a current code (or a backup code), then choose what to do.', 'societypress' ) . '</p>';
+    $body .= sp_twofa_hidden_fields( $ctx, 'change' );
+    $body .= sp_twofa_code_field( __( 'Code', 'societypress' ) );
+    $body .= '<fieldset class="sp-2fa-choice"><legend>' . esc_html__( 'What would you like to do?', 'societypress' ) . '</legend>';
+    $body .= '<label><input type="radio" name="sp_do" value="codes" required> ' . esc_html__( 'Make new backup codes (your old ones stop working)', 'societypress' ) . '</label>';
+    $body .= '<label><input type="radio" name="sp_do" value="switch"> ' . esc_html__( 'Change how I get codes', 'societypress' ) . '</label>';
+    if ( ! $required ) {
+        $body .= '<label><input type="radio" name="sp_do" value="off"> ' . esc_html__( 'Turn off two-step login', 'societypress' ) . '</label>';
+    }
+    $body .= '</fieldset>';
+    $body .= sp_twofa_submit( __( 'Continue', 'societypress' ) );
+    $body .= '</form>';
+
+    if ( 'sms' === $method && sp_twofa_sms_available() ) {
+        $body .= '<form class="sp-2fa-aside" method="post" action="' . $action . '">' . sp_twofa_hidden_fields( $ctx, 'send' )
+            . '<button type="submit" class="button-link">' . esc_html__( 'Text me a code', 'societypress' ) . '</button></form>';
+    }
+    if ( ! empty( sp_security_settings()['trust_enabled'] ) ) {
+        $body .= '<form class="sp-2fa-aside" method="post" action="' . $action . '">' . sp_twofa_hidden_fields( $ctx, 'forget' )
+            . '<button type="submit" class="button-link">' . esc_html__( 'Forget all my trusted computers', 'societypress' ) . '</button></form>';
+    }
+    $body .= $back;
+    sp_twofa_screen( __( 'Two-step login', 'societypress' ), $body, $error, $notice );
+}
+
+/**
+ * Staff who must use two-step login but haven't set it up are sent to do so.
+ *
+ * WHY on every admin page and not only at next sign-in: when a society turns
+ * the requirement on, volunteers already signed in would otherwise keep going
+ * for weeks on a session that predates it.
+ */
+add_action( 'admin_init', function () {
+    if ( wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+        return;
+    }
+    $uid = get_current_user_id();
+    if ( $uid && sp_twofa_required_for( $uid ) && '' === sp_twofa_method( $uid ) ) {
+        $here = ( is_ssl() ? 'https://' : 'http://' ) . ( $_SERVER['HTTP_HOST'] ?? '' ) . ( $_SERVER['REQUEST_URI'] ?? '' );
+        wp_safe_redirect( sp_twofa_manage_url( 'GET' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) ? esc_url_raw( $here ) : '' ) );
+        exit;
+    }
+}, 1 );
+
+/**
+ * A link on the WordPress profile screen, for staff who never visit My Account.
+ */
+add_action( 'show_user_profile', function ( $user ) {
+    $method = sp_twofa_method( (int) $user->ID );
+    ?>
+    <h2><?php esc_html_e( 'Two-step login', 'societypress' ); ?></h2>
+    <table class="form-table" role="presentation">
+        <tr>
+            <th scope="row"><?php esc_html_e( 'Status', 'societypress' ); ?></th>
+            <td>
+                <p><?php echo '' === $method ? esc_html__( 'Off', 'societypress' ) : ( 'app' === $method ? esc_html__( 'On — authenticator app', 'societypress' ) : esc_html__( 'On — text message', 'societypress' ) ); ?></p>
+                <p><a class="button" href="<?php echo esc_url( sp_twofa_manage_url( admin_url( 'profile.php' ) ) ); ?>"><?php esc_html_e( 'Manage two-step login', 'societypress' ); ?></a></p>
+            </td>
+        </tr>
+    </table>
+    <?php
+} );
+
+// ----------------------------------------------------------------------------
+// Closing the side doors
+// ----------------------------------------------------------------------------
+
+/**
+ * No application passwords for accounts that use two-step login.
+ *
+ * WHY: an application password signs in with no second step at all. Leaving
+ * them available would let anyone holding one walk around the requirement.
+ */
+add_filter( 'wp_is_application_passwords_available_for_user', function ( $available, $user ) {
+    if ( $user instanceof WP_User && ( sp_twofa_active_for( (int) $user->ID ) || sp_twofa_required_for( (int) $user->ID ) ) ) {
+        return false;
+    }
+    return $available;
+}, 10, 2 );
+
+// ----------------------------------------------------------------------------
+// Admin reset for someone who lost their phone
+// ----------------------------------------------------------------------------
+
+/**
+ * Who may reset another person's two-step login.
+ *
+ * WHY staff accounts need a full administrator: a member manager resetting
+ * the treasurer's second step would be a quiet way to weaken an account with
+ * far more reach than their own.
+ */
+function sp_twofa_can_reset( int $target ): bool {
+    if ( $target === get_current_user_id() || ! current_user_can( 'sp_manage_members' ) ) {
+        return false;
+    }
+    if ( user_can( $target, 'manage_options' ) || sp_user_can_access_admin( $target ) ) {
+        return current_user_can( 'manage_options' );
+    }
+    return true;
+}
+
+/**
+ * The reset button, shown inside "Sign-in Help" on the member edit screen.
+ */
+function sp_twofa_render_reset_button( int $user_id ): void {
+    if ( '' === sp_twofa_method( $user_id ) || ! sp_twofa_can_reset( $user_id ) ) {
+        return;
+    }
+    ?>
+    <p class="description">
+        <?php esc_html_e( 'This member uses two-step login. If they\'ve lost their phone and their backup codes, reset it so they can sign in with just their password and set it up again.', 'societypress' ); ?>
+    </p>
+    <?php
+    // WHY a button that builds its own form: this sits inside the member edit
+    // form, and a form can't be nested in another. Same pattern as the
+    // password-reset button beside it.
+    $fields = [
+        [ 'action', 'sp_twofa_reset' ],
+        [ 'member', (string) $user_id ],
+        [ '_wpnonce', wp_create_nonce( 'sp_twofa_reset_' . $user_id ) ],
+    ];
+    ?>
+    <button type="button" class="button sp-twofa-reset"
+        data-url="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"
+        data-fields="<?php echo esc_attr( wp_json_encode( $fields ) ); ?>"
+        data-confirm="<?php echo esc_attr__( 'Reset this member\'s two-step login? They\'ll be able to sign in with just their password until they set it up again.', 'societypress' ); ?>">
+        <?php esc_html_e( 'Reset two-step login', 'societypress' ); ?>
+    </button>
+    <script>
+    (function () {
+        document.querySelectorAll('.sp-twofa-reset').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                spConfirm(btn.dataset.confirm, function () {
+                    var f = document.createElement('form');
+                    f.method = 'post';
+                    f.action = btn.dataset.url;
+                    JSON.parse(btn.dataset.fields).forEach(function (p) {
+                        var i = document.createElement('input');
+                        i.type = 'hidden';
+                        i.name = p[0];
+                        i.value = p[1];
+                        f.appendChild(i);
+                    });
+                    document.body.appendChild(f);
+                    f.submit();
+                });
+            });
+        });
+    })();
+    </script>
+    <?php
+}
+
+add_action( 'admin_post_sp_twofa_reset', function () {
+    $user_id = isset( $_POST['member'] ) ? (int) $_POST['member'] : 0;
+    check_admin_referer( 'sp_twofa_reset_' . $user_id );
+    if ( ! sp_twofa_can_reset( $user_id ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ), esc_html__( 'Permission denied', 'societypress' ), [ 'response' => 403, 'back_link' => true ] );
+    }
+    sp_twofa_clear( $user_id );
+    sp_audit( 'two_step_reset', 'Two-step login reset by an administrator: User #' . $user_id, 'user', $user_id );
+    wp_safe_redirect( add_query_arg( [ 'page' => 'sp-member-edit', 'user_id' => $user_id, 'sp_twofa_reset' => 1 ], admin_url( 'admin.php' ) ) );
+    exit;
+} );
+
+add_action( 'admin_notices', function () {
+    if ( isset( $_GET['sp_twofa_reset'], $_GET['page'] ) && 'sp-member-edit' === $_GET['page'] ) {
+        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Two-step login was reset. The member can sign in with their password and set it up again.', 'societypress' ) . '</p></div>';
+    }
+} );
+
+// ----------------------------------------------------------------------------
+// Breached-password check (Have I Been Pwned, k-anonymity)
+// ----------------------------------------------------------------------------
+
+/**
+ * Has this password appeared in a known data breach?
+ *
+ * WHY this is private: only the first five characters of the password's
+ * SHA-1 fingerprint leave the server. The service returns every fingerprint
+ * starting with those five characters, and the match happens here. It never
+ * learns the password or even which fingerprint was being checked.
+ *
+ * WHY it lets the password through when the service can't be reached: a
+ * member resetting their password on a bad day for the internet shouldn't be
+ * locked out of their own account over a safety check.
+ */
+function sp_password_is_breached( string $password ): bool {
+    if ( '' === $password || empty( sp_security_settings()['breach_check'] ) ) {
+        return false;
+    }
+    $sha1   = strtoupper( sha1( $password ) );
+    $prefix = substr( $sha1, 0, 5 );
+    $suffix = substr( $sha1, 5 );
+
+    $response = wp_remote_get(
+        'https://api.pwnedpasswords.com/range/' . $prefix,
+        [
+            'timeout'    => 4,
+            'user-agent' => 'SocietyPress',
+            // Padding makes every response the same rough size, so someone
+            // watching the network can't guess from its length.
+            'headers'    => [ 'Add-Padding' => 'true' ],
+        ]
+    );
+    if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+        return false;
+    }
+    foreach ( preg_split( '/\r?\n/', (string) wp_remote_retrieve_body( $response ) ) as $line ) {
+        [ $hash, $count ] = array_pad( explode( ':', trim( $line ) ), 2, '0' );
+        if ( hash_equals( $suffix, $hash ) && (int) $count > 0 ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// "Lost your password?" reset, and first-time setup for imported members.
+add_action( 'validate_password_reset', function ( $errors, $user ) {
+    $pass = isset( $_POST['pass1'] ) ? (string) wp_unslash( $_POST['pass1'] ) : '';
+    if ( '' !== $pass && sp_password_is_breached( $pass ) ) {
+        $errors->add( 'sp_breached_password', esc_html( sp_breached_password_message() ) );
+    }
+}, 10, 2 );
+
+// The admin's Add User and profile screens.
+add_action( 'user_profile_update_errors', function ( $errors ) {
+    $pass = isset( $_POST['pass1'] ) ? (string) wp_unslash( $_POST['pass1'] ) : '';
+    if ( '' !== $pass && sp_password_is_breached( $pass ) ) {
+        $errors->add( 'sp_breached_password', esc_html( sp_breached_password_message() ) );
+    }
+} );
+
+// ----------------------------------------------------------------------------
+// Personal data: the phone number is the only personal detail stored here.
+// ----------------------------------------------------------------------------
+
+add_filter( 'wp_privacy_personal_data_exporters', function ( $exporters ) {
+    $exporters['societypress-two-step'] = [
+        'exporter_friendly_name' => __( 'Two-step login', 'societypress' ),
+        'callback'               => function ( $email ) {
+            $user  = get_user_by( 'email', $email );
+            $items = [];
+            if ( $user && '' !== sp_twofa_method( (int) $user->ID ) ) {
+                $data  = [ [ 'name' => __( 'Method', 'societypress' ), 'value' => 'app' === sp_twofa_method( (int) $user->ID ) ? __( 'Authenticator app', 'societypress' ) : __( 'Text message', 'societypress' ) ] ];
+                $phone = sp_decrypt( (string) get_user_meta( $user->ID, 'sp_2fa_phone', true ) );
+                if ( is_string( $phone ) && '' !== $phone ) {
+                    $data[] = [ 'name' => __( 'Phone for sign-in codes', 'societypress' ), 'value' => $phone ];
+                }
+                $items[] = [ 'group_id' => 'sp-two-step', 'group_label' => __( 'Two-step login', 'societypress' ), 'item_id' => 'sp-two-step-' . $user->ID, 'data' => $data ];
+            }
+            return [ 'data' => $items, 'done' => true ];
+        },
+    ];
+    return $exporters;
+} );
+
+add_filter( 'wp_privacy_personal_data_erasers', function ( $erasers ) {
+    $erasers['societypress-two-step'] = [
+        'eraser_friendly_name' => __( 'Two-step login', 'societypress' ),
+        'callback'             => function ( $email ) {
+            $user    = get_user_by( 'email', $email );
+            $removed = false;
+            if ( $user && get_user_meta( $user->ID, 'sp_2fa_phone', true ) ) {
+                // Without the phone the text-message method can't work, so the
+                // whole setup goes; the member can set it up again.
+                sp_twofa_clear( (int) $user->ID );
+                $removed = true;
+            }
+            return [ 'items_removed' => $removed, 'items_retained' => false, 'messages' => [], 'done' => true ];
+        },
+    ];
+    return $erasers;
+} );
+
+// ----------------------------------------------------------------------------
+// Look of the sign-in screens
+// ----------------------------------------------------------------------------
+
+add_action( 'login_enqueue_scripts', function () {
+    $action = isset( $_REQUEST['action'] ) ? sanitize_key( $_REQUEST['action'] ) : '';
+    if ( ! in_array( $action, [ 'sp_2fa', 'sp_2fa_manage', 'login', '' ], true ) ) {
+        return;
+    }
+    ?>
+    <style>
+        /* Two-step login screens share the branded login card. */
+        .sp-2fa-lead { margin: 0 0 16px; line-height: 1.5; }
+        .sp-2fa-steps { margin: 0 0 12px 20px; line-height: 1.5; }
+        .sp-2fa-steps li { margin-bottom: 8px; }
+        .sp-2fa-qr { margin: 8px auto 16px; max-width: 220px; }
+        .sp-2fa-qr svg { display: block; width: 100%; height: auto; }
+        .sp-2fa-key-label { margin-bottom: 4px; }
+        .sp-2fa-key code { display: block; font-size: 15px; letter-spacing: 1px; padding: 8px; word-break: break-all; margin-bottom: 16px; }
+        .sp-2fa-codes { columns: 2; margin: 0 0 16px 24px; }
+        .sp-2fa-codes code { font-size: 16px; letter-spacing: 1px; }
+        .sp-2fa-choice { border: 0; margin: 0 0 16px; padding: 0; }
+        .sp-2fa-choice legend { font-weight: 600; margin-bottom: 8px; }
+        .sp-2fa-choice label { display: block; margin-bottom: 12px; line-height: 1.4; }
+        .sp-2fa-choice span { color: #50575e; }
+        .sp-2fa-aside { margin: 16px 0 0; text-align: center; }
+        .sp-2fa-back { margin: 16px 0 0; text-align: center; }
+        .sp-2fa-form .submit { clear: both; }
+        @media print {
+            body.login { background: #fff; }
+            #nav, #backtoblog, .sp-2fa-print, .submit, .forgetmenot, .privacy-policy-page-link { display: none; }
+        }
+    </style>
+    <?php
+}, 20 );
+
+// ----------------------------------------------------------------------------
+// Settings → Security
+// ----------------------------------------------------------------------------
+
+add_action( 'admin_menu', function () {
+    sp_add_admin_page(
+        'societypress',
+        __( 'Security Settings — SocietyPress', 'societypress' ),
+        __( 'Security', 'societypress' ),
+        'manage_options',
+        'sp-settings-security',
+        'sp_render_settings_security_page'
+    );
+}, 20 );
+
+add_action( 'admin_init', function () {
+    register_setting(
+        'sp-settings-security',
+        'sp_security',
+        [
+            'type'              => 'array',
+            'sanitize_callback' => 'sp_sanitize_security_settings',
+            'default'           => [],
+        ]
+    );
+    // WHY manage_options and not sp_manage_settings: these settings decide who
+    // can sign in. A delegated settings volunteer turning two-step login off
+    // would weaken every administrator's account, including the ones above them.
+    add_filter( 'option_page_capability_sp-settings-security', static fn() => 'manage_options' );
+} );
+
+/**
+ * Clean the Security screen's input.
+ *
+ * WHY the static: when the option doesn't exist yet, WordPress runs the
+ * sanitizer twice on the first save (update_option, then add_option). The
+ * second pass would encrypt the already-encrypted Twilio token.
+ */
+function sp_sanitize_security_settings( $input ): array {
+    static $done = null;
+    if ( null !== $done ) {
+        return $done;
+    }
+    $old = sp_security_settings();
+    if ( ! current_user_can( 'manage_options' ) || ! is_array( $input ) ) {
+        return $old;
+    }
+
+    $out = [
+        'twofa_enabled' => empty( $input['twofa_enabled'] ) ? 0 : 1,
+        'trust_enabled' => empty( $input['trust_enabled'] ) ? 0 : 1,
+        'breach_check'  => empty( $input['breach_check'] ) ? 0 : 1,
+        'twilio_sid'    => preg_match( '/^AC[0-9a-fA-F]{32}$/', trim( (string) ( $input['twilio_sid'] ?? '' ) ) ) ? trim( (string) $input['twilio_sid'] ) : '',
+        'twilio_token'  => $old['twilio_token'],
+        'twilio_from'   => '',
+    ];
+
+    if ( '' !== trim( (string) ( $input['twilio_sid'] ?? '' ) ) && '' === $out['twilio_sid'] ) {
+        add_settings_error( 'sp_security', 'sp_sid', __( 'That Account SID doesn\'t look right. It starts with AC and is 34 characters long — copy it from the Twilio console.', 'societypress' ) );
+    }
+
+    // The token is write-only: blank keeps the saved one; a tick-box clears it.
+    if ( ! empty( $input['twilio_token_clear'] ) ) {
+        $out['twilio_token'] = '';
+    } elseif ( '' !== trim( (string) ( $input['twilio_token'] ?? '' ) ) ) {
+        $out['twilio_token'] = sp_encrypt( trim( sanitize_text_field( (string) $input['twilio_token'] ) ) );
+    }
+
+    $from = trim( (string) ( $input['twilio_from'] ?? '' ) );
+    if ( preg_match( '/^MG[0-9a-fA-F]{32}$/', $from ) ) {
+        $out['twilio_from'] = $from;
+    } elseif ( '' !== $from ) {
+        $out['twilio_from'] = sp_twofa_normalize_phone( $from );
+        if ( '' === $out['twilio_from'] ) {
+            add_settings_error( 'sp_security', 'sp_from', __( 'The sending number needs its area code (or a Messaging Service SID starting with MG).', 'societypress' ) );
+        }
+    }
+
+    // Wording: saving the shipped default stores nothing, so a later
+    // improvement to the default reaches societies that never changed it.
+    $defaults = sp_twofa_text_defaults();
+    foreach ( $defaults as $key => $default ) {
+        $value = trim( sanitize_textarea_field( (string) ( $input[ $key ] ?? '' ) ) );
+        $out[ $key ] = ( '' === $value || $value === trim( $default ) ) ? '' : $value;
+    }
+    if ( '' !== $out['text_sms'] && false === strpos( $out['text_sms'], '{code}' ) ) {
+        $out['text_sms'] = $old['text_sms'];
+        add_settings_error( 'sp_security', 'sp_sms_text', __( 'The text-message wording must include {code}, or members would get a text with no code in it. The previous wording was kept.', 'societypress' ) );
+    }
+
+    if ( $out['twofa_enabled'] !== (int) $old['twofa_enabled'] ) {
+        sp_audit( $out['twofa_enabled'] ? 'two_step_required_on' : 'two_step_required_off', 'Two-step login requirement ' . ( $out['twofa_enabled'] ? 'turned on' : 'turned off' ), 'settings' );
+    }
+
+    $done = $out;
+    return $out;
+}
+
+/**
+ * Staff accounts and whether each has set up two-step login.
+ */
+function sp_twofa_staff_status(): array {
+    $rows = [];
+    foreach ( get_users( [ 'fields' => [ 'ID', 'display_name', 'user_email' ], 'number' => 500 ] ) as $u ) {
+        $id = (int) $u->ID;
+        if ( user_can( $id, 'manage_options' ) || sp_user_can_access_admin( $id ) ) {
+            $rows[] = [ 'id' => $id, 'name' => $u->display_name, 'email' => $u->user_email, 'method' => sp_twofa_method( $id ) ];
+        }
+    }
+    usort( $rows, static fn( $a, $b ) => strcasecmp( $a['name'], $b['name'] ) );
+    return $rows;
+}
+
+function sp_render_settings_security_page(): void {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ) );
+    }
+    $s        = sp_security_settings();
+    $defaults = sp_twofa_text_defaults();
+    $name     = static fn( string $key ): string => 'sp_security[' . $key . ']';
+    $staff    = sp_twofa_staff_status();
+    $locked   = defined( 'SP_DISABLE_TWO_STEP' ) && SP_DISABLE_TWO_STEP;
+    ?>
+    <div class="wrap sp-security-settings">
+        <h1><?php esc_html_e( 'Settings: Security', 'societypress' ); ?></h1>
+        <?php settings_errors(); ?>
+
+        <?php if ( isset( $_GET['sp_sms_test'] ) ) : ?>
+            <?php $test = sanitize_key( $_GET['sp_sms_test'] ); ?>
+            <div class="notice <?php echo 'sent' === $test ? 'notice-success' : 'notice-error'; ?> is-dismissible"><p>
+                <?php
+                if ( 'sent' === $test ) {
+                    esc_html_e( 'Test text sent. If it doesn\'t arrive within a few minutes, check the message log in your Twilio console — the most common cause is that carrier registration isn\'t approved yet.', 'societypress' );
+                } else {
+                    $why = get_transient( 'sp_sms_test_error_' . get_current_user_id() );
+                    echo esc_html( $why ? (string) $why : __( 'The test text could not be sent.', 'societypress' ) );
+                }
+                ?>
+            </p></div>
+        <?php endif; ?>
+
+        <?php if ( $locked ) : ?>
+            <div class="notice notice-warning"><p><?php esc_html_e( 'Two-step login is switched off for this whole website by SP_DISABLE_TWO_STEP in wp-config.php. Remove that line once everyone can sign in again.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+
+        <form method="post" action="options.php">
+            <?php settings_fields( 'sp-settings-security' ); ?>
+
+            <h2><?php esc_html_e( 'Two-step login', 'societypress' ); ?></h2>
+            <p><?php esc_html_e( 'After typing their password, a person also enters a 6-digit code from their phone. A stolen or overheard password is no longer enough to get in.', 'societypress' ); ?></p>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Require it', 'societypress' ); ?></th>
+                    <td>
+                        <label><input type="checkbox" name="<?php echo esc_attr( $name( 'twofa_enabled' ) ); ?>" value="1" <?php checked( $s['twofa_enabled'] ); ?>>
+                            <?php esc_html_e( 'Require two-step login for everyone who can open the SocietyPress admin', 'societypress' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Members who only use the public website aren\'t required, but any member can turn it on for themselves from My Account.', 'societypress' ); ?></p>
+                        <?php if ( ! $s['twofa_enabled'] && '' === sp_twofa_method( get_current_user_id() ) ) : ?>
+                            <p class="description"><strong><?php esc_html_e( 'Have your phone ready: when you save with this on, you\'ll be asked to set up your own two-step login straight away.', 'societypress' ); ?></strong></p>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Trusted computers', 'societypress' ); ?></th>
+                    <td>
+                        <label><input type="checkbox" name="<?php echo esc_attr( $name( 'trust_enabled' ) ); ?>" value="1" <?php checked( $s['trust_enabled'] ); ?>>
+                            <?php esc_html_e( 'Offer "Trust this computer for 30 days" at sign-in', 'societypress' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Saves volunteers typing a code every time on their own home computer. Changing a password ends every trusted computer for that account.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Who has set it up', 'societypress' ); ?></th>
+                    <td>
+                        <?php if ( empty( $staff ) ) : ?>
+                            <p><?php esc_html_e( 'No admin accounts found.', 'societypress' ); ?></p>
+                        <?php else : ?>
+                            <table class="widefat striped sp-security-staff">
+                                <thead><tr><th><?php esc_html_e( 'Name', 'societypress' ); ?></th><th><?php esc_html_e( 'Two-step login', 'societypress' ); ?></th></tr></thead>
+                                <tbody>
+                                <?php foreach ( $staff as $row ) : ?>
+                                    <tr>
+                                        <td><?php echo esc_html( $row['name'] ); ?></td>
+                                        <td>
+                                            <?php
+                                            if ( 'app' === $row['method'] ) {
+                                                esc_html_e( 'Authenticator app', 'societypress' );
+                                            } elseif ( 'sms' === $row['method'] ) {
+                                                esc_html_e( 'Text message', 'societypress' );
+                                            } else {
+                                                echo '<strong>' . esc_html__( 'Not set up', 'societypress' ) . '</strong>';
+                                            }
+                                            ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        <?php endif; ?>
+                        <p class="description"><?php esc_html_e( 'Anyone not set up will be asked to do it the next time they open the admin.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'If someone is locked out', 'societypress' ); ?></th>
+                    <td>
+                        <p class="description"><?php esc_html_e( 'Each person gets ten backup codes when they set up. If they lose their phone and their codes, another administrator can reset them from the member\'s edit screen under Sign-in Help.', 'societypress' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'If the only administrator is locked out, whoever manages your web hosting can add this line to wp-config.php, sign in, and remove it afterwards:', 'societypress' ); ?></p>
+                        <p><code>define( 'SP_DISABLE_TWO_STEP', true );</code></p>
+                    </td>
+                </tr>
+            </table>
+
+            <h2><?php esc_html_e( 'Codes by text message (optional)', 'societypress' ); ?></h2>
+            <p><?php esc_html_e( 'An authenticator app works with no setup here. Text messages need a texting account, and in the US the phone companies must approve your society before they deliver automated texts. Until all three fields below are filled in, the text-message choice stays hidden.', 'societypress' ); ?></p>
+            <ol class="sp-security-steps">
+                <li><?php esc_html_e( 'Create an account at twilio.com and add a payment method.', 'societypress' ); ?></li>
+                <li><?php esc_html_e( 'Buy a phone number that can send text messages (under Phone Numbers).', 'societypress' ); ?></li>
+                <li><?php esc_html_e( 'Register for US texting (Messaging → Regulatory Compliance, called "A2P 10DLC"): first your organization (the "brand"), then what you\'ll send (the "campaign" — choose two-factor authentication). Registered 501(c)(3) nonprofits have their own path with lower fees. There are registration fees and a small monthly fee, and approval can take from days to a few weeks. Texts won\'t be delivered until it is approved.', 'societypress' ); ?></li>
+                <li><?php esc_html_e( 'Copy the Account SID and Auth Token from the Twilio console home page into the fields below, along with your new number.', 'societypress' ); ?></li>
+                <li><?php esc_html_e( 'Save, then send yourself a test text.', 'societypress' ); ?></li>
+            </ol>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="sp-twilio-sid"><?php esc_html_e( 'Account SID', 'societypress' ); ?></label></th>
+                    <td><input type="text" id="sp-twilio-sid" class="regular-text" name="<?php echo esc_attr( $name( 'twilio_sid' ) ); ?>" value="<?php echo esc_attr( $s['twilio_sid'] ); ?>" autocomplete="off" placeholder="AC…"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="sp-twilio-token"><?php esc_html_e( 'Auth Token', 'societypress' ); ?></label></th>
+                    <td>
+                        <input type="password" id="sp-twilio-token" class="regular-text" name="<?php echo esc_attr( $name( 'twilio_token' ) ); ?>" value="" autocomplete="off" placeholder="<?php echo esc_attr( '' !== $s['twilio_token'] ? __( '•••••••• (a token is saved)', 'societypress' ) : '' ); ?>">
+                        <p class="description"><?php esc_html_e( 'Stored encrypted, the same way the payment keys are.', 'societypress' ); ?>
+                            <?php if ( '' !== $s['twilio_token'] ) : ?><strong><?php esc_html_e( 'Leave this blank to keep the token you already have.', 'societypress' ); ?></strong><?php endif; ?></p>
+                        <?php if ( '' !== $s['twilio_token'] ) : ?>
+                            <p><label><input type="checkbox" name="<?php echo esc_attr( $name( 'twilio_token_clear' ) ); ?>" value="1"> <?php esc_html_e( 'Remove the saved token and stop sending texts', 'societypress' ); ?></label></p>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="sp-twilio-from"><?php esc_html_e( 'Send from', 'societypress' ); ?></label></th>
+                    <td>
+                        <input type="text" id="sp-twilio-from" class="regular-text" name="<?php echo esc_attr( $name( 'twilio_from' ) ); ?>" value="<?php echo esc_attr( $s['twilio_from'] ); ?>" autocomplete="off">
+                        <p class="description"><?php esc_html_e( 'Your Twilio phone number, or a Messaging Service SID (starts with MG) if Twilio set one up for your campaign.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Status', 'societypress' ); ?></th>
+                    <td><p><?php echo sp_twofa_sms_available() ? esc_html__( 'Text-message codes are offered to members.', 'societypress' ) : esc_html__( 'Text-message codes are hidden until all three fields are filled in.', 'societypress' ); ?></p></td>
+                </tr>
+            </table>
+
+            <h2><?php esc_html_e( 'Breached-password check', 'societypress' ); ?></h2>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Check new passwords', 'societypress' ); ?></th>
+                    <td>
+                        <label><input type="checkbox" name="<?php echo esc_attr( $name( 'breach_check' ) ); ?>" value="1" <?php checked( $s['breach_check'] ); ?>>
+                            <?php esc_html_e( 'Refuse new passwords that have appeared in known data breaches', 'societypress' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'Checked against the Have I Been Pwned list of more than a billion leaked passwords. The password itself never leaves your website — only the first five characters of a scrambled fingerprint of it are sent, which matches hundreds of different passwords. If the service can\'t be reached, the password is allowed.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+            </table>
+
+            <h2><?php esc_html_e( 'Wording', 'societypress' ); ?></h2>
+            <p><?php esc_html_e( 'What members read on the two-step screens. Clear a box to go back to the original wording.', 'societypress' ); ?></p>
+            <table class="form-table" role="presentation">
+                <?php
+                $labels = [
+                    'text_setup_intro' => [ __( 'Setup introduction', 'societypress' ), '' ],
+                    'text_challenge'   => [ __( 'Asking for the code', 'societypress' ), '' ],
+                    'text_backup'      => [ __( 'Backup codes explanation', 'societypress' ), '' ],
+                    'text_sms'         => [ __( 'Text message', 'societypress' ), __( 'Must include {code}. You can also use {society_name}. Keep it short — long texts cost more.', 'societypress' ) ],
+                    'text_breached'    => [ __( 'Breached password', 'societypress' ), '' ],
+                ];
+                foreach ( $labels as $key => [ $label, $hint ] ) :
+                    $value = '' !== $s[ $key ] ? $s[ $key ] : $defaults[ $key ];
+                    ?>
+                    <tr>
+                        <th scope="row"><label for="sp-<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></label></th>
+                        <td>
+                            <textarea id="sp-<?php echo esc_attr( $key ); ?>" class="large-text" rows="3" name="<?php echo esc_attr( $name( $key ) ); ?>"><?php echo esc_textarea( $value ); ?></textarea>
+                            <?php if ( '' !== $hint ) : ?><p class="description"><?php echo esc_html( $hint ); ?></p><?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </table>
+
+            <?php submit_button( __( 'Save Settings', 'societypress' ) ); ?>
+        </form>
+
+        <?php if ( sp_twofa_sms_available() ) : ?>
+            <h2><?php esc_html_e( 'Send a test text', 'societypress' ); ?></h2>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                <input type="hidden" name="action" value="sp_security_test_sms">
+                <?php wp_nonce_field( 'sp_security_test_sms' ); ?>
+                <p>
+                    <label for="sp-test-phone"><?php esc_html_e( 'Cell phone number', 'societypress' ); ?></label>
+                    <input type="tel" id="sp-test-phone" name="phone" class="regular-text" required>
+                    <button type="submit" class="button"><?php esc_html_e( 'Send Test Text', 'societypress' ); ?></button>
+                </p>
+            </form>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
+add_action( 'admin_post_sp_security_test_sms', function () {
+    check_admin_referer( 'sp_security_test_sms' );
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ), esc_html__( 'Permission denied', 'societypress' ), [ 'response' => 403, 'back_link' => true ] );
+    }
+    $phone  = sp_twofa_normalize_phone( (string) wp_unslash( $_POST['phone'] ?? '' ) );
+    $result = '' === $phone
+        ? new WP_Error( 'sp_phone', __( 'That doesn\'t look like a phone number. Please include the area code.', 'societypress' ) )
+        : sp_twofa_send_sms( $phone, sprintf(
+            /* translators: %s: society name */
+            __( 'This is a test from %s. Text-message sign-in codes are working.', 'societypress' ),
+            wp_specialchars_decode( trim( (string) ( sp_settings()['organization_name'] ?? '' ) ) ?: get_bloginfo( 'name' ), ENT_QUOTES )
+        ) );
+    if ( is_wp_error( $result ) ) {
+        set_transient( 'sp_sms_test_error_' . get_current_user_id(), $result->get_error_message(), 5 * MINUTE_IN_SECONDS );
+    }
+    wp_safe_redirect( add_query_arg( [ 'page' => 'sp-settings-security', 'sp_sms_test' => is_wp_error( $result ) ? 'failed' : 'sent' ], admin_url( 'admin.php' ) ) );
+    exit;
+} );

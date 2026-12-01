@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.205
+ * Version:     1.5.206
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.205' );
+define( 'SOCIETYPRESS_VERSION', '1.5.206' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44359,7 +44359,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.205',
+            'version'     => '1.5.206',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44367,7 +44367,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.205',
+            'version'     => '1.5.206',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44375,7 +44375,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.205',
+            'version'     => '1.5.206',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44383,7 +44383,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.205',
+            'version'     => '1.5.206',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44391,7 +44391,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.205',
+            'version'     => '1.5.206',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -136726,6 +136726,16 @@ function sp_render_ens_wizard_photos_step(): void {
             printf( esc_html( _n( '%d member already had a photo here, so it was kept.', '%d members already had a photo here, so theirs were kept.', (int) $result['kept'], 'societypress' ) ), (int) $result['kept'] );
             echo '</p>';
         }
+        if ( $result['album'] ) {
+            echo '<p>';
+            printf(
+                /* translators: 1: number of pictures, 2: link to the album */
+                esc_html( _n( '%1$d picture in the zip matched no member, so it is in a members-only album where you can look at it: %2$s', '%1$d pictures in the zip matched no member, so they are in a members-only album where you can look through them: %2$s', (int) $result['album'], 'societypress' ) ),
+                (int) $result['album'],
+                '<a href="' . esc_url( admin_url( 'admin.php?page=sp-album-edit&album_id=' . (int) $result['album_id'] ) ) . '">' . esc_html__( 'Photos from EasyNetSites that matched no member', 'societypress' ) . '</a>'
+            );
+            echo '</p>';
+        }
         if ( $result['missing'] ) {
             echo '<p>';
             /* translators: 1: members whose photo wasn't in the zip, 2: example file names */
@@ -136748,6 +136758,71 @@ function sp_render_ens_wizard_photos_step(): void {
         <?php submit_button( __( 'Upload photos', 'societypress' ), 'secondary', 'sp_ens_photos_upload', false ); ?>
     </form>
     <?php
+}
+
+/**
+ * File the zip's unmatched pictures into one members-only photo album.
+ *
+ * WHY: an EasyNetSites photo export always carries pictures that no current
+ *      record names — former members, misspelled file names, a spouse's
+ *      picture. Left loose they sat unseen in a public folder. In an album a
+ *      volunteer can look through them, put a name to a face, or delete them;
+ *      members-only, because they are pictures of people.
+ *
+ * Each picture is tagged with its original file name, so uploading the same
+ * zip again doesn't add it twice.
+ *
+ * @param string[] $names     File names in $dir that matched no member.
+ * @return array{count:int,album_id:int} Pictures now in the album.
+ */
+function sp_ens_photos_to_album( array $names, string $dir ): array {
+    if ( ! $names ) {
+        return [ 'count' => 0, 'album_id' => 0 ];
+    }
+    $album_id = sp_gallery_import_create_album(
+        __( 'Photos from EasyNetSites that matched no member', 'societypress' ),
+        __( 'Pictures from your old website\'s member photo download that no member record named. Put a name to them, or delete the ones you don\'t need.', 'societypress' ),
+        'members_only'
+    );
+    if ( ! $album_id ) {
+        return [ 'count' => 0, 'album_id' => 0 ];
+    }
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+
+    $count = 0;
+    foreach ( $names as $n => $name ) {
+        $existing = get_posts( [
+            'post_type'   => 'attachment',
+            'post_status' => 'inherit',
+            'numberposts' => 1,
+            'fields'      => 'ids',
+            'meta_key'    => '_sp_ens_photo_source',
+            'meta_value'  => $name,
+        ] );
+        $att_id = $existing ? (int) $existing[0] : 0;
+        if ( ! $att_id ) {
+            // media_handle_sideload() moves the file it's given, so hand it a
+            // copy: the original stays where a later member import can find it.
+            $tmp = wp_tempnam( $name );
+            if ( ! $tmp || ! copy( $dir . '/' . $name, $tmp ) ) {
+                continue;
+            }
+            $att_id = media_handle_sideload( [ 'name' => $name, 'tmp_name' => $tmp ], 0 );
+            if ( is_wp_error( $att_id ) ) {
+                @unlink( $tmp );
+                continue;
+            }
+            update_post_meta( $att_id, '_sp_ens_photo_source', $name );
+        }
+        // The file name is usually the person's name: the best caption there is.
+        $caption = trim( preg_replace( '/[_\s]+/', ' ', pathinfo( $name, PATHINFO_FILENAME ) ) );
+        if ( sp_gallery_import_add_item( $album_id, (int) $att_id, $n, $caption ) ) {
+            $count++;
+        }
+    }
+    return [ 'count' => $count, 'album_id' => $album_id ];
 }
 
 /**
@@ -136777,8 +136852,9 @@ function sp_ens_import_photo_zip( array $file ) {
     $upload_dir = wp_upload_dir();
     $photo_dir  = $upload_dir['basedir'] . '/sp-profile-photos';
     wp_mkdir_p( $photo_dir );
-    $allowed = [ 'jpg', 'jpeg', 'png', 'gif', 'webp' ];
-    $files   = 0;
+    $allowed   = [ 'jpg', 'jpeg', 'png', 'gif', 'webp' ];
+    $files     = 0;
+    $extracted = [];
     for ( $i = 0; $i < $zip->numFiles; $i++ ) {
         $name = (string) $zip->getNameIndex( $i );
         $base = basename( str_replace( '\\', '/', $name ) );
@@ -136798,6 +136874,7 @@ function sp_ens_import_photo_zip( array $file ) {
         $dest = $photo_dir . '/' . $base;
         if ( file_exists( $dest ) ) {
             $files++;
+            $extracted[] = $base;
             continue; // Already uploaded once; leave it.
         }
         if ( false === file_put_contents( $dest, $data ) ) {
@@ -136808,6 +136885,7 @@ function sp_ens_import_photo_zip( array $file ) {
             continue;
         }
         $files++;
+        $extracted[] = $base;
     }
     $zip->close();
 
@@ -136832,7 +136910,14 @@ function sp_ens_import_photo_zip( array $file ) {
             }
         }
     }
-    return [ 'files' => $files, 'linked' => $linked, 'already' => $already, 'kept' => $kept, 'missing' => $miss, 'missing_names' => $names ];
+    // Pictures nobody's record names: into an album rather than left loose.
+    $named    = array_map( 'strtolower', array_map( 'strval', wp_list_pluck( $rows, 'image_filename' ) ) );
+    $leftover = array_values( array_filter( array_unique( $extracted ), static function ( $b ) use ( $named ) {
+        return ! in_array( strtolower( $b ), $named, true );
+    } ) );
+    $album = sp_ens_photos_to_album( $leftover, $photo_dir );
+
+    return [ 'album' => $album['count'], 'album_id' => $album['album_id'], 'files' => $files, 'linked' => $linked, 'already' => $already, 'kept' => $kept, 'missing' => $miss, 'missing_names' => $names ];
 }
 
 /**

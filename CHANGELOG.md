@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.206] — 2026-11-30
+
+**Member photos that match no one go into an album.** In Move from EasyNetSites, pictures in the photo zip that no member record names, such as former members or misspelled file names, used to sit unseen in a folder. They now go into a members-only album, "Photos from EasyNetSites that matched no member", captioned with their file name. A volunteer can look through them there, put a name to a face, or delete them. Uploading the same zip again doesn't add them twice.
+
+---
+
 ## [1.5.205] — 2026-11-30
 
 **Move from EasyNetSites: clearer messages.**

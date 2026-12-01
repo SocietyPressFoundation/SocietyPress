@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.208] — 2026-12-01
+
+**Send Acknowledgment Email no longer deletes a donation.** On the Donations list, clicking Send Acknowledgment Email deleted the donation at the top of the list instead of sending anything. The top row's Delete button also skipped its "are you sure?" question. Both buttons now do what they say.
+
+**Payment History counts donations.** The Donations box and Total Income on Payment History left out every gift given through the donate form or recorded under Money → Donations, so the Donations box could read $0 while the Donations list showed thousands. Both now include them. In-kind gifts stay out, since they aren't money in the bank.
+
 ## [1.5.207] — 2026-12-01
 
 **Refunds and card disputes now reach your books.** Money that goes back to a card holder used to stay in SocietyPress's totals unless someone noticed and fixed it by hand. Now:

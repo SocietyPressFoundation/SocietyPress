@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.207
+ * Version:     1.5.208
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.207' );
+define( 'SOCIETYPRESS_VERSION', '1.5.208' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -43060,7 +43060,21 @@ function sp_render_finances_page(): void {
     $evt_sql      = "SELECT COALESCE(SUM(fee_amount), 0) FROM {$prefix}event_registrations WHERE {$evt_where}";
     $event_income = (float) ( $evt_args ? $wpdb->get_var( $wpdb->prepare( $evt_sql, ...$evt_args ) ) : $wpdb->get_var( $evt_sql ) );
 
-    $total_income = (float) $stats->dues_total + (float) $stats->donation_total + $store_income + $event_income;
+    // WHY the donations ledger is added in: gifts given through the donate
+    // form, or recorded under Money → Donations, live in their own table and
+    // never touch member_payments. Counting only member_payments left the
+    // Donations box at $0 on a site with thousands in gifts. In-kind gifts
+    // are left out — they're goods, not income in the bank. No gift is in
+    // both tables, so adding them can't count one twice.
+    $don_where = "type <> 'in_kind' AND status NOT IN (" . sp_donation_unreceived_statuses() . ')';
+    $don_args  = [];
+    if ( $filter_from ) { $don_where .= ' AND date >= %s'; $don_args[] = $filter_from; }
+    if ( $filter_to )   { $don_where .= ' AND date <= %s'; $don_args[] = $filter_to; }
+    $don_sql         = "SELECT COALESCE(SUM(amount), 0) FROM {$prefix}donations WHERE {$don_where}";
+    $donation_income = (float) $stats->donation_total
+        + (float) ( $don_args ? $wpdb->get_var( $wpdb->prepare( $don_sql, ...$don_args ) ) : $wpdb->get_var( $don_sql ) );
+
+    $total_income = (float) $stats->dues_total + $donation_income + $store_income + $event_income;
 
     // Paginated results
     // WHY: sanitize_sql_orderby() strips dangerous characters but accepts
@@ -43135,7 +43149,7 @@ function sp_render_finances_page(): void {
             </div>
             <div class="sp-finance-stat">
                 <div class="stat-label"><?php esc_html_e( 'Donations', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $stats->donation_total ) ); ?></div>
+                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $donation_income ) ); ?></div>
             </div>
             <div class="sp-finance-stat">
                 <div class="stat-label"><?php esc_html_e( 'Store Sales', 'societypress' ); ?></div>
@@ -43150,7 +43164,7 @@ function sp_render_finances_page(): void {
                 <div class="stat-value money"><?php echo esc_html( sp_format_currency( $total_income ) ); ?></div>
             </div>
         </div>
-        <p class="description sp-finance-income-note"><?php esc_html_e( 'Total Income spans all sources for the date range — dues, donations, store sales, and event fees. The list below shows dues and donations in detail; store and event income is managed under their own admin screens.', 'societypress' ); ?></p>
+        <p class="description sp-finance-income-note"><?php esc_html_e( 'Total Income spans all sources for the date range — dues, donations, store sales, and event fees. The list below shows dues and other member payments in detail; donations, store sales and event fees are listed on their own screens.', 'societypress' ); ?></p>
 
         <!-- Filters -->
         <form method="get" class="sp-finance-filters">
@@ -44394,7 +44408,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.207',
+            'version'     => '1.5.208',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44402,7 +44416,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.207',
+            'version'     => '1.5.208',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44410,7 +44424,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.207',
+            'version'     => '1.5.208',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44418,7 +44432,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.207',
+            'version'     => '1.5.208',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44426,7 +44440,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.207',
+            'version'     => '1.5.208',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -97818,8 +97832,18 @@ function sp_render_donations_page(): void {
         </form>
 
         <!-- Donations Table -->
-        <form method="post">
+        <?php
+        // WHY the bulk form is empty and joined by form="" attributes rather
+        // than wrapped around the table: each row carries its own Delete /
+        // check forms, and a form inside a form is dropped by the browser.
+        // The first row's fields then landed in this form, so "Send
+        // Acknowledgment Email" posted action=delete for the top donation
+        // and deleted it instead of sending anything.
+        ?>
+        <form method="post" id="sp-don-bulk-form">
             <?php wp_nonce_field( 'sp_bulk_acknowledge' ); ?>
+        </form>
+        <div class="sp-donations-table-wrap">
             <table class="widefat striped">
                 <thead>
                     <tr>
@@ -97839,7 +97863,7 @@ function sp_render_donations_page(): void {
                     <?php else : ?>
                         <?php foreach ( $rows as $row ) : ?>
                             <tr>
-                                <td><input type="checkbox" name="donation_ids[]" value="<?php echo esc_attr( $row->id ); ?>"></td>
+                                <td><input type="checkbox" name="donation_ids[]" form="sp-don-bulk-form" value="<?php echo esc_attr( $row->id ); ?>"></td>
                                 <td><?php echo esc_html( date_i18n( 'M j, Y', strtotime( $row->date ) ) ); ?></td>
                                 <td>
                                     <?php if ( $row->is_anonymous ) : ?>
@@ -97907,13 +97931,13 @@ function sp_render_donations_page(): void {
 
             <?php if ( ! empty( $rows ) ) : ?>
                 <div class="sp-donations-bulk-bar">
-                    <button type="submit" name="sp_bulk_acknowledge" value="1" class="button"
+                    <button type="submit" name="sp_bulk_acknowledge" value="1" class="button" form="sp-don-bulk-form"
                             data-sp-confirm="<?php echo esc_attr( __( 'Send acknowledgment emails to all selected donors?', 'societypress' ) ); ?>">
                         <?php esc_html_e( 'Send Acknowledgment Email', 'societypress' ); ?>
                     </button>
                 </div>
             <?php endif; ?>
-        </form>
+        </div>
 
         <?php if ( $total_pages > 1 ) : ?>
             <div class="tablenav bottom">

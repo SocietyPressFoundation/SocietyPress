@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.207] — 2026-12-01
+
+**Refunds and card disputes now reach your books.** Money that goes back to a card holder used to stay in SocietyPress's totals unless someone noticed and fixed it by hand. Now:
+
+- **Refunds made on the Stripe website** show up in Payment History or Donations as a minus line against the original payment, so the totals come out right. Partial refunds are handled too. Store orders and event registrations that are refunded in full are marked refunded. The treasurer gets an email each time. If the refund was for dues, the member's membership is left alone, and a note on their record asks whether it should change.
+- **You can refund from SocietyPress.** Payment History has a Refund button on online card payments, and each online donation has a "Refund this donation" section on its Edit screen. Both refund the full amount unless you change it.
+- **Card disputes** (when a card holder tells their bank they don't recognize a charge) mark the payment "Disputed". The treasurer gets an email with the deadline to respond and a link to the dispute in Stripe. If the bank sides with the card holder, the money is recorded as refunded. If it sides with you, the flag clears.
+
+To turn this on, add three events to your Stripe webhook: charge.refunded, charge.dispute.created and charge.dispute.closed. Settings → Payments lists every event the webhook needs.
+
 ## [1.5.206] — 2026-11-30
 
 **Member photos that match no one go into an album.** In Move from EasyNetSites, pictures in the photo zip that no member record names, such as former members or misspelled file names, used to sit unseen in a folder. They now go into a members-only album, "Photos from EasyNetSites that matched no member", captioned with their file name. A volunteer can look through them there, put a name to a face, or delete them. Uploading the same zip again doesn't add them twice.

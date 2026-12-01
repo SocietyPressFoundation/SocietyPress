@@ -20,25 +20,66 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
-## [1.5.202] — 2026-12-01
+## [1.5.207] — 2026-12-01
+
+**Two-step login.** Under Settings → Security a society can require it for everyone who can open the SocietyPress admin, and any member can turn it on for themselves from My Account. After the password, a person types a 6-digit code from an authenticator app (the QR code is drawn on the society's own server) or, once the society connects a Twilio account, from a text message. Everyone gets ten single-use backup codes, can trust a computer for 30 days, and can be reset by an administrator from the member's edit screen. Accounts that use it can't sign in through XML-RPC or application passwords, which would skip the second step.
+
+**Breached-password check.** New passwords that appear in known data breaches are refused on My Account, password resets, first-time setup for imported members, the admin's user screens, and the installer's first administrator. Only the first five characters of a scrambled fingerprint leave the site.
+
+**Show and Hide buttons** on My Account's password fields.
+
+Every sentence members read on the two-step screens, the sign-in text message, and the breached-password message can be reworded under Settings → Security.
+
+---
+
+## [1.5.206] — 2026-11-30
+
+**Member photos that match no one go into an album.** In Move from EasyNetSites, pictures in the photo zip that no member record names, such as former members or misspelled file names, used to sit unseen in a folder. They now go into a members-only album, "Photos from EasyNetSites that matched no member", captioned with their file name. A volunteer can look through them there, put a name to a face, or delete them. Uploading the same zip again doesn't add them twice.
+
+---
+
+## [1.5.205] — 2026-11-30
+
+**Move from EasyNetSites: clearer messages.**
+- When the member file names photos that haven't been uploaded yet, the message now links to the Member photos step. It used to name a folder on the web server.
+- Uploading the same photo zip twice now says those members already had their photo, instead of announcing them again.
+- Each step now shows what's already on the site, such as "So far: 22 members brought over from EasyNetSites", so a step you've already done no longer looks untouched when you come back to it.
+
+---
+
+## [1.5.204] — 2026-11-30
 
 ### Added
-- Two-step login. Under Settings → Security a society can require it for
-  everyone who can open the SocietyPress admin; any member can turn it on for
-  themselves from My Account. Codes come from an authenticator app (the QR code
-  is drawn on the society's own server) or, once the society connects a Twilio
-  account, by text message. Each person gets ten single-use backup codes, can
-  trust a computer for 30 days, and can be reset by an administrator from the
-  member's edit screen. Accounts using it can't sign in through XML-RPC or
-  application passwords, which would skip the second step.
-- Breached-password check. New passwords that appear in known data breaches
-  are refused — on My Account, password resets, first-time setup for imported
-  members, the admin's user screens, and the installer's first administrator.
-  Only the first five characters of a scrambled fingerprint leave the site.
-- Show / Hide buttons on My Account's password fields.
-- Every sentence members read on the two-step screens, the sign-in text
-  message, and the breached-password message can be reworded under
-  Settings → Security.
+- **Move from EasyNetSites** — one screen that walks a society through
+  bringing everything across: members, member photos, pages and menu, events,
+  library, links, newsletters, photo galleries, records, committees,
+  volunteers and openings. Each step can be done, skipped or revisited, and
+  the screen remembers where you stopped.
+- Member photos can now be uploaded as a single zip file, with no FTP needed.
+  Each photo is matched to its member by the file name in the member export.
+
+### Changed
+- An import no longer replaces a photo a member already has here.
+
+## [1.5.203] — 2026-11-30
+
+### Changed
+- Every import can now be run again safely. Events already on the calendar
+  (same title and date) are skipped. Library items without a catalog number
+  are matched on title and author. Gallery photos fetched before aren't
+  downloaded again or added to an album twice. Volunteer roles, committees
+  and openings that already exist only have their empty fields filled in;
+  nothing already on the site is overwritten.
+
+## [1.5.202] — 2026-11-30
+
+### Changed
+- Importing members again now checks each field on its own. Anything changed
+  in SocietyPress after your export is kept; every other field updates from
+  the file. An export older than the one already imported changes nothing.
+  The results list each member whose fields were kept.
+- The "complete export" option on the member import now only decides whether
+  blank cells clear a field. It no longer replaces whole records.
 
 ## [1.5.201] — 2026-11-29
 

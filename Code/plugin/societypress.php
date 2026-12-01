@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.202
+ * Version:     1.5.207
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.202' );
+define( 'SOCIETYPRESS_VERSION', '1.5.207' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -15205,7 +15205,7 @@ function sp_default_menu_config(): array {
                            [ 'heading' => __( 'How it looks', 'societypress' ) ],
                            'sp-appearance', 'widgets.php',
                            [ 'heading' => __( 'Moving data in and out', 'societypress' ) ],
-                           'sp-import-ens-pages', 'sp-import-gallery' ] ],
+                           'sp-move-from-ens', 'sp-import-ens-pages', 'sp-import-gallery' ] ],
 
             [ 'id' => 'reports', 'label' => __( 'Reports', 'societypress' ), 'icon' => 'dashicons-chart-bar',
               'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports' ] ],
@@ -30039,7 +30039,7 @@ function sp_import_is_organization_type( string $value ): bool {
  *
  * @param int    $user_id  Member's user id.
  * @param string $raw_name The Image Filename cell, as exported.
- * @return string 'none' (no name given), 'missing', 'unchanged' or 'linked'.
+ * @return string 'none' (no name given), 'missing', 'unchanged', 'kept' or 'linked'.
  */
 function sp_import_link_member_photo( int $user_id, string $raw_name ): string {
     global $wpdb;
@@ -30071,11 +30071,127 @@ function sp_import_link_member_photo( int $user_id, string $raw_name ): string {
     if ( strtok( $old, '?' ) === $url_base ) {
         return 'unchanged';
     }
+    // A member who already has a different photo here keeps it — it was
+    // put there after the export, and an import never overwrites that.
+    if ( '' !== $old ) {
+        return 'kept';
+    }
     $new = $url_base . '?v=' . time();
     $wpdb->update( $wpdb->prefix . 'sp_members', [ 'photo_url' => $new ], [ 'user_id' => $user_id ] );
     sp_record_member_photo( $user_id, $old, $new );
     update_user_meta( $user_id, 'sp_profile_photo_url', $new );
     return 'linked';
+}
+
+/**
+ * Fingerprint one imported value.
+ *
+ * WHY a keyed hash and not the value itself: the snapshot sits in user meta,
+ * and several member fields are encrypted in the members table. Storing the
+ * plain values beside them would undo that encryption.
+ */
+function sp_import_field_hash( $value ): string {
+    return hash_hmac( 'sha256', (string) $value, wp_salt( 'auth' ) );
+}
+
+/**
+ * Remember what the import just wrote for a member, field by field.
+ *
+ * WHY: a later import needs to know which fields someone has changed inside
+ * SocietyPress since, so it can leave those alone. Hashing what is in the
+ * database after the write (not what the file held) means formatting the
+ * database applies — dates, numbers — never looks like a local edit.
+ *
+ * @param int   $user_id Member's user id.
+ * @param array $fields  Member columns the import wrote.
+ */
+function sp_import_save_snapshot( int $user_id, array $fields, array $kept = [] ): void {
+    global $wpdb;
+    // Fields the import left alone keep their old fingerprint, so they still
+    // read as changed-here next time instead of being overwritten then.
+    $prev = get_user_meta( $user_id, '_sp_import_snapshot', true );
+    $prev = is_array( $prev ) && isset( $prev['h'] ) ? (array) $prev['h'] : [];
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_members WHERE user_id = %d", $user_id ), ARRAY_A );
+    if ( ! $row ) {
+        return;
+    }
+    $row    = sp_member_decrypt_row( $row );
+    $hashes = [];
+    foreach ( array_keys( $fields ) as $col ) {
+        if ( 'user_id' === $col || ! array_key_exists( $col, $row ) ) {
+            continue;
+        }
+        if ( in_array( $col, $kept, true ) ) {
+            if ( isset( $prev[ $col ] ) ) {
+                $hashes[ $col ] = $prev[ $col ];
+            }
+            continue;
+        }
+        $hashes[ $col ] = sp_import_field_hash( $row[ $col ] );
+    }
+    // 'at' is the row's own updated_at, read from the database, so later
+    // comparisons use the database clock on both sides.
+    update_user_meta( $user_id, '_sp_import_snapshot', [ 'at' => $row['updated_at'] ?? '', 'h' => $hashes ] );
+}
+
+/**
+ * Decide, field by field, what a re-import may write over an existing member.
+ *
+ * The rule: a field someone changed inside SocietyPress after the last import
+ * keeps its value when that change is at least as recent as the file's Last
+ * Updated Date. Every other field takes the file's value — so everything that
+ * can come across does, and nothing newer on the site is overwritten.
+ *
+ * Members imported before snapshots existed have no record of what the import
+ * wrote, so for them the whole record's last change stands in: the file wins
+ * only when it is newer than that.
+ *
+ * @param int   $user_id     Member's user id.
+ * @param array $member_data Plain (unencrypted) column values from the file.
+ * @param bool  $blanks_win  True when the file is a complete export, so a blank
+ *                           cell means the value was cleared at the source.
+ * @return array{data: array, kept: string[]} Columns to write, and the columns
+ *                                            left alone because they're newer.
+ */
+function sp_import_merge_for_update( int $user_id, array $member_data, bool $blanks_win ): array {
+    global $wpdb;
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_members WHERE user_id = %d", $user_id ), ARRAY_A );
+    $row = $row ? sp_member_decrypt_row( $row ) : [];
+
+    $snap      = get_user_meta( $user_id, '_sp_import_snapshot', true );
+    $hashes    = is_array( $snap ) && isset( $snap['h'] ) ? (array) $snap['h'] : null;
+    $local_ts  = ! empty( $row['updated_at'] ) ? strtotime( $row['updated_at'] ) : 0;
+    $file_ts   = ! empty( $member_data['last_updated_date'] ) ? strtotime( $member_data['last_updated_date'] ) : 0;
+    // A file with no date can't prove it is newer than anything on the site.
+    $file_newer = $file_ts > $local_ts;
+    // An export older than the one already imported would roll fields back,
+    // even ones nobody touched here.
+    $prev_ts    = ! empty( $row['last_updated_date'] ) ? strtotime( $row['last_updated_date'] ) : 0;
+    $file_older = $prev_ts > 0 && $file_ts < $prev_ts;
+
+    $data = [];
+    $kept = [];
+    foreach ( $member_data as $col => $val ) {
+        if ( ( null === $val || '' === $val ) && ! $blanks_win ) {
+            continue;
+        }
+        $current = $row[ $col ] ?? null;
+        if ( (string) $current === (string) $val ) {
+            continue;
+        }
+        if ( null !== $hashes && isset( $hashes[ $col ] ) ) {
+            $changed_here = sp_import_field_hash( $current ) !== $hashes[ $col ];
+        } else {
+            // No snapshot: anything already filled in might be a local edit.
+            $changed_here = null !== $current && '' !== $current;
+        }
+        if ( $file_older || ( $changed_here && ! $file_newer ) ) {
+            $kept[] = $col;
+            continue;
+        }
+        $data[ $col ] = $val;
+    }
+    return [ 'data' => $data, 'kept' => $kept ];
 }
 
 function sp_process_import_batch( string $file_path, array $field_map, int $offset = 0, int $batch_size = 50, ?array $link_user_ids = null, bool $update_existing = true, bool $replace_on_newer = false ): array {
@@ -31111,53 +31227,33 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         // meta inserts below are intentionally skipped (the continue) so a
         // re-import never duplicates a member's payment history.
         //
-        // Two update behaviors:
-        //   - Default merge (the safe one): only non-empty values overwrite, so
-        //     a blank or absent column never erases data already on file. Good
-        //     for partial CSVs that carry only some of each member's fields.
-        //   - Date-gated full replace ($replace_on_newer): when the admin has
-        //     confirmed the file is a complete export, a matched member is
-        //     overwritten wholesale — blanks and all — but ONLY when the file's
-        //     Last Updated Date is newer than the record already on file. A
-        //     record that is as current as (or newer than) the file is left
-        //     untouched, so edits made inside SocietyPress since the export
-        //     aren't clobbered by stale file data.
+        // Field by field (see sp_import_merge_for_update()): a field changed
+        // inside SocietyPress since the last import keeps its value unless the
+        // file is newer than that change; every other field takes the file's
+        // value. $replace_on_newer marks the file as a complete export, so a
+        // blank cell clears the field instead of being ignored.
         if ( null !== $update_user_id ) {
             unset( $member_data['user_id'] );
 
-            if ( $replace_on_newer ) {
-                // Compare the file's Last Updated Date against the record's own.
-                // A missing date on either side counts as epoch (0), so a dated
-                // file always beats an undated record and an undated file never
-                // overwrites a dated record.
-                $file_ts = ! empty( $member_data['last_updated_date'] ) ? strtotime( $member_data['last_updated_date'] ) : 0;
-                $db_date = $existing_ens_updated[ $csv_ens_id ] ?? null;
-                $db_ts   = ! empty( $db_date ) ? strtotime( $db_date ) : 0;
-                if ( $file_ts <= $db_ts ) {
-                    $results['skipped']++;
-                    /* translators: 1: row number, 2: first name, 3: last name */
-                    $results['errors'][] = sprintf( __( 'Row %1$d: Kept %2$s %3$s — the record on file is already as current as the import.', 'societypress' ), $row_num, $first_name, $last_name );
-                    continue;
-                }
-                // File is newer: overwrite every mapped column, blanks included.
-                $update_data = $member_data;
-            } else {
-                $update_data = [];
-                foreach ( $member_data as $mk => $mv ) {
-                    if ( null !== $mv && '' !== $mv ) {
-                        $update_data[ $mk ] = $mv;
-                    }
-                }
+            $merge       = sp_import_merge_for_update( $update_user_id, $member_data, $replace_on_newer );
+            $update_data = $merge['data'];
+            if ( $merge['kept'] ) {
+                $results['kept_fields'] = ( $results['kept_fields'] ?? 0 ) + 1;
+                /* translators: 1: row number, 2: first name, 3: last name, 4: number of fields */
+                $results['errors'][] = sprintf( _n( 'Row %1$d: Kept %4$d field for %2$s %3$s — it was changed here after your export.', 'Row %1$d: Kept %4$d fields for %2$s %3$s — they were changed here after your export.', count( $merge['kept'] ), 'societypress' ), $row_num, $first_name, $last_name, count( $merge['kept'] ) );
             }
 
-            sp_member_encrypt_fields( $update_data );
-            $wpdb->update( $prefix . 'members', $update_data, [ 'user_id' => $update_user_id ] );
-            // Keep the linked WordPress account's name in step (login/email untouched).
-            wp_update_user( [
-                'ID'         => $update_user_id,
-                'first_name' => $first_name,
-                'last_name'  => $last_name,
-            ] );
+            $names = array_intersect_key( $update_data, [ 'first_name' => 1, 'last_name' => 1 ] );
+            if ( $update_data ) {
+                sp_member_encrypt_fields( $update_data );
+                $wpdb->update( $prefix . 'members', $update_data, [ 'user_id' => $update_user_id ] );
+            }
+            sp_import_save_snapshot( $update_user_id, $member_data, $merge['kept'] );
+            // Keep the linked WordPress account's name in step (login/email
+            // untouched) — but only with a name the import actually wrote.
+            if ( $names ) {
+                wp_update_user( array_merge( [ 'ID' => $update_user_id ], $names ) );
+            }
             // WHY photos here too: the photo files usually go up after the
             //      first import, and importing again is how they get attached.
             //      Unlike payments, linking a photo twice changes nothing.
@@ -31195,6 +31291,10 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
             $results['skipped']++;
             continue;
         }
+
+        // Fingerprint what was written, so the next import can tell which
+        // fields get changed here in the meantime.
+        sp_import_save_snapshot( null !== $self_link_uid ? (int) $self_link_uid : (int) $user_id, $member_data );
 
         // Track for duplicate detection within the same import batch.
         // WHY: If the CSV has the same person twice (data entry error),
@@ -32618,10 +32718,10 @@ function sp_render_import_page(): void {
                             <p class="sp-import-replace-option">
                                 <label>
                                     <input type="checkbox" id="sp-import-replace-newer">
-                                    <?php esc_html_e( 'Replace a member completely when this file is newer', 'societypress' ); ?>
+                                    <?php esc_html_e( 'This file is a complete export — a blank cell means the value was removed', 'societypress' ); ?>
                                 </label>
                                 <span class="description">
-                                    <?php esc_html_e( 'For complete exports only, such as a full EasyNetSites roster. When a member already in the system is matched and this file\'s "last updated" date is newer than the record on file, the whole record is overwritten from the file — including any fields the file leaves blank. Records already as current as the file are left untouched. Leave this off if your file carries only some of each member\'s fields, or it will erase the fields it omits.', 'societypress' ); ?>
+                                    <?php esc_html_e( 'Turn this on for a full EasyNetSites roster. Blank cells in the file then clear those fields here. Leave it off if your file carries only some of each member\'s fields, so blank cells are ignored. Either way, anything changed here after your export is kept.', 'societypress' ); ?>
                                 </span>
                             </p>
 
@@ -33076,11 +33176,18 @@ function sp_render_import_page(): void {
                         // textContent: the file names come from the uploaded CSV.
                         photoNote.textContent =
                             totals.photos_missing
-                            + <?php echo wp_json_encode( ' ' . __( 'photos named in your file were not found in wp-content/uploads/sp-profile-photos, so those members have no photo yet.', 'societypress' ) ); ?>
+                            + <?php echo wp_json_encode( ' ' . __( 'members have a photo named in your file that hasn\'t been uploaded yet, so they have no photo for now.', 'societypress' ) ); ?>
                             + (totals.photos_missing_names.length
                                 ? <?php echo wp_json_encode( ' ' . __( 'For example:', 'societypress' ) . ' ' ); ?> + totals.photos_missing_names.join(', ') + '.'
                                 : '')
-                            + <?php echo wp_json_encode( ' ' . __( 'Upload the photos to that folder and import the same file again — that attaches them without duplicating anyone.', 'societypress' ) ); ?>;
+                            + <?php echo wp_json_encode( ' ' . __( 'Put the photos from your old site in one zip file and upload it on the Member photos step:', 'societypress' ) . ' ' ); ?>;
+                        // WHY a link and not a folder path: this used to name a
+                        // folder on the web server, which a volunteer has no way
+                        // to reach. The wizard's photo step takes a zip instead.
+                        var photoLink = document.createElement('a');
+                        photoLink.href = <?php echo wp_json_encode( sp_ens_wizard_url( 'photos' ) ); ?>;
+                        photoLink.textContent = <?php echo wp_json_encode( __( 'Upload member photos', 'societypress' ) ); ?>;
+                        photoNote.appendChild(photoLink);
                         errorsEl.appendChild(photoNote);
                     }
 
@@ -44256,7 +44363,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.202',
+            'version'     => '1.5.207',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44264,7 +44371,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.202',
+            'version'     => '1.5.207',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44272,7 +44379,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.202',
+            'version'     => '1.5.207',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44280,7 +44387,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.202',
+            'version'     => '1.5.207',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44288,7 +44395,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.202',
+            'version'     => '1.5.207',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -62633,6 +62740,19 @@ function sp_process_event_import( string $file_path, array $field_map ): array {
         }
         $event_date = date( 'Y-m-d', $parsed_date );
 
+        // Already here? Running an import again must not add copies, and the
+        // copy on the site may have been edited since the export, so it wins.
+        $already = $wpdb->get_var( $wpdb->prepare(
+            "SELECT id FROM {$events_table} WHERE title = %s AND event_date = %s LIMIT 1",
+            sanitize_text_field( $title ),
+            $event_date
+        ) );
+        if ( $already ) {
+            $results['skipped']++;
+            $results['already_here'] = ( $results['already_here'] ?? 0 ) + 1;
+            continue;
+        }
+
         // Generate slug from title
         $slug = sanitize_title( $title );
         // Ensure uniqueness by appending date
@@ -63148,6 +63268,11 @@ function sp_render_import_events_page(): void {
                     <p><?php
                         /* translators: %d: number of rows skipped */
                         printf( esc_html__( '%d rows skipped.', 'societypress' ), (int) $results['skipped'] );
+                        if ( ! empty( $results['already_here'] ) ) {
+                            echo ' ';
+                            /* translators: %d: number of events already on the site */
+                            printf( esc_html( _n( '%d of them was already on your calendar, so the copy here was kept.', '%d of them were already on your calendar, so the copies here were kept.', (int) $results['already_here'], 'societypress' ) ), (int) $results['already_here'] );
+                        }
                     ?></p>
                 </div>
             <?php endif; ?>
@@ -85974,6 +86099,17 @@ function sp_process_library_import( string $file_path, array $field_map ): array
             }
         } else {
             $system_id = null;
+            // No catalog number to match on, so match title + author instead —
+            // otherwise every re-import adds the whole catalog again.
+            $dupe = $wpdb->get_var( $wpdb->prepare(
+                "SELECT id FROM {$prefix}library_items WHERE title = %s AND COALESCE(author, '') = %s LIMIT 1",
+                mb_substr( $title, 0, 500 ),
+                mb_substr( $get( $row, 'author' ), 0, 255 )
+            ) );
+            if ( $dupe ) {
+                $results['skipped']++;
+                continue;
+            }
         }
 
         // Normalize shelf location
@@ -91830,6 +91966,34 @@ function sp_import_parse_bool( string $value, bool $default = true ): bool {
 }
 
 /**
+ * Update an existing row from an import without overwriting anything on it.
+ *
+ * WHY: an import must never replace what's already on the site — the copy
+ * here may have been edited since the file was made. Only empty fields get
+ * filled from the file.
+ *
+ * @param string $table Full table name.
+ * @param int    $id    Row id.
+ * @param array  $data  Column values from the file.
+ */
+function sp_import_fill_blanks( string $table, int $id, array $data ): void {
+    global $wpdb;
+    $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+    if ( ! $row ) {
+        return;
+    }
+    $fill = [];
+    foreach ( $data as $col => $val ) {
+        if ( array_key_exists( $col, $row ) && ( null === $row[ $col ] || '' === $row[ $col ] ) && null !== $val && '' !== $val ) {
+            $fill[ $col ] = $val;
+        }
+    }
+    if ( $fill ) {
+        $wpdb->update( $table, $fill, [ 'id' => $id ] );
+    }
+}
+
+/**
  * The three importers, each described by the columns it accepts and the
  * function that writes one row.
  *
@@ -92051,7 +92215,7 @@ function sp_import_volunteer_roles_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'volunteer_roles', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'volunteer_roles', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -92104,7 +92268,7 @@ function sp_import_committee_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'committees', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'committees', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -92175,7 +92339,7 @@ function sp_import_opportunity_row( array $row, array $map ): array {
     ) );
 
     if ( $existing ) {
-        $wpdb->update( $prefix . 'volunteer_opportunities', $data, [ 'id' => $existing ] );
+        sp_import_fill_blanks( $prefix . 'volunteer_opportunities', $existing, $data );
         return [ 'status' => 'updated', 'message' => '' ];
     }
 
@@ -136082,6 +136246,685 @@ add_action( 'admin_menu', function () {
 }, 25 );
 
 /**
+ * ============================================================================
+ * MOVE FROM EASYNETSITES — the one-screen migration wizard
+ * ============================================================================
+ *
+ * WHY a wizard: a society leaving EasyNetSites has a dozen kinds of data to
+ * bring across, and each already has its own import screen scattered through
+ * the menus. A volunteer doing this once in their life shouldn't have to know
+ * where those screens live or what order they go in. The wizard walks them
+ * through every step on one screen, remembers where they stopped, and lets
+ * them skip what their society never used.
+ *
+ * Each step shows the same import screen it always had — the wizard adds the
+ * step list and the Back / Skip / Next buttons around it. The screens build
+ * their form addresses with admin_url(), so while the wizard is open those
+ * addresses are pointed back at the wizard (sp_ens_wizard_rewrite_url()) and
+ * the volunteer never lands somewhere else halfway through.
+ */
+
+/**
+ * The wizard's steps, in the order they run.
+ *
+ * Members go first because almost everything else (photos, volunteers,
+ * committees) hangs off a member record.
+ *
+ * @return array<string,array{label:string,intro:string,slug?:string,render?:callable}>
+ */
+function sp_ens_wizard_steps(): array {
+    return [
+        'start'       => [
+            'label' => __( 'Getting started', 'societypress' ),
+            'intro' => '',
+        ],
+        'members'     => [
+            'label'  => __( 'Members', 'societypress' ),
+            'intro'  => __( 'Upload the member file you exported from EasyNetSites. Bring every member — current, lapsed and deceased — so nobody\'s history is lost. You can run this again later with a newer export: anything you\'ve changed here since is kept.', 'societypress' ),
+            'slug'   => 'sp-import',
+            'render' => 'sp_render_import_page',
+        ],
+        'photos'      => [
+            'label'  => __( 'Member photos', 'societypress' ),
+            'intro'  => __( 'EasyNetSites keeps member photos separately from the member file. Put all of them in one zip file and upload it here, and each photo is matched to its member. A member who already has a photo here keeps it.', 'societypress' ),
+            'render' => 'sp_render_ens_wizard_photos_step',
+        ],
+        'pages'       => [
+            'label'  => __( 'Pages and menu', 'societypress' ),
+            'intro'  => __( 'This rebuilds your old website\'s pages and menu here, in the same order.', 'societypress' ),
+            'slug'   => 'sp-import-ens-pages',
+            'render' => 'sp_render_ens_pages_import_page',
+        ],
+        'events'      => [
+            'label'  => __( 'Events', 'societypress' ),
+            'intro'  => __( 'Upload your calendar export. Events already on your calendar here are left as they are.', 'societypress' ),
+            'slug'   => 'sp-import-events',
+            'render' => 'sp_render_import_events_page',
+        ],
+        'library'     => [
+            'label'  => __( 'Library catalog', 'societypress' ),
+            'intro'  => __( 'Upload your library catalog export. Books already in your catalog here are left as they are.', 'societypress' ),
+            'slug'   => 'sp-import-library',
+            'render' => 'sp_render_library_import_page',
+        ],
+        'links'       => [
+            'label'  => __( 'Links', 'societypress' ),
+            'intro'  => __( 'Upload your list of links. A link already here is not added twice.', 'societypress' ),
+            'slug'   => 'sp-import-links',
+            'render' => 'sp_render_links_import_page',
+        ],
+        'newsletters' => [
+            'label'  => __( 'Newsletters', 'societypress' ),
+            'intro'  => __( 'Upload your back issues. SocietyPress spots an issue that\'s already here and won\'t add it twice.', 'societypress' ),
+            'slug'   => 'sp-import-newsletters',
+            'render' => 'sp_render_import_newsletters_page',
+        ],
+        'gallery'     => [
+            'label'  => __( 'Photo galleries', 'societypress' ),
+            'intro'  => __( 'Bring your photo albums across. A photo already here is not added again.', 'societypress' ),
+            'slug'   => 'sp-import-gallery',
+            'render' => 'sp_render_import_gallery_page',
+        ],
+        'records'     => [
+            'label'  => __( 'Records', 'societypress' ),
+            'intro'  => __( 'Cemetery listings, obituaries, indexes — any record collection your society keeps. A record already here is not added twice.', 'societypress' ),
+            'slug'   => 'sp-import-records',
+            'render' => 'sp_render_record_import_page',
+        ],
+        'committees'  => [
+            'label'  => __( 'Committees', 'societypress' ),
+            'intro'  => __( 'If you keep a list of committees, upload it here. Committees go before volunteers and openings, because those belong to a committee.', 'societypress' ),
+            'slug'   => 'sp-import-committees',
+            'render' => 'sp_render_import_committees_page',
+        ],
+        'volunteers'  => [
+            'label'  => __( 'Volunteers', 'societypress' ),
+            'intro'  => __( 'If you keep a list of who volunteers for what, upload it here.', 'societypress' ),
+            'slug'   => 'sp-import-volunteers',
+            'render' => 'sp_render_import_volunteers_page',
+        ],
+        'openings'    => [
+            'label'  => __( 'Volunteer openings', 'societypress' ),
+            'intro'  => __( 'If you keep a list of jobs that need a volunteer, upload it here.', 'societypress' ),
+            'slug'   => 'sp-import-openings',
+            'render' => 'sp_render_import_openings_page',
+        ],
+        'finish'      => [
+            'label' => __( 'All done', 'societypress' ),
+            'intro' => '',
+        ],
+    ];
+}
+
+/**
+ * What a step has already brought in, read fresh from the site.
+ *
+ * WHY from the data and not from saved results: the imports run on their own
+ *      screens too, and a society may come back weeks later. Counting what is
+ *      actually there is always true; a stored "last result" goes stale. Without
+ *      it, returning to a finished step looked exactly like one never started.
+ *
+ * @return string A sentence, or '' when nothing is there yet.
+ */
+function sp_ens_wizard_have( string $step ): string {
+    global $wpdb;
+    $p = $wpdb->prefix . 'sp_';
+    switch ( $step ) {
+        case 'members':
+            $n = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}members WHERE ens_record_id IS NOT NULL AND ens_record_id <> ''" );
+            /* translators: %s: number of members */
+            return $n ? sprintf( _n( 'So far: %s member brought over from EasyNetSites.', 'So far: %s members brought over from EasyNetSites.', $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+        case 'photos':
+            $n = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}members WHERE ens_record_id IS NOT NULL AND ens_record_id <> '' AND photo_url IS NOT NULL AND photo_url <> ''" );
+            /* translators: %s: number of members */
+            return $n ? sprintf( _n( 'So far: %s member from EasyNetSites has a photo.', 'So far: %s members from EasyNetSites have a photo.', $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+    }
+    $tables = [
+        'events'      => [ 'events', /* translators: %s: number of items */ _n_noop( 'So far: %s event on your calendar.', 'So far: %s events on your calendar.', 'societypress' ) ],
+        'library'     => [ 'library_items', /* translators: %s: number of items */ _n_noop( 'So far: %s item in your library catalog.', 'So far: %s items in your library catalog.', 'societypress' ) ],
+        'links'       => [ 'resources', /* translators: %s: number of items */ _n_noop( 'So far: %s link.', 'So far: %s links.', 'societypress' ) ],
+        'newsletters' => [ 'newsletters', /* translators: %s: number of items */ _n_noop( 'So far: %s newsletter issue.', 'So far: %s newsletter issues.', 'societypress' ) ],
+        'gallery'     => [ 'photo_album_items', /* translators: %s: number of items */ _n_noop( 'So far: %s photo in your galleries.', 'So far: %s photos in your galleries.', 'societypress' ) ],
+        'records'     => [ 'records', /* translators: %s: number of items */ _n_noop( 'So far: %s record.', 'So far: %s records.', 'societypress' ) ],
+        'committees'  => [ 'committees', /* translators: %s: number of items */ _n_noop( 'So far: %s committee.', 'So far: %s committees.', 'societypress' ) ],
+        'volunteers'  => [ 'volunteer_roles', /* translators: %s: number of items */ _n_noop( 'So far: %s volunteer role.', 'So far: %s volunteer roles.', 'societypress' ) ],
+        'openings'    => [ 'volunteer_opportunities', /* translators: %s: number of items */ _n_noop( 'So far: %s volunteer opening.', 'So far: %s volunteer openings.', 'societypress' ) ],
+    ];
+    if ( ! isset( $tables[ $step ] ) ) {
+        return '';
+    }
+    [ $table, $label ] = $tables[ $step ];
+    $suppress = $wpdb->suppress_errors( true ); // A module's table may not exist yet.
+    $n        = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}{$table}" );
+    $wpdb->suppress_errors( $suppress );
+    return $n ? sprintf( translate_nooped_plural( $label, $n, 'societypress' ), number_format_i18n( $n ) ) : '';
+}
+
+/**
+ * The wizard's saved progress.
+ *
+ * @return array{site:string,steps:array<string,string>,finished:bool,dismissed:bool}
+ */
+function sp_ens_wizard_state(): array {
+    $state = get_option( 'sp_ens_wizard', [] );
+    return [
+        'site'      => is_array( $state ) && isset( $state['site'] ) ? (string) $state['site'] : '',
+        'steps'     => is_array( $state ) && isset( $state['steps'] ) ? (array) $state['steps'] : [],
+        'finished'  => ! empty( $state['finished'] ),
+        'dismissed' => ! empty( $state['dismissed'] ),
+    ];
+}
+
+function sp_ens_wizard_save_state( array $state ): void {
+    update_option( 'sp_ens_wizard', $state, false );
+}
+
+function sp_ens_wizard_url( string $step = '', array $args = [] ): string {
+    $url = admin_url( 'admin.php?page=sp-move-from-ens' );
+    if ( '' !== $step ) {
+        $args = array_merge( [ 'step' => $step ], $args );
+    }
+    return $args ? add_query_arg( $args, $url ) : $url;
+}
+
+/**
+ * The step the wizard is on: the one asked for, else the first not yet
+ * done or skipped — which is how it "remembers where you stopped".
+ */
+function sp_ens_wizard_current_step(): string {
+    $steps = sp_ens_wizard_steps();
+    $asked = sanitize_key( $_GET['step'] ?? '' );
+    if ( isset( $steps[ $asked ] ) ) {
+        return $asked;
+    }
+    $state = sp_ens_wizard_state();
+    foreach ( array_keys( $steps ) as $key ) {
+        if ( 'start' === $key && '' === $state['site'] && empty( $state['steps']['start'] ) ) {
+            return 'start';
+        }
+        if ( empty( $state['steps'][ $key ] ) ) {
+            return $key;
+        }
+    }
+    return 'finish';
+}
+
+/**
+ * Point a step screen's own addresses back at the wizard.
+ *
+ * WHY a filter instead of editing each screen: the import screens build
+ * their form actions and "start over" links with admin_url(). Rewriting just
+ * the current step's address keeps every screen working on its own and
+ * inside the wizard, with no changes to the screens themselves.
+ */
+function sp_ens_wizard_rewrite_url( $url, $path ) {
+    static $slug = null;
+    if ( null === $slug ) {
+        $steps = sp_ens_wizard_steps();
+        $step  = sp_ens_wizard_current_step();
+        $slug  = $steps[ $step ]['slug'] ?? '';
+    }
+    if ( '' === $slug || ! is_string( $path ) ) {
+        return $url;
+    }
+    $prefix = 'admin.php?page=' . $slug;
+    if ( 0 !== strpos( $path, $prefix ) ) {
+        return $url;
+    }
+    $rest = substr( $path, strlen( $prefix ) );
+    if ( '' !== $rest && '&' !== $rest[0] && '#' !== $rest[0] ) {
+        return $url; // A longer slug that merely starts the same way.
+    }
+    $step = sp_ens_wizard_current_step();
+    return admin_url( 'admin.php?page=sp-move-from-ens&step=' . $step ) . $rest;
+}
+
+add_action( 'admin_init', function () {
+    if ( 'sp-move-from-ens' !== ( $_GET['page'] ?? '' ) || ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    add_filter( 'admin_url', 'sp_ens_wizard_rewrite_url', 10, 2 );
+
+    // Done / Skip / Back-to-start buttons, handled before any output so the
+    // page can move on to the next step.
+    $mark = sanitize_key( $_GET['mark'] ?? '' );
+    if ( '' === $mark ) {
+        return;
+    }
+    check_admin_referer( 'sp_ens_wizard' );
+    $steps = sp_ens_wizard_steps();
+    $step  = sanitize_key( $_GET['step'] ?? '' );
+    if ( ! isset( $steps[ $step ] ) ) {
+        return;
+    }
+    $state = sp_ens_wizard_state();
+    if ( 'done' === $mark || 'skipped' === $mark ) {
+        $state['steps'][ $step ] = $mark;
+    } elseif ( 'finish' === $mark ) {
+        $state['finished'] = true;
+    } elseif ( 'restart' === $mark ) {
+        $state['steps']    = [];
+        $state['finished'] = false;
+    }
+    sp_ens_wizard_save_state( $state );
+
+    $keys = array_keys( $steps );
+    $next = $keys[ array_search( $step, $keys, true ) + 1 ] ?? 'finish';
+    if ( 'finish' === $mark ) {
+        wp_safe_redirect( admin_url( 'admin.php?page=societypress' ) );
+    } elseif ( 'restart' === $mark ) {
+        wp_safe_redirect( sp_ens_wizard_url( 'start' ) );
+    } else {
+        wp_safe_redirect( sp_ens_wizard_url( $next ) );
+    }
+    exit;
+} );
+
+// The "Getting started" form: the old website's address, used by the steps
+// that copy content straight off it.
+add_action( 'admin_post_sp_ens_wizard_start', function () {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do this.', 'societypress' ) );
+    }
+    check_admin_referer( 'sp_ens_wizard_start' );
+    $state = sp_ens_wizard_state();
+    $site  = trim( (string) wp_unslash( $_POST['sp_ens_site'] ?? '' ) );
+    if ( '' !== $site && ! preg_match( '#^https?://#i', $site ) ) {
+        $site = 'https://' . $site;
+    }
+    $state['site']           = esc_url_raw( untrailingslashit( $site ) );
+    $state['steps']['start'] = 'done';
+    sp_ens_wizard_save_state( $state );
+    wp_safe_redirect( sp_ens_wizard_url( 'members' ) );
+    exit;
+} );
+
+add_action( 'admin_menu', function () {
+    sp_add_admin_page(
+        'societypress',
+        __( 'Move from EasyNetSites — SocietyPress', 'societypress' ),
+        __( 'Move from EasyNetSites', 'societypress' ),
+        'manage_options',
+        'sp-move-from-ens',
+        'sp_render_ens_wizard_page'
+    );
+}, 25 );
+
+function sp_render_ens_wizard_page(): void {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do this.', 'societypress' ) );
+    }
+    $steps   = sp_ens_wizard_steps();
+    $keys    = array_keys( $steps );
+    $current = sp_ens_wizard_current_step();
+    $state   = sp_ens_wizard_state();
+    $pos     = array_search( $current, $keys, true );
+    $total   = count( $keys ) - 2; // "Getting started" and "All done" aren't imports.
+    ?>
+    <style>
+    /*
+     * sp_render_ens_wizard_page() styles.
+     *
+     * WHY the step screens' own headings are hidden: each step already has
+     * the wizard's heading above it, and two headings saying the same thing
+     * read as two different places.
+     */
+    .sp-ens-wizard { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; margin-top: 16px; }
+    .sp-ens-wizard-steps { list-style: none; margin: 0; padding: 0; border: 1px solid #dcdcde; background: #fff; border-radius: 4px; align-self: start; }
+    .sp-ens-wizard-steps li { margin: 0; border-bottom: 1px solid #f0f0f1; }
+    .sp-ens-wizard-steps li:last-child { border-bottom: 0; }
+    .sp-ens-wizard-steps a { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px; text-decoration: none; color: #1d2327; font-size: 14px; }
+    .sp-ens-wizard-steps a:hover, .sp-ens-wizard-steps a:focus { background: #f6f7f7; }
+    .sp-ens-wizard-steps .is-current a { background: #2271b1; color: #fff; font-weight: 600; }
+    .sp-ens-wizard-badge { font-size: 12px; color: #50575e; }
+    .sp-ens-wizard-steps .is-current .sp-ens-wizard-badge { color: #fff; }
+    .sp-ens-wizard-badge.is-done { color: #00a32a; }
+    .sp-ens-wizard-main { background: #fff; border: 1px solid #dcdcde; border-radius: 4px; padding: 20px 24px; min-width: 0; }
+    .sp-ens-wizard-main > h2 { margin-top: 0; font-size: 22px; }
+    .sp-ens-wizard-count { color: #50575e; margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+    .sp-ens-wizard-intro { font-size: 15px; max-width: 760px; }
+    .sp-ens-wizard-pane .wrap { margin: 0; }
+    .sp-ens-wizard-pane .wrap > h1:first-of-type { display: none; }
+    .sp-ens-wizard-nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 24px; padding-top: 16px; border-top: 1px solid #f0f0f1; }
+    .sp-ens-wizard-nav .sp-ens-wizard-skip { margin-left: auto; }
+    .sp-ens-wizard-summary { list-style: none; margin: 16px 0; padding: 0; max-width: 560px; }
+    .sp-ens-wizard-summary li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f0f0f1; font-size: 14px; }
+    .sp-ens-wizard-site { width: 100%; max-width: 480px; font-size: 15px; }
+    @media (max-width: 960px) { .sp-ens-wizard { grid-template-columns: 1fr; } }
+    </style>
+    <div class="wrap">
+        <h1><?php esc_html_e( 'Move from EasyNetSites', 'societypress' ); ?></h1>
+        <div class="sp-ens-wizard">
+            <ol class="sp-ens-wizard-steps">
+                <?php foreach ( $steps as $key => $step ) :
+                    $mark = $state['steps'][ $key ] ?? '';
+                    ?>
+                    <li class="<?php echo $key === $current ? 'is-current' : ''; ?>">
+                        <a href="<?php echo esc_url( sp_ens_wizard_url( $key ) ); ?>"<?php echo $key === $current ? ' aria-current="step"' : ''; ?>>
+                            <span><?php echo esc_html( $step['label'] ); ?></span>
+                            <?php if ( 'done' === $mark ) : ?>
+                                <span class="sp-ens-wizard-badge is-done"><?php esc_html_e( '✓ Done', 'societypress' ); ?></span>
+                            <?php elseif ( 'skipped' === $mark ) : ?>
+                                <span class="sp-ens-wizard-badge"><?php esc_html_e( 'Skipped', 'societypress' ); ?></span>
+                            <?php endif; ?>
+                        </a>
+                    </li>
+                <?php endforeach; ?>
+            </ol>
+
+            <div class="sp-ens-wizard-main">
+                <?php if ( 'start' === $current ) : ?>
+                    <h2><?php esc_html_e( 'Bring your society over from EasyNetSites', 'societypress' ); ?></h2>
+                    <p class="sp-ens-wizard-intro"><?php esc_html_e( 'This walks you through bringing everything from your old website into SocietyPress, one kind of thing at a time: members, photos, pages, events, library, links, newsletters, galleries, records, committees and volunteers.', 'societypress' ); ?></p>
+                    <p class="sp-ens-wizard-intro"><?php esc_html_e( 'You don\'t have to do it all at once. Stop whenever you like — the next time you open this screen, it picks up where you left off. Skip anything your society never used.', 'societypress' ); ?></p>
+                    <p class="sp-ens-wizard-intro"><?php esc_html_e( 'Nothing you\'ve already set up here gets overwritten. If you run a step twice, it adds only what\'s missing.', 'societypress' ); ?></p>
+                    <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                        <input type="hidden" name="action" value="sp_ens_wizard_start">
+                        <?php wp_nonce_field( 'sp_ens_wizard_start' ); ?>
+                        <p>
+                            <label for="sp-ens-site"><strong><?php esc_html_e( 'Your old website\'s address', 'societypress' ); ?></strong></label><br>
+                            <input type="text" id="sp-ens-site" name="sp_ens_site" class="sp-ens-wizard-site" value="<?php echo esc_attr( $state['site'] ); ?>" placeholder="https://www.yoursociety.org">
+                        </p>
+                        <p class="description"><?php esc_html_e( 'Some steps can copy things straight off your old website, so you don\'t have to download and upload them yourself. Leave this blank if the old site is already gone.', 'societypress' ); ?></p>
+                        <?php submit_button( __( 'Let\'s start', 'societypress' ), 'primary', 'submit', false ); ?>
+                    </form>
+
+                <?php elseif ( 'finish' === $current ) : ?>
+                    <h2><?php esc_html_e( 'You\'re moved in', 'societypress' ); ?></h2>
+                    <p class="sp-ens-wizard-intro"><?php esc_html_e( 'Here\'s where everything stands. Click any step to go back to it — running a step again adds only what\'s missing.', 'societypress' ); ?></p>
+                    <ul class="sp-ens-wizard-summary">
+                        <?php foreach ( $steps as $key => $step ) :
+                            if ( 'start' === $key || 'finish' === $key ) {
+                                continue;
+                            }
+                            $mark = $state['steps'][ $key ] ?? '';
+                            ?>
+                            <li>
+                                <a href="<?php echo esc_url( sp_ens_wizard_url( $key ) ); ?>"><?php echo esc_html( $step['label'] ); ?></a>
+                                <span class="sp-ens-wizard-badge<?php echo 'done' === $mark ? ' is-done' : ''; ?>"><?php
+                                    if ( 'done' === $mark ) {
+                                        esc_html_e( '✓ Done', 'societypress' );
+                                    } elseif ( 'skipped' === $mark ) {
+                                        esc_html_e( 'Skipped', 'societypress' );
+                                    } else {
+                                        esc_html_e( 'Not done yet', 'societypress' );
+                                    }
+                                ?></span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <div class="sp-ens-wizard-nav">
+                        <a class="button button-primary" href="<?php echo esc_url( wp_nonce_url( sp_ens_wizard_url( 'finish', [ 'mark' => 'finish' ] ), 'sp_ens_wizard' ) ); ?>"><?php esc_html_e( 'Finish and go to my dashboard', 'societypress' ); ?></a>
+                    </div>
+
+                <?php else :
+                    $step = $steps[ $current ];
+                    ?>
+                    <p class="sp-ens-wizard-count"><?php
+                        /* translators: 1: step number, 2: number of steps */
+                        printf( esc_html__( 'Step %1$d of %2$d', 'societypress' ), (int) $pos, (int) $total );
+                    ?></p>
+                    <h2><?php echo esc_html( $step['label'] ); ?></h2>
+                    <p class="sp-ens-wizard-intro"><?php echo esc_html( $step['intro'] ); ?></p>
+                    <?php $sp_have = sp_ens_wizard_have( $current ); ?>
+                    <?php if ( '' !== $sp_have ) : ?>
+                        <p class="sp-ens-wizard-have"><strong><?php echo esc_html( $sp_have ); ?></strong></p>
+                    <?php endif; ?>
+                    <div class="sp-ens-wizard-pane">
+                        <?php
+                        if ( isset( $step['render'] ) && is_callable( $step['render'] ) ) {
+                            call_user_func( $step['render'] );
+                        }
+                        ?>
+                    </div>
+                    <div class="sp-ens-wizard-nav">
+                        <?php if ( $pos > 0 ) : ?>
+                            <a class="button" href="<?php echo esc_url( sp_ens_wizard_url( $keys[ $pos - 1 ] ) ); ?>"><?php esc_html_e( '← Back', 'societypress' ); ?></a>
+                        <?php endif; ?>
+                        <a class="button button-primary" href="<?php echo esc_url( wp_nonce_url( sp_ens_wizard_url( $current, [ 'mark' => 'done' ] ), 'sp_ens_wizard' ) ); ?>"><?php esc_html_e( 'This step is done — next', 'societypress' ); ?></a>
+                        <a class="button sp-ens-wizard-skip" href="<?php echo esc_url( wp_nonce_url( sp_ens_wizard_url( $current, [ 'mark' => 'skipped' ] ), 'sp_ens_wizard' ) ); ?>"><?php esc_html_e( 'Skip — we didn\'t use this', 'societypress' ); ?></a>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+    <?php
+}
+
+/**
+ * Member photos step: a zip of the photo files EasyNetSites kept.
+ *
+ * WHY a zip: the member file names each photo, but the pictures are separate
+ * files. Asking a volunteer to put them in a server folder over FTP is a wall;
+ * one zip upload is something they can do.
+ */
+function sp_render_ens_wizard_photos_step(): void {
+    $result = null;
+    if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) && isset( $_POST['sp_ens_photos_upload'] ) ) {
+        check_admin_referer( 'sp_ens_photos' );
+        $result = sp_ens_import_photo_zip( $_FILES['sp_ens_photos'] ?? [] );
+    }
+
+    if ( is_wp_error( $result ) ) {
+        echo '<div class="notice notice-error"><p>' . esc_html( $result->get_error_message() ) . '</p></div>';
+    } elseif ( is_array( $result ) ) {
+        echo '<div class="notice notice-success">';
+        if ( $result['linked'] || ! $result['already'] ) {
+            echo '<p>';
+            /* translators: 1: photos matched to members, 2: photos in the zip */
+            printf( esc_html( _n( '%1$d member now has their photo, from %2$d pictures in your zip file.', '%1$d members now have their photo, from %2$d pictures in your zip file.', (int) $result['linked'], 'societypress' ) ), (int) $result['linked'], (int) $result['files'] );
+            echo '</p>';
+        }
+        // WHY its own line: uploading the same zip twice used to repeat "now
+        // have their photo" for members who already had it, which reads as if
+        // the first upload hadn't worked.
+        if ( $result['already'] ) {
+            echo '<p>';
+            /* translators: %d: members whose photo was already attached */
+            printf( esc_html( _n( '%d member already had this photo from an earlier upload.', '%d members already had this photo from an earlier upload.', (int) $result['already'], 'societypress' ) ), (int) $result['already'] );
+            echo '</p>';
+        }
+        if ( $result['kept'] ) {
+            echo '<p>';
+            /* translators: %d: members who already had a photo */
+            printf( esc_html( _n( '%d member already had a photo here, so it was kept.', '%d members already had a photo here, so theirs were kept.', (int) $result['kept'], 'societypress' ) ), (int) $result['kept'] );
+            echo '</p>';
+        }
+        if ( $result['album'] ) {
+            echo '<p>';
+            printf(
+                /* translators: 1: number of pictures, 2: link to the album */
+                esc_html( _n( '%1$d picture in the zip matched no member, so it is in a members-only album where you can look at it: %2$s', '%1$d pictures in the zip matched no member, so they are in a members-only album where you can look through them: %2$s', (int) $result['album'], 'societypress' ) ),
+                (int) $result['album'],
+                '<a href="' . esc_url( admin_url( 'admin.php?page=sp-album-edit&album_id=' . (int) $result['album_id'] ) ) . '">' . esc_html__( 'Photos from EasyNetSites that matched no member', 'societypress' ) . '</a>'
+            );
+            echo '</p>';
+        }
+        if ( $result['missing'] ) {
+            echo '<p>';
+            /* translators: 1: members whose photo wasn't in the zip, 2: example file names */
+            printf( esc_html( _n( '%1$d member has a photo named in the member file that wasn\'t in the zip — for example: %2$s', '%1$d members have a photo named in the member file that wasn\'t in the zip — for example: %2$s', (int) $result['missing'], 'societypress' ) ), (int) $result['missing'], esc_html( implode( ', ', $result['missing_names'] ) ) );
+            echo '</p>';
+        }
+        echo '</div>';
+    }
+    ?>
+    <form method="post" enctype="multipart/form-data">
+        <?php wp_nonce_field( 'sp_ens_photos' ); ?>
+        <p>
+            <label for="sp-ens-photos"><strong><?php esc_html_e( 'Zip file of member photos', 'societypress' ); ?></strong></label><br>
+            <input type="file" id="sp-ens-photos" name="sp_ens_photos" accept=".zip,application/zip">
+        </p>
+        <p class="description"><?php
+            /* translators: %s: largest upload size, e.g. "64 MB" */
+            printf( esc_html__( 'Import your members first — the photos are matched using the member file. The largest file this website accepts is %s; if your photos are bigger than that, split them into several zip files and upload each one.', 'societypress' ), esc_html( size_format( wp_max_upload_size() ) ) );
+        ?></p>
+        <?php submit_button( __( 'Upload photos', 'societypress' ), 'secondary', 'sp_ens_photos_upload', false ); ?>
+    </form>
+    <?php
+}
+
+/**
+ * File the zip's unmatched pictures into one members-only photo album.
+ *
+ * WHY: an EasyNetSites photo export always carries pictures that no current
+ *      record names — former members, misspelled file names, a spouse's
+ *      picture. Left loose they sat unseen in a public folder. In an album a
+ *      volunteer can look through them, put a name to a face, or delete them;
+ *      members-only, because they are pictures of people.
+ *
+ * Each picture is tagged with its original file name, so uploading the same
+ * zip again doesn't add it twice.
+ *
+ * @param string[] $names     File names in $dir that matched no member.
+ * @return array{count:int,album_id:int} Pictures now in the album.
+ */
+function sp_ens_photos_to_album( array $names, string $dir ): array {
+    if ( ! $names ) {
+        return [ 'count' => 0, 'album_id' => 0 ];
+    }
+    $album_id = sp_gallery_import_create_album(
+        __( 'Photos from EasyNetSites that matched no member', 'societypress' ),
+        __( 'Pictures from your old website\'s member photo download that no member record named. Put a name to them, or delete the ones you don\'t need.', 'societypress' ),
+        'members_only'
+    );
+    if ( ! $album_id ) {
+        return [ 'count' => 0, 'album_id' => 0 ];
+    }
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+
+    $count = 0;
+    foreach ( $names as $n => $name ) {
+        $existing = get_posts( [
+            'post_type'   => 'attachment',
+            'post_status' => 'inherit',
+            'numberposts' => 1,
+            'fields'      => 'ids',
+            'meta_key'    => '_sp_ens_photo_source',
+            'meta_value'  => $name,
+        ] );
+        $att_id = $existing ? (int) $existing[0] : 0;
+        if ( ! $att_id ) {
+            // media_handle_sideload() moves the file it's given, so hand it a
+            // copy: the original stays where a later member import can find it.
+            $tmp = wp_tempnam( $name );
+            if ( ! $tmp || ! copy( $dir . '/' . $name, $tmp ) ) {
+                continue;
+            }
+            $att_id = media_handle_sideload( [ 'name' => $name, 'tmp_name' => $tmp ], 0 );
+            if ( is_wp_error( $att_id ) ) {
+                @unlink( $tmp );
+                continue;
+            }
+            update_post_meta( $att_id, '_sp_ens_photo_source', $name );
+        }
+        // The file name is usually the person's name: the best caption there is.
+        $caption = trim( preg_replace( '/[_\s]+/', ' ', pathinfo( $name, PATHINFO_FILENAME ) ) );
+        if ( sp_gallery_import_add_item( $album_id, (int) $att_id, $n, $caption ) ) {
+            $count++;
+        }
+    }
+    return [ 'count' => $count, 'album_id' => $album_id ];
+}
+
+/**
+ * Unpack a zip of member photos and attach each to its member.
+ *
+ * Only image files are taken out of the zip, flattened to their own names —
+ * the member file names photos without folders — and checked to really be
+ * images before they land in the photo folder.
+ *
+ * @param array $file One $_FILES entry.
+ * @return array|WP_Error Counts, or what went wrong.
+ */
+function sp_ens_import_photo_zip( array $file ) {
+    global $wpdb;
+    if ( ! class_exists( 'ZipArchive' ) ) {
+        return new WP_Error( 'sp_no_zip', __( 'This web server can\'t open zip files. Ask your web host to turn on PHP\'s Zip extension.', 'societypress' ) );
+    }
+    $tmp = $file['tmp_name'] ?? '';
+    if ( ! $tmp || ! is_uploaded_file( $tmp ) ) {
+        return new WP_Error( 'sp_no_file', __( 'Choose your zip file first, then click Upload photos. If you did, the file may be bigger than this website accepts.', 'societypress' ) );
+    }
+    $zip = new ZipArchive();
+    if ( true !== $zip->open( $tmp ) ) {
+        return new WP_Error( 'sp_bad_zip', __( 'That file isn\'t a zip file SocietyPress can open.', 'societypress' ) );
+    }
+
+    $upload_dir = wp_upload_dir();
+    $photo_dir  = $upload_dir['basedir'] . '/sp-profile-photos';
+    wp_mkdir_p( $photo_dir );
+    $allowed   = [ 'jpg', 'jpeg', 'png', 'gif', 'webp' ];
+    $files     = 0;
+    $extracted = [];
+    for ( $i = 0; $i < $zip->numFiles; $i++ ) {
+        $name = (string) $zip->getNameIndex( $i );
+        $base = basename( str_replace( '\\', '/', $name ) );
+        // Skip folders, Mac resource forks and anything that isn't a picture.
+        if ( '' === $base || '.' === $base[0] || false !== strpos( $name, '__MACOSX' ) ) {
+            continue;
+        }
+        if ( ! in_array( strtolower( pathinfo( $base, PATHINFO_EXTENSION ) ), $allowed, true ) ) {
+            continue;
+        }
+        $data = $zip->getFromIndex( $i );
+        if ( false === $data || strlen( $data ) > 20 * MB_IN_BYTES ) {
+            continue;
+        }
+        // Keep the name exactly as EasyNetSites had it (the member file uses
+        // it), but never a path — basename() above already dropped folders.
+        $dest = $photo_dir . '/' . $base;
+        if ( file_exists( $dest ) ) {
+            $files++;
+            $extracted[] = $base;
+            continue; // Already uploaded once; leave it.
+        }
+        if ( false === file_put_contents( $dest, $data ) ) {
+            continue;
+        }
+        if ( ! wp_get_image_mime( $dest ) ) {
+            @unlink( $dest );
+            continue;
+        }
+        $files++;
+        $extracted[] = $base;
+    }
+    $zip->close();
+
+    $linked  = 0;
+    $already = 0;
+    $kept    = 0;
+    $miss   = 0;
+    $names  = [];
+    $rows   = $wpdb->get_results( "SELECT user_id, image_filename FROM {$wpdb->prefix}sp_members WHERE image_filename IS NOT NULL AND image_filename <> ''" );
+    foreach ( $rows as $r ) {
+        $status = sp_import_link_member_photo( (int) $r->user_id, (string) $r->image_filename );
+        if ( 'linked' === $status ) {
+            $linked++;
+        } elseif ( 'unchanged' === $status ) {
+            $already++;
+        } elseif ( 'kept' === $status ) {
+            $kept++;
+        } elseif ( 'missing' === $status ) {
+            $miss++;
+            if ( count( $names ) < 5 ) {
+                $names[] = (string) $r->image_filename;
+            }
+        }
+    }
+    // Pictures nobody's record names: into an album rather than left loose.
+    $named    = array_map( 'strtolower', array_map( 'strval', wp_list_pluck( $rows, 'image_filename' ) ) );
+    $leftover = array_values( array_filter( array_unique( $extracted ), static function ( $b ) use ( $named ) {
+        return ! in_array( strtolower( $b ), $named, true );
+    } ) );
+    $album = sp_ens_photos_to_album( $leftover, $photo_dir );
+
+    return [ 'album' => $album['count'], 'album_id' => $album['album_id'], 'files' => $files, 'linked' => $linked, 'already' => $already, 'kept' => $kept, 'missing' => $miss, 'missing_names' => $names ];
+}
+
+/**
  * Three-step importer flow: upload → preview → confirm.
  *
  * The upload form stashes the HTML in a temp file under uploads/ keyed by
@@ -138785,6 +139628,11 @@ function sp_gallery_import_add_item( int $album_id, int $attachment_id, int $sor
 
     global $wpdb;
     $table = $wpdb->prefix . 'sp_photo_album_items';
+    // Already in this album (an import run again)? Leave it as it is here.
+    $have = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE album_id = %d AND attachment_id = %d LIMIT 1", $album_id, $attachment_id ) );
+    if ( $have ) {
+        return $have;
+    }
     $wpdb->insert( $table, [
         'album_id'          => $album_id,
         'attachment_id'     => $attachment_id,
@@ -138820,6 +139668,20 @@ function sp_gallery_import_add_item( int $album_id, int $attachment_id, int $sor
  * @return int|WP_Error Attachment ID or error.
  */
 function sp_gallery_import_fetch_url( string $url ) {
+    // Fetched this exact address before? Reuse it, so running an import
+    // again doesn't download a second copy of every photo.
+    $seen = get_posts( [
+        'post_type'      => 'attachment',
+        'post_status'    => 'inherit',
+        'meta_key'       => '_sp_import_source',
+        'meta_value'     => $url,
+        'fields'         => 'ids',
+        'posts_per_page' => 1,
+    ] );
+    if ( $seen ) {
+        return (int) $seen[0];
+    }
+
     // SSRF guard: reject non-http(s), unresolvable hosts, and any URL that
     // resolves to a private/reserved address. Shared with the iCal feed
     // importer so the policy stays consistent.
@@ -138915,6 +139777,7 @@ function sp_gallery_import_fetch_url( string $url ) {
         @unlink( $tmp_path );
         return $attachment_id;
     }
+    update_post_meta( (int) $attachment_id, '_sp_import_source', $url );
     return (int) $attachment_id;
 }
 

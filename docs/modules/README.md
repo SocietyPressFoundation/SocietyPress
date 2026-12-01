@@ -43,6 +43,7 @@ If you just installed SocietyPress and the site is empty:
 - **[Insights](insights.md)** — engagement and use numbers across every module, on one admin/board-only page.
 - **[Backup & Restore](backup-restore.md)** — the one-click export, scheduled backups, and moving to a new host.
 - **[User Access & Roles](user-access.md)** — give volunteers different levels of access without giving everyone admin rights.
+- **[Stripe for Treasurers](stripe-for-treasurers.md)** — where the money is, when it reaches the bank, matching deposits, and refunds, for a treasurer new to Stripe.
 - **[Email Setup](email-setup.md)** — SMTP, transactional providers, SPF/DKIM, real cron — what to do once so renewal reminders and blast emails actually land.
 - **[Privacy & GDPR](privacy-gdpr.md)** — encryption at rest, the export/erasure tools, processing requests, what the law actually requires.
 - **[Glossary](glossary.md)** — words SocietyPress uses, defined in plain English. Look here when a term in another guide isn't obvious.

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.207
+ * Version:     1.5.209
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.207' );
+define( 'SOCIETYPRESS_VERSION', '1.5.209' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1110,12 +1110,24 @@ function sp_create_tables(): void {
         date        DATE                NOT NULL,
         note        TEXT                NULL,
         recorded_by BIGINT(20) UNSIGNED NULL,
+        stripe_payment_intent VARCHAR(255) NULL,
+        stripe_refund_id      VARCHAR(255) NULL,
+        refund_of             BIGINT(20) UNSIGNED NULL,
+        dispute_status        VARCHAR(20)  NULL,
         created_at  DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
         KEY user_id (user_id),
         KEY date (date),
-        KEY type (type)
+        KEY type (type),
+        KEY stripe_payment_intent (stripe_payment_intent),
+        KEY stripe_refund_id (stripe_refund_id),
+        KEY refund_of (refund_of)
     ) {$charset_collate};" );
+    // WHY refunds are rows of their own (refund_of points at the original)
+    // rather than a flag on the original: a partial refund has to be shown
+    // as the amount it was, the original payment really did happen, and a
+    // minus line nets every SUM() on the Payment History screen without
+    // each total having to learn about refunds.
 
     // ========================================================================
     // sp_member_notes — Admin notes timeline (many per member)
@@ -2427,6 +2439,10 @@ function sp_create_tables(): void {
         paypal_subscription_id VARCHAR(255)        NULL,
         reminded_at            DATETIME            NULL,
         reminders_sent         TINYINT UNSIGNED    NOT NULL DEFAULT 0,
+        stripe_payment_intent  VARCHAR(255)        NULL,
+        stripe_refund_id       VARCHAR(255)        NULL,
+        refund_of              BIGINT(20) UNSIGNED NULL,
+        dispute_status         VARCHAR(20)         NULL,
         created_at             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
         KEY campaign_id (campaign_id),
@@ -2437,7 +2453,10 @@ function sp_create_tables(): void {
         KEY is_anonymous (is_anonymous),
         KEY stripe_subscription_id (stripe_subscription_id),
         KEY donor_email (donor_email),
-        KEY paypal_order_id (paypal_order_id)
+        KEY paypal_order_id (paypal_order_id),
+        KEY stripe_payment_intent (stripe_payment_intent),
+        KEY stripe_refund_id (stripe_refund_id),
+        KEY refund_of (refund_of)
     ) {$charset_collate};" );
 
     // ========================================================================
@@ -6532,6 +6551,8 @@ function sp_localized_status( $slug, string $context = '' ): string {
             'stripe'       => __( 'Stripe', 'societypress' ),
             'in_kind'      => __( 'In-kind', 'societypress' ),
             'other'        => __( 'Other', 'societypress' ),
+            'refund'       => __( 'Refund', 'societypress' ),
+            'dues'         => __( 'Dues', 'societypress' ),
         ];
         return $map[ $slug ] ?? ucfirst( $slug );
     }
@@ -6890,12 +6911,15 @@ function sp_format_currency( $amount, bool $html = false ): string {
         $symbol   = $settings['currency_symbol'] ?? '$';
         $position = $settings['currency_position'] ?? 'before';
     }
-    $formatted = number_format( (float) $amount, 2 );
+    // WHY the sign is pulled out front: refunds are stored as minus amounts,
+    // and "$-25.00" reads as a typo to a treasurer where "-$25.00" doesn't.
+    $sign      = (float) $amount < 0 ? '-' : '';
+    $formatted = number_format( abs( (float) $amount ), 2 );
 
     if ( $position === 'after' ) {
-        $result = $formatted . $symbol;
+        $result = $sign . $formatted . $symbol;
     } else {
-        $result = $symbol . $formatted;
+        $result = $sign . $symbol . $formatted;
     }
 
     return $html ? '<span class="sp-currency">' . esc_html( $result ) . '</span>' : $result;
@@ -42965,6 +42989,10 @@ function sp_handle_finances_post(): void {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
 
+    if ( isset( $_POST['action'] ) && 'sp_refund' === $_POST['action'] ) {
+        sp_handle_refund_post( 'sp-finances' );
+    }
+
     // Handle delete action — POST-only to prevent browser prefetch / link-preview accidents
     if ( isset( $_POST['action'] ) && $_POST['action'] === 'delete' && isset( $_POST['payment_id'] ) ) {
         check_admin_referer( 'sp_delete_payment_' . $_POST['payment_id'] );
@@ -43036,7 +43064,21 @@ function sp_render_finances_page(): void {
     $evt_sql      = "SELECT COALESCE(SUM(fee_amount), 0) FROM {$prefix}event_registrations WHERE {$evt_where}";
     $event_income = (float) ( $evt_args ? $wpdb->get_var( $wpdb->prepare( $evt_sql, ...$evt_args ) ) : $wpdb->get_var( $evt_sql ) );
 
-    $total_income = (float) $stats->dues_total + (float) $stats->donation_total + $store_income + $event_income;
+    // WHY the donations ledger is added in: gifts given through the donate
+    // form, or recorded under Money → Donations, live in their own table and
+    // never touch member_payments. Counting only member_payments left the
+    // Donations box at $0 on a site with thousands in gifts. In-kind gifts
+    // are left out — they're goods, not income in the bank. No gift is in
+    // both tables, so adding them can't count one twice.
+    $don_where = "type <> 'in_kind' AND status NOT IN (" . sp_donation_unreceived_statuses() . ')';
+    $don_args  = [];
+    if ( $filter_from ) { $don_where .= ' AND date >= %s'; $don_args[] = $filter_from; }
+    if ( $filter_to )   { $don_where .= ' AND date <= %s'; $don_args[] = $filter_to; }
+    $don_sql         = "SELECT COALESCE(SUM(amount), 0) FROM {$prefix}donations WHERE {$don_where}";
+    $donation_income = (float) $stats->donation_total
+        + (float) ( $don_args ? $wpdb->get_var( $wpdb->prepare( $don_sql, ...$don_args ) ) : $wpdb->get_var( $don_sql ) );
+
+    $total_income = (float) $stats->dues_total + $donation_income + $store_income + $event_income;
 
     // Paginated results
     // WHY: sanitize_sql_orderby() strips dangerous characters but accepts
@@ -43077,6 +43119,7 @@ function sp_render_finances_page(): void {
         <?php if ( isset( $_GET['deleted'] ) ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Payment deleted.', 'societypress' ); ?></p></div>
         <?php endif; ?>
+        <?php echo sp_refund_notice_html(); // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
 
         <style>
             .sp-finance-stats { display: flex; gap: 16px; margin: 16px 0; flex-wrap: wrap; }
@@ -43110,7 +43153,7 @@ function sp_render_finances_page(): void {
             </div>
             <div class="sp-finance-stat">
                 <div class="stat-label"><?php esc_html_e( 'Donations', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $stats->donation_total ) ); ?></div>
+                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $donation_income ) ); ?></div>
             </div>
             <div class="sp-finance-stat">
                 <div class="stat-label"><?php esc_html_e( 'Store Sales', 'societypress' ); ?></div>
@@ -43125,7 +43168,7 @@ function sp_render_finances_page(): void {
                 <div class="stat-value money"><?php echo esc_html( sp_format_currency( $total_income ) ); ?></div>
             </div>
         </div>
-        <p class="description sp-finance-income-note"><?php esc_html_e( 'Total Income spans all sources for the date range — dues, donations, store sales, and event fees. The list below shows dues and donations in detail; store and event income is managed under their own admin screens.', 'societypress' ); ?></p>
+        <p class="description sp-finance-income-note"><?php esc_html_e( 'Total Income spans all sources for the date range — dues, donations, store sales, and event fees. The list below shows dues and other member payments in detail; donations, store sales and event fees are listed on their own screens.', 'societypress' ); ?></p>
 
         <!-- Filters -->
         <form method="get" class="sp-finance-filters">
@@ -43198,12 +43241,18 @@ function sp_render_finances_page(): void {
                                     <span class="sp-text-muted">Unknown (ID <?php echo esc_html( $row->user_id ); ?>)</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="sp-fw-600 sp-text-success"><?php echo esc_html( sp_format_currency( $row->amount ) ); ?></td>
+                            <td class="sp-fw-600 <?php echo (float) $row->amount < 0 ? 'sp-text-error' : 'sp-text-success'; ?>"><?php echo esc_html( sp_format_currency( $row->amount ) ); ?></td>
                             <td><?php echo esc_html( sp_localized_status( $row->type, 'payment_type' ) ); ?></td>
                             <td><?php echo $row->method ? esc_html( sp_localized_status( $row->method, 'payment_type' ) ) : '<span class="sp-text-muted">—</span>'; ?></td>
-                            <td><?php echo $row->note ? esc_html( wp_trim_words( $row->note, 10 ) ) : ''; ?></td>
+                            <td>
+                                <?php if ( 'open' === ( $row->dispute_status ?? '' ) ) : ?>
+                                    <strong class="sp-text-error"><?php esc_html_e( 'Disputed by the card holder', 'societypress' ); ?></strong><br>
+                                <?php endif; ?>
+                                <?php echo $row->note ? esc_html( wp_trim_words( $row->note, 10 ) ) : ''; ?>
+                            </td>
                             <td><?php echo $row->recorded_by_name ? esc_html( $row->recorded_by_name ) : ''; ?></td>
                             <td>
+                                <?php echo sp_refund_form_html( 'payment', $row, 'sp-finances' ); // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
                                 <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-finances' ) ); ?>" class="sp-inline" data-sp-confirm="<?php echo esc_attr( __( 'Delete this payment record?', 'societypress' ) ); ?>">
                                     <?php wp_nonce_field( 'sp_delete_payment_' . $row->id ); ?>
                                     <input type="hidden" name="action" value="delete">
@@ -44363,7 +44412,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.207',
+            'version'     => '1.5.209',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44371,7 +44420,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.207',
+            'version'     => '1.5.209',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44379,7 +44428,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.207',
+            'version'     => '1.5.209',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44387,7 +44436,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.207',
+            'version'     => '1.5.209',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44395,7 +44444,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.207',
+            'version'     => '1.5.209',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -62064,7 +62113,7 @@ add_action( 'admin_init', function () {
                 <?php
                 printf(
                     /* translators: 1: webhook URL, 2: Stripe dashboard URL */
-                    esc_html__( 'In your Stripe dashboard, add a webhook endpoint pointed at %1$s and paste the resulting signing secret here. Without it the webhook handler rejects events (donations still confirm via the post-payment redirect, but webhook delivery is the more reliable channel). Stripe dashboard: %2$s', 'societypress' ),
+                    esc_html__( 'In your Stripe dashboard, add a webhook endpoint pointed at %1$s, send it the events checkout.session.completed, checkout.session.expired, invoice.paid, customer.subscription.deleted, charge.refunded, charge.dispute.created and charge.dispute.closed, and paste the resulting signing secret here. Without it the webhook handler rejects events (donations still confirm via the post-payment redirect, but webhook delivery is the more reliable channel). Stripe dashboard: %2$s', 'societypress' ),
                     '<code>' . esc_url( home_url( '/wp-json/societypress/v1/webhooks/stripe' ) ) . '</code>',
                     '<a href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noopener">dashboard.stripe.com/webhooks</a>'
                 );
@@ -69137,7 +69186,7 @@ function sp_membership_compute_expiration( int $years, array $settings, ?string 
  * double-fire only activates once. Returns true if it activated, false if it was
  * a no-op (already recorded or bad input).
  */
-function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $years, float $amount, string $session_ref, string $method = 'stripe' ): bool {
+function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $years, float $amount, string $session_ref, string $method = 'stripe', string $payment_intent = '' ): bool {
     global $wpdb;
     if ( $user_id <= 0 ) {
         return false;
@@ -69179,6 +69228,9 @@ function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $y
         'type'    => 'dues',
         'method'  => $method,
         'date'    => current_time( 'Y-m-d' ),
+        // WHY kept: a refund or dispute arrives from Stripe naming only the
+        // payment intent, and this is how it finds its way back to this row.
+        'stripe_payment_intent' => sp_stripe_payment_intent_id_is_valid( $payment_intent ) ? $payment_intent : null,
         'note'    => 'check' === $method
             /* translators: %s: memo code written on the check */
             ? sprintf( __( 'Dues paid by mailed check (%s)', 'societypress' ), $session_ref )
@@ -70030,7 +70082,9 @@ add_action( 'init', function () {
         (int) ( $session['metadata']['membership_tier_id'] ?? 0 ),
         max( 1, (int) ( $session['metadata']['membership_years'] ?? 1 ) ),
         ( (int) ( $session['amount_total'] ?? 0 ) ) / 100,
-        $session_id
+        $session_id,
+        'stripe',
+        is_string( $session['payment_intent'] ?? null ) ? $session['payment_intent'] : ''
     );
     // Shown on every return with a paid session, not only the first, since a
     // reload (or the webhook arriving first) makes the activation a no-op.
@@ -97455,6 +97509,10 @@ function sp_handle_donations_post(): void {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
 
+    if ( isset( $_POST['action'] ) && 'sp_refund' === $_POST['action'] ) {
+        sp_handle_refund_post( 'sp-donations' );
+    }
+
     // Handle delete
     if ( isset( $_POST['action'] ) && $_POST['action'] === 'delete' && isset( $_POST['donation_id'] ) ) {
         check_admin_referer( 'sp_delete_donation_' . $_POST['donation_id'] );
@@ -97596,6 +97654,7 @@ function sp_render_donations_page(): void {
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-donation-edit' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Donation', 'societypress' ); ?></a>
         <a href="<?php echo esc_url( admin_url( 'admin-ajax.php?action=sp_export_donations&nonce=' . wp_create_nonce( 'sp_export_donations' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Export CSV', 'societypress' ); ?></a>
 
+        <?php echo sp_refund_notice_html(); // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
         <?php if ( isset( $_GET['deleted'] ) ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Donation deleted.', 'societypress' ); ?></p></div>
         <?php endif; ?>
@@ -97777,8 +97836,18 @@ function sp_render_donations_page(): void {
         </form>
 
         <!-- Donations Table -->
-        <form method="post">
+        <?php
+        // WHY the bulk form is empty and joined by form="" attributes rather
+        // than wrapped around the table: each row carries its own Delete /
+        // check forms, and a form inside a form is dropped by the browser.
+        // The first row's fields then landed in this form, so "Send
+        // Acknowledgment Email" posted action=delete for the top donation
+        // and deleted it instead of sending anything.
+        ?>
+        <form method="post" id="sp-don-bulk-form">
             <?php wp_nonce_field( 'sp_bulk_acknowledge' ); ?>
+        </form>
+        <div class="sp-donations-table-wrap">
             <table class="widefat striped">
                 <thead>
                     <tr>
@@ -97798,7 +97867,7 @@ function sp_render_donations_page(): void {
                     <?php else : ?>
                         <?php foreach ( $rows as $row ) : ?>
                             <tr>
-                                <td><input type="checkbox" name="donation_ids[]" value="<?php echo esc_attr( $row->id ); ?>"></td>
+                                <td><input type="checkbox" name="donation_ids[]" form="sp-don-bulk-form" value="<?php echo esc_attr( $row->id ); ?>"></td>
                                 <td><?php echo esc_html( date_i18n( 'M j, Y', strtotime( $row->date ) ) ); ?></td>
                                 <td>
                                     <?php if ( $row->is_anonymous ) : ?>
@@ -97814,7 +97883,10 @@ function sp_render_donations_page(): void {
                                     <?php if ( $row->type === 'in_kind' ) : ?>
                                         <?php esc_html_e( 'In-Kind', 'societypress' ); ?>
                                     <?php else : ?>
-                                        <?php echo esc_html( sp_format_currency( $row->amount ) ); ?>
+                                        <span class="<?php echo (float) $row->amount < 0 ? 'sp-text-error' : ''; ?>"><?php echo esc_html( sp_format_currency( $row->amount ) ); ?></span>
+                                        <?php if ( 'open' === ( $row->dispute_status ?? '' ) ) : ?>
+                                            <br><strong class="sp-text-error"><?php esc_html_e( 'Disputed', 'societypress' ); ?></strong>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                                 <td><?php echo esc_html( sp_localized_status( $row->type, 'payment_type' ) ); ?></td>
@@ -97844,6 +97916,10 @@ function sp_render_donations_page(): void {
                                     <?php endif; ?>
                                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-donation-edit&donation_id=' . $row->id ) ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a>
                                     |
+                                    <?php if ( sp_stripe_row_refundable( 'donation', $row ) ) : ?>
+                                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-donation-edit&donation_id=' . $row->id ) . '#sp-refund' ); ?>"><?php esc_html_e( 'Refund', 'societypress' ); ?></a>
+                                        |
+                                    <?php endif; ?>
                                     <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-donations' ) ); ?>" class="sp-donations-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this donation record?', 'societypress' ) ); ?>">
                                         <?php wp_nonce_field( 'sp_delete_donation_' . $row->id ); ?>
                                         <input type="hidden" name="action" value="delete">
@@ -97859,13 +97935,13 @@ function sp_render_donations_page(): void {
 
             <?php if ( ! empty( $rows ) ) : ?>
                 <div class="sp-donations-bulk-bar">
-                    <button type="submit" name="sp_bulk_acknowledge" value="1" class="button"
+                    <button type="submit" name="sp_bulk_acknowledge" value="1" class="button" form="sp-don-bulk-form"
                             data-sp-confirm="<?php echo esc_attr( __( 'Send acknowledgment emails to all selected donors?', 'societypress' ) ); ?>">
                         <?php esc_html_e( 'Send Acknowledgment Email', 'societypress' ); ?>
                     </button>
                 </div>
             <?php endif; ?>
-        </form>
+        </div>
 
         <?php if ( $total_pages > 1 ) : ?>
             <div class="tablenav bottom">
@@ -98136,6 +98212,17 @@ function sp_render_donation_edit_page(): void {
             </p>
         </form>
 
+        <?php
+        // WHY here and not on the Donations list: every list row sits inside
+        // the bulk-acknowledge form, and a form can't nest inside another.
+        $sp_refund_html = $donation ? sp_refund_form_html( 'donation', $donation, 'sp-donations' ) : '';
+        if ( $sp_refund_html ) :
+            ?>
+            <h2 id="sp-refund"><?php esc_html_e( 'Refund this donation', 'societypress' ); ?></h2>
+            <p class="description"><?php esc_html_e( 'Sends the money back to the card it was given with. A refund of part of the gift is fine — change the amount.', 'societypress' ); ?></p>
+            <?php echo $sp_refund_html; // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
+        <?php endif; ?>
+
         <script>
         // Auto-fill donor name/email when a member is selected
         document.getElementById('sp-d-member').addEventListener('change', function() {
@@ -98302,7 +98389,7 @@ function sp_render_campaigns_page(): void {
         "SELECT c.*,
                 u.display_name AS created_by_name,
                 COALESCE((SELECT SUM(d.amount) FROM {$prefix}donations d WHERE d.campaign_id = c.id AND d.status NOT IN (" . sp_donation_unreceived_statuses() . ")), 0) AS raised,
-                (SELECT COUNT(*) FROM {$prefix}donations d WHERE d.campaign_id = c.id AND d.status NOT IN (" . sp_donation_unreceived_statuses() . ")) AS donation_count
+                (SELECT COUNT(*) FROM {$prefix}donations d WHERE d.campaign_id = c.id AND d.refund_of IS NULL AND d.status NOT IN (" . sp_donation_unreceived_statuses() . ")) AS donation_count
          FROM {$prefix}campaigns c
          LEFT JOIN {$wpdb->users} u ON c.created_by = u.ID
          ORDER BY c.status ASC, c.created_at DESC"
@@ -127929,9 +128016,11 @@ function sp_donation_mark_paid_from_session( int $donation_id, array $session ):
             'stripe_subscription_id' => $sub_id ?: null,
         ], [ 'id' => $donation_id ] );
     } elseif ( $payment_status === 'paid' ) {
+        $sp_pi = is_string( $session['payment_intent'] ?? null ) ? $session['payment_intent'] : '';
         $wpdb->update( $wpdb->prefix . 'sp_donations', [
-            'status'            => 'paid',
-            'stripe_session_id' => $session_ref,
+            'status'                => 'paid',
+            'stripe_session_id'     => $session_ref,
+            'stripe_payment_intent' => sp_stripe_payment_intent_id_is_valid( $sp_pi ) ? $sp_pi : null,
         ], [ 'id' => $donation_id ] );
     } else {
         return; // Don't fire a receipt for non-paid sessions
@@ -128074,6 +128163,9 @@ function sp_donation_send_receipt( int $donation_id ): void {
  *  - checkout.session.completed   — first payment / subscription start
  *  - invoice.paid                 — recurring renewal (creates a new donation row)
  *  - customer.subscription.deleted — sub cancellation
+ *  - charge.refunded              — refund made anywhere (minus line + treasurer email)
+ *  - charge.dispute.created       — card holder disputed a charge (flag + treasurer email)
+ *  - charge.dispute.closed        — bank decided; a loss is recorded like a refund
  */
 add_action( 'rest_api_init', function () {
     register_rest_route( 'societypress/v1', '/webhooks/stripe', [
@@ -128126,7 +128218,9 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
                 (int) ( $obj['metadata']['membership_tier_id'] ?? 0 ),
                 max( 1, (int) ( $obj['metadata']['membership_years'] ?? 1 ) ),
                 ( (int) ( $obj['amount_total'] ?? 0 ) ) / 100,
-                (string) ( $obj['id'] ?? '' )
+                (string) ( $obj['id'] ?? '' ),
+                'stripe',
+                is_string( $obj['payment_intent'] ?? null ) ? $obj['payment_intent'] : ''
             );
         }
     } elseif ( $type === 'checkout.session.expired' ) {
@@ -128190,11 +128284,25 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
                     'payment_method'         => 'stripe',
                     'status'                 => 'paid',
                     'stripe_subscription_id' => $sub_id,
+                    // Older API versions put the payment intent on the invoice
+                    // itself; newer ones list it under payments. Either way it
+                    // is what lets a later refund of this renewal find the row.
+                    'stripe_payment_intent'  => sp_stripe_invoice_payment_intent( $obj ) ?: null,
                 ] );
                 $insert_id = (int) $wpdb->insert_id;
                 if ( $insert_id ) sp_donation_send_receipt( $insert_id );
             }
         }
+    } elseif ( $type === 'charge.refunded' ) {
+        // Covers refunds made anywhere — the Stripe website, or SocietyPress's
+        // own buttons (already recorded, so skipped by refund id).
+        $pi = is_string( $obj['payment_intent'] ?? null ) ? $obj['payment_intent'] : '';
+        if ( ! sp_stripe_sync_refunds( $pi, ! empty( $obj['livemode'] ) ) ) {
+            // Stripe couldn't be reached to list the refunds; a 500 makes it retry.
+            return new WP_REST_Response( [ 'received' => false ], 500 );
+        }
+    } elseif ( $type === 'charge.dispute.created' || $type === 'charge.dispute.closed' ) {
+        sp_stripe_handle_dispute( $obj, $type === 'charge.dispute.closed' );
     } elseif ( $type === 'customer.subscription.deleted' ) {
         $sub_id = $obj['id'] ?? '';
         if ( $sub_id ) {
@@ -128206,6 +128314,678 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
     }
 
     return new WP_REST_Response( [ 'received' => true ], 200 );
+}
+
+
+// ============================================================================
+// STRIPE REFUNDS AND DISPUTES
+//
+// WHY: money can leave through Stripe without SocietyPress doing it — a
+//      treasurer refunds on the Stripe website, or a card holder disputes the
+//      charge with their bank. Before this, the books here went on showing that
+//      money as received, and the treasurer had to notice and fix it by hand.
+//      Stripe reports both through the same webhook; this turns each one into
+//      a minus line against the payment it came from, and tells the treasurer.
+//
+// WHY a refund is its own row (refund_of → the original) and not a flag: a
+//      partial refund has to show as the amount it was, the original payment
+//      really did happen, and a minus line nets every existing total without
+//      each total having to learn about refunds.
+//
+// WHY the Stripe refund id (or dispute id) is stored on that row: Stripe
+//      repeats webhooks, and a refund issued from SocietyPress's own button is
+//      reported back by Stripe moments later. The id is what makes recording
+//      the same refund twice impossible.
+// ============================================================================
+
+/**
+ * The payment intent an invoice was paid with, across Stripe API versions.
+ *
+ * Older versions put it on the invoice; newer ones list it under payments.
+ */
+function sp_stripe_invoice_payment_intent( array $invoice ): string {
+    $pi = $invoice['payment_intent'] ?? '';
+    if ( ! is_string( $pi ) || '' === $pi ) {
+        $pi = $invoice['payments']['data'][0]['payment']['payment_intent'] ?? '';
+    }
+    return ( is_string( $pi ) && sp_stripe_payment_intent_id_is_valid( $pi ) ) ? $pi : '';
+}
+
+/**
+ * Every SocietyPress record that a Stripe payment intent paid for.
+ *
+ * @return array<int, array{kind: string, row: object}> kind is payment|donation|order|registration.
+ */
+function sp_stripe_records_for_payment_intent( string $pi ): array {
+    global $wpdb;
+    if ( ! sp_stripe_payment_intent_id_is_valid( $pi ) ) {
+        return [];
+    }
+    $p     = $wpdb->prefix . 'sp_';
+    $found = [];
+    $add   = function ( string $kind, array $rows ) use ( &$found ) {
+        foreach ( $rows as $row ) {
+            $found[] = [ 'kind' => $kind, 'row' => $row ];
+        }
+    };
+
+    // Kiosk card-reader payments write the intent into the note, so the note
+    // is searched as well as the column.
+    $add( 'payment', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}member_payments WHERE refund_of IS NULL AND ( stripe_payment_intent = %s OR note LIKE %s )",
+        $pi, '%' . $wpdb->esc_like( $pi ) . '%'
+    ) ) );
+    $add( 'donation', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}donations WHERE refund_of IS NULL AND stripe_payment_intent = %s", $pi
+    ) ) );
+    $add( 'order', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}orders WHERE stripe_payment_intent = %s", $pi
+    ) ) );
+    $add( 'registration', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}event_registrations WHERE notes LIKE %s", '%' . $wpdb->esc_like( 'stripe_pi:' . $pi ) . '%'
+    ) ) );
+    if ( $found ) {
+        return $found;
+    }
+
+    // Payments recorded before the intent was kept only know their checkout
+    // session, so ask Stripe which session this intent belonged to.
+    $list = sp_stripe_api( 'GET', 'checkout/sessions?limit=1&payment_intent=' . rawurlencode( $pi ) );
+    $cs   = is_array( $list ) ? (string) ( $list['data'][0]['id'] ?? '' ) : '';
+    if ( ! sp_stripe_session_id_is_valid( $cs ) ) {
+        return [];
+    }
+    $cs_like = '%' . $wpdb->esc_like( $cs ) . '%';
+
+    $payments = $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}member_payments WHERE refund_of IS NULL AND note LIKE %s", $cs_like
+    ) );
+    $donations = $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}donations WHERE refund_of IS NULL AND stripe_session_id = %s", $cs
+    ) );
+    // Remember the intent so the next lookup for this payment is local.
+    foreach ( $payments as $row ) {
+        $wpdb->update( $p . 'member_payments', [ 'stripe_payment_intent' => $pi ], [ 'id' => $row->id ] );
+        $row->stripe_payment_intent = $pi;
+    }
+    foreach ( $donations as $row ) {
+        $wpdb->update( $p . 'donations', [ 'stripe_payment_intent' => $pi ], [ 'id' => $row->id ] );
+        $row->stripe_payment_intent = $pi;
+    }
+    $add( 'payment', $payments );
+    $add( 'donation', $donations );
+    $add( 'order', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}orders WHERE stripe_session_id = %s", $cs
+    ) ) );
+    $add( 'registration', $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$p}event_registrations WHERE notes LIKE %s", $cs_like
+    ) ) );
+    return $found;
+}
+
+/**
+ * Find (and remember) the payment intent behind an older payment or donation
+ * row that only kept its checkout session.
+ */
+function sp_stripe_find_payment_intent_for( string $kind, object $row ): string {
+    global $wpdb;
+    $pi = (string) ( $row->stripe_payment_intent ?? '' );
+    if ( sp_stripe_payment_intent_id_is_valid( $pi ) ) {
+        return $pi;
+    }
+    $cs = '';
+    if ( 'payment' === $kind ) {
+        if ( preg_match( '/\b(pi_[A-Za-z0-9]{20,})/', (string) $row->note, $m ) ) {
+            $pi = $m[1];
+        } elseif ( preg_match( '/\b(cs_(?:test|live)_[A-Za-z0-9]{20,})/', (string) $row->note, $m ) ) {
+            $cs = $m[1];
+        }
+    } elseif ( 'donation' === $kind ) {
+        $cs = (string) $row->stripe_session_id;
+    }
+    if ( '' === $pi && sp_stripe_session_id_is_valid( $cs ) ) {
+        $session = sp_stripe_api( 'GET', 'checkout/sessions/' . rawurlencode( $cs ) );
+        $pi      = ( is_array( $session ) && is_string( $session['payment_intent'] ?? null ) ) ? $session['payment_intent'] : '';
+    }
+    if ( ! sp_stripe_payment_intent_id_is_valid( $pi ) ) {
+        return '';
+    }
+    $table = 'payment' === $kind ? 'member_payments' : 'donations';
+    $wpdb->update( $wpdb->prefix . 'sp_' . $table, [ 'stripe_payment_intent' => $pi ], [ 'id' => $row->id ] );
+    $row->stripe_payment_intent = $pi;
+    return $pi;
+}
+
+/**
+ * Whether a Payment History or Donations row can be refunded from SocietyPress.
+ *
+ * Cheap check for drawing the screen; the Stripe lookup waits for the click.
+ */
+function sp_stripe_row_refundable( string $kind, object $row ): bool {
+    if ( ! empty( $row->refund_of ) || (float) $row->amount <= 0 ) {
+        return false;
+    }
+    if ( 'payment' === $kind ) {
+        return 'stripe' === $row->method
+            && ( ! empty( $row->stripe_payment_intent ) || preg_match( '/\b(?:pi|cs_(?:test|live))_[A-Za-z0-9]{20,}/', (string) $row->note ) );
+    }
+    return 'stripe' === $row->payment_method
+        && in_array( $row->status, [ 'paid', 'subscription_active', 'subscription_canceled' ], true )
+        && ( ! empty( $row->stripe_payment_intent ) || ! empty( $row->stripe_session_id ) );
+}
+
+/**
+ * How much of a payment or donation is still on the card, in cents.
+ *
+ * Donations count the gross: the card was charged the gift plus any fee the
+ * donor chose to cover, and that whole charge is what can go back.
+ */
+function sp_stripe_refundable_cents( string $kind, object $row ): int {
+    global $wpdb;
+    $p = $wpdb->prefix . 'sp_';
+    if ( 'payment' === $kind ) {
+        $paid = (float) $row->amount;
+        $back = (float) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(amount), 0) FROM {$p}member_payments WHERE refund_of = %d", $row->id
+        ) );
+    } else {
+        $paid = (float) $row->gross_amount > 0 ? (float) $row->gross_amount : (float) $row->amount;
+        $back = (float) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(gross_amount), 0) FROM {$p}donations WHERE refund_of = %d", $row->id
+        ) );
+    }
+    return max( 0, (int) round( ( $paid + $back ) * 100 ) );
+}
+
+/**
+ * Write one Stripe refund — or a lost dispute — against the record it came from.
+ *
+ * @param string $ref   Stripe refund id (re_…) or dispute id (dp_…): the key that stops a repeat.
+ * @param string $why   Short reason shown on the line, already translated.
+ * @return string 'recorded' (a new line or status change), 'already' (seen before),
+ *                or 'partial' (an order or registration only partly refunded — left as paid).
+ */
+function sp_stripe_record_refund( string $kind, object $row, string $ref, int $cents, string $why ): string {
+    global $wpdb;
+    $p      = $wpdb->prefix . 'sp_';
+    $amount = round( $cents / 100, 2 );
+    if ( $amount <= 0 || '' === $ref ) {
+        return 'already';
+    }
+
+    if ( 'payment' === $kind ) {
+        if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$p}member_payments WHERE stripe_refund_id = %s LIMIT 1", $ref ) ) ) {
+            return 'already';
+        }
+        $wpdb->insert( $p . 'member_payments', [
+            'user_id'          => (int) $row->user_id,
+            'amount'           => -$amount,
+            'type'             => $row->type,
+            'method'           => $row->method ?: 'stripe',
+            'date'             => current_time( 'Y-m-d' ),
+            /* translators: 1: reason, e.g. "Refunded in Stripe"; 2: date of the original payment */
+            'note'             => sprintf( __( '%1$s — payment of %2$s', 'societypress' ), $why, $row->date ),
+            'recorded_by'      => get_current_user_id() ?: null,
+            'stripe_refund_id' => $ref,
+            'refund_of'        => (int) $row->id,
+        ] );
+        // Dues refunds never change the membership on their own: people get
+        // refunded for paying twice or picking the wrong tier, and neither
+        // should lapse them. The note puts the decision in front of whoever
+        // opens the record next.
+        if ( 'dues' === $row->type ) {
+            $wpdb->insert( $p . 'member_notes', [
+                'user_id'    => (int) $row->user_id,
+                'content'    => sprintf(
+                    /* translators: 1: reason, e.g. "Refunded in Stripe"; 2: amount; 3: date of the original payment */
+                    __( '%1$s: %2$s of the dues paid on %3$s. Their membership was not changed — if they should no longer be a member, change their status.', 'societypress' ),
+                    $why, sp_format_currency( $amount ), $row->date
+                ),
+                'author_id'  => 0,
+                'created_at' => current_time( 'mysql' ),
+            ] );
+        }
+        return 'recorded';
+    }
+
+    if ( 'donation' === $kind ) {
+        if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$p}donations WHERE stripe_refund_id = %s LIMIT 1", $ref ) ) ) {
+            return 'already';
+        }
+        // The refund is of the card charge; the gift's share of it scales with
+        // the fee the donor covered, so campaign totals drop by the gift only.
+        $gross = (float) $row->gross_amount > 0 ? (float) $row->gross_amount : (float) $row->amount;
+        $share = $gross > 0 ? min( 1, $amount / $gross ) : 1;
+        $wpdb->insert( $p . 'donations', [
+            'campaign_id'         => $row->campaign_id,
+            'user_id'             => $row->user_id,
+            'donor_name'          => $row->donor_name,
+            'donor_email'         => $row->donor_email,
+            'amount'              => -round( (float) $row->amount * $share, 2 ),
+            'gross_amount'        => -$amount,
+            'frequency'           => 'one_time',
+            'payment_method'      => 'stripe',
+            'status'              => 'refund',
+            'type'                => 'refund',
+            'date'                => current_time( 'Y-m-d' ),
+            /* translators: 1: reason, e.g. "Refunded in Stripe"; 2: date of the original donation */
+            'note'                => sprintf( __( '%1$s — donation of %2$s', 'societypress' ), $why, $row->date ),
+            'is_anonymous'        => (int) $row->is_anonymous,
+            // Never prompt a thank-you for money that went back.
+            'acknowledgment_sent' => 1,
+            'recorded_by'         => get_current_user_id() ?: null,
+            'stripe_refund_id'    => $ref,
+            'refund_of'           => (int) $row->id,
+        ] );
+        return 'recorded';
+    }
+
+    if ( 'order' === $kind ) {
+        if ( 'refunded' === $row->status ) {
+            return 'already';
+        }
+        // Only a full refund closes an order; a partial one (one damaged book
+        // out of three) leaves it sold and goes to the treasurer by email.
+        if ( $cents < (int) round( (float) $row->total * 100 ) ) {
+            return 'partial';
+        }
+        $wpdb->update( $p . 'orders', [
+            'status'     => 'refunded',
+            'admin_note' => trim( (string) $row->admin_note . "\n" . $why . ' (' . $ref . ')' ),
+        ], [ 'id' => $row->id ] );
+        return 'recorded';
+    }
+
+    if ( 'registration' === $kind ) {
+        if ( 'refunded' === $row->payment_status ) {
+            return 'already';
+        }
+        if ( $cents < (int) round( (float) $row->fee_amount * 100 ) ) {
+            return 'partial';
+        }
+        $wpdb->update( $p . 'event_registrations', [
+            'payment_status' => 'refunded',
+            'notes'          => (string) $row->notes . '|refund:' . $ref,
+        ], [ 'id' => $row->id ] );
+        return 'recorded';
+    }
+    return 'already';
+}
+
+/**
+ * Where money news for the treasurer goes: everyone given the Money area,
+ * else the society's contact email, else the site admin.
+ */
+function sp_finance_contact_emails(): array {
+    $emails = [];
+    $users  = get_users( [
+        'meta_key'     => 'sp_access_areas',
+        'meta_value'   => '"finances"',
+        'meta_compare' => 'LIKE',
+        'fields'       => [ 'user_email' ],
+    ] );
+    foreach ( $users as $user ) {
+        if ( is_email( $user->user_email ) ) {
+            $emails[] = $user->user_email;
+        }
+    }
+    if ( ! $emails ) {
+        $settings = sp_settings();
+        foreach ( [ $settings['organization_email'] ?? '', get_option( 'admin_email' ) ] as $candidate ) {
+            $candidate = sp_email_list_string( (string) $candidate );
+            if ( '' !== $candidate ) {
+                $emails[] = $candidate;
+                break;
+            }
+        }
+    }
+    return array_values( array_unique( $emails ) );
+}
+
+/** Email the treasurer(s). $body_html is already escaped. */
+function sp_finance_notify( string $subject, string $body_html ): void {
+    $to = sp_finance_contact_emails();
+    if ( ! $to ) {
+        return;
+    }
+    $settings = sp_settings();
+    $org_name = trim( $settings['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    wp_mail( $to, sprintf( '[%s] %s', $org_name, $subject ), sp_build_email_html( $subject, $body_html ), sp_get_email_headers() );
+}
+
+/**
+ * One line naming a record in plain words, and the admin screen to open it on.
+ *
+ * @return array{0: string, 1: string} [ description, url ]
+ */
+function sp_stripe_record_summary( array $rec ): array {
+    $row = $rec['row'];
+    switch ( $rec['kind'] ) {
+        case 'payment':
+            $user = get_userdata( (int) $row->user_id );
+            return [
+                sprintf(
+                    /* translators: 1: member name; 2: payment kind, e.g. Dues; 3: amount; 4: date */
+                    __( '%1$s — %2$s payment of %3$s on %4$s', 'societypress' ),
+                    $user ? $user->display_name : __( 'Unknown member', 'societypress' ),
+                    sp_localized_status( $row->type, 'payment_type' ),
+                    sp_format_currency( $row->amount ),
+                    $row->date
+                ),
+                admin_url( 'admin.php?page=sp-member-edit&user_id=' . (int) $row->user_id ),
+            ];
+        case 'donation':
+            return [
+                sprintf(
+                    /* translators: 1: donor name; 2: amount; 3: date */
+                    __( '%1$s — donation of %2$s on %3$s', 'societypress' ),
+                    $row->donor_name,
+                    sp_format_currency( (float) $row->gross_amount > 0 ? $row->gross_amount : $row->amount ),
+                    $row->date
+                ),
+                admin_url( 'admin.php?page=sp-donation-edit&donation_id=' . (int) $row->id ),
+            ];
+        case 'order':
+            return [
+                sprintf(
+                    /* translators: 1: order number; 2: buyer name; 3: amount */
+                    __( 'Store order #%1$d — %2$s, %3$s', 'societypress' ),
+                    (int) $row->id, $row->customer_name, sp_format_currency( $row->total )
+                ),
+                admin_url( 'admin.php?page=sp-orders' ),
+            ];
+        default:
+            global $wpdb;
+            $user  = $row->user_id ? get_userdata( (int) $row->user_id ) : null;
+            $title = $wpdb->get_var( $wpdb->prepare( "SELECT title FROM {$wpdb->prefix}sp_events WHERE id = %d", (int) $row->event_id ) );
+            return [
+                sprintf(
+                    /* translators: 1: attendee name; 2: event title; 3: amount */
+                    __( '%1$s — registration for %2$s, %3$s', 'societypress' ),
+                    $user ? $user->display_name : (string) $row->guest_name,
+                    $title ?: __( 'an event', 'societypress' ),
+                    sp_format_currency( $row->fee_amount )
+                ),
+                admin_url( 'admin.php?page=sp-events' ),
+            ];
+    }
+}
+
+/** A link to a Stripe object on the Stripe website, test or live. */
+function sp_stripe_dashboard_url( string $path, bool $livemode ): string {
+    return 'https://dashboard.stripe.com/' . ( $livemode ? '' : 'test/' ) . ltrim( $path, '/' );
+}
+
+/**
+ * Catch SocietyPress up with every refund Stripe has on a payment.
+ *
+ * Listing the intent's refunds rather than reading the event means one code
+ * path covers full and partial refunds on every Stripe API version.
+ *
+ * @return bool False when Stripe couldn't be asked, so the webhook asks Stripe to try again later.
+ */
+function sp_stripe_sync_refunds( string $pi, bool $livemode ): bool {
+    if ( ! sp_stripe_payment_intent_id_is_valid( $pi ) ) {
+        return true;
+    }
+    $list = sp_stripe_api( 'GET', 'refunds?limit=100&payment_intent=' . rawurlencode( $pi ) );
+    if ( is_wp_error( $list ) ) {
+        return false;
+    }
+    $records = sp_stripe_records_for_payment_intent( $pi );
+    $rec     = $records[0] ?? null;
+
+    foreach ( (array) ( $list['data'] ?? [] ) as $refund ) {
+        if ( ! in_array( $refund['status'] ?? '', [ 'succeeded', 'pending' ], true ) ) {
+            continue;
+        }
+        $ref   = (string) ( $refund['id'] ?? '' );
+        $cents = (int) ( $refund['amount'] ?? 0 );
+        $money = esc_html( sp_format_currency( $cents / 100 ) );
+        $link  = '<p><a href="' . esc_url( sp_stripe_dashboard_url( 'payments/' . $pi, $livemode ) ) . '">' . esc_html__( 'See it in Stripe', 'societypress' ) . '</a></p>';
+
+        if ( ! $rec ) {
+            // Nothing to write a line against, so the email is the only record
+            // here; the transient keeps a replayed webhook from sending it twice.
+            $seen = 'sp_stripe_seen_' . md5( $ref );
+            if ( get_transient( $seen ) ) {
+                continue;
+            }
+            set_transient( $seen, 1, 30 * DAY_IN_SECONDS );
+            sp_finance_notify(
+                __( 'A refund SocietyPress couldn’t match', 'societypress' ),
+                /* translators: %s: amount */
+                '<p>' . sprintf( esc_html__( 'A refund of %s was made in Stripe, but SocietyPress couldn’t tell which payment it was for, so nothing was changed in your records.', 'societypress' ), $money ) . '</p>'
+                . '<p>' . esc_html__( 'Open it in Stripe to see who it was, then record the refund by hand in SocietyPress.', 'societypress' ) . '</p>' . $link
+            );
+            continue;
+        }
+
+        $result = sp_stripe_record_refund( $rec['kind'], $rec['row'], $ref, $cents, __( 'Refunded in Stripe', 'societypress' ) );
+        if ( 'already' === $result ) {
+            continue;
+        }
+        [ $what, $url ] = sp_stripe_record_summary( $rec );
+        $body = '<p>' . sprintf(
+            /* translators: 1: amount; 2: description of the payment */
+            esc_html__( 'A refund of %1$s was made in Stripe for: %2$s.', 'societypress' ),
+            $money, esc_html( $what )
+        ) . '</p>';
+        if ( 'partial' === $result ) {
+            $body .= '<p>' . esc_html__( 'It was only part of the payment, so SocietyPress still shows it as paid. Adjust it by hand if it needs to change.', 'societypress' ) . '</p>';
+        } elseif ( in_array( $rec['kind'], [ 'payment', 'donation' ], true ) ) {
+            $body .= '<p>' . esc_html__( 'SocietyPress has added a minus line for it, so your totals already account for it.', 'societypress' ) . '</p>';
+        } else {
+            $body .= '<p>' . esc_html__( 'SocietyPress has marked it refunded.', 'societypress' ) . '</p>';
+        }
+        if ( 'payment' === $rec['kind'] && 'dues' === $rec['row']->type ) {
+            $body .= '<p>' . esc_html__( 'Their membership hasn’t been changed. If the refund means they’re no longer a member, change their status on their record.', 'societypress' ) . '</p>';
+        }
+        $body .= '<p><a href="' . esc_url( $url ) . '">' . esc_html__( 'Open the record', 'societypress' ) . '</a></p>' . $link;
+        sp_finance_notify( __( 'A payment was refunded in Stripe', 'societypress' ), $body );
+    }
+    return true;
+}
+
+/**
+ * A card holder disputed a charge with their bank (opened), or the bank
+ * decided (closed). Marks the record and tells the treasurer either way.
+ */
+function sp_stripe_handle_dispute( array $dispute, bool $closed ): void {
+    global $wpdb;
+    $id       = (string) ( $dispute['id'] ?? '' );
+    $pi       = is_string( $dispute['payment_intent'] ?? null ) ? $dispute['payment_intent'] : '';
+    $cents    = (int) ( $dispute['amount'] ?? 0 );
+    $livemode = ! empty( $dispute['livemode'] );
+    if ( '' === $id ) {
+        return;
+    }
+    // Anything closed that isn't a loss — won, or an inquiry that never became
+    // a dispute — leaves the money with the society.
+    $state = $closed ? ( 'lost' === ( $dispute['status'] ?? '' ) ? 'lost' : 'won' ) : 'open';
+
+    $records = sp_stripe_records_for_payment_intent( $pi );
+    $rec     = $records[0] ?? null;
+
+    if ( $rec && in_array( $rec['kind'], [ 'payment', 'donation' ], true ) ) {
+        if ( ( $rec['row']->dispute_status ?? '' ) === $state ) {
+            return; // A replayed event.
+        }
+        $table = 'payment' === $rec['kind'] ? 'member_payments' : 'donations';
+        $wpdb->update( $wpdb->prefix . 'sp_' . $table, [ 'dispute_status' => $state ], [ 'id' => $rec['row']->id ] );
+    } else {
+        $seen = 'sp_stripe_seen_' . md5( $id . $state );
+        if ( get_transient( $seen ) ) {
+            return;
+        }
+        set_transient( $seen, 1, 120 * DAY_IN_SECONDS );
+    }
+
+    // A lost dispute is money gone, the same as a refund, and is written the
+    // same way — keyed on the dispute id so it can only happen once.
+    if ( 'lost' === $state && $rec ) {
+        sp_stripe_record_refund( $rec['kind'], $rec['row'], $id, $cents, __( 'Lost a card dispute', 'societypress' ) );
+    }
+
+    $money = esc_html( sp_format_currency( $cents / 100 ) );
+    $what  = $rec ? sp_stripe_record_summary( $rec ) : null;
+    $body  = $what
+        ? '<p>' . esc_html( $what[0] ) . '</p>'
+        : '<p>' . esc_html__( 'SocietyPress couldn’t tell which payment this was for — open it in Stripe to see who it was.', 'societypress' ) . '</p>';
+
+    if ( 'open' === $state ) {
+        $subject = __( 'A card payment is being disputed', 'societypress' );
+        $due     = (int) ( $dispute['evidence_details']['due_by'] ?? 0 );
+        $body    = '<p>' . sprintf(
+            /* translators: %s: amount */
+            esc_html__( 'A card holder has told their bank they don’t recognize or didn’t agree to a payment of %s. Stripe has taken the money back while the bank decides.', 'societypress' ),
+            $money
+        ) . '</p>' . $body;
+        if ( $due ) {
+            $body .= '<p><strong>' . sprintf(
+                /* translators: %s: deadline date */
+                esc_html__( 'Respond in Stripe by %s.', 'societypress' ),
+                esc_html( date_i18n( get_option( 'date_format' ), $due ) )
+            ) . '</strong></p>';
+        }
+        $body .= '<p>' . esc_html__( 'Send what SocietyPress has on this person — their membership record, the receipt email, or the registration. Often the card holder simply didn’t recognize your society’s name on their statement.', 'societypress' ) . '</p>';
+    } elseif ( 'won' === $state ) {
+        $subject = __( 'A card dispute was closed in your favor', 'societypress' );
+        $body    = '<p>' . sprintf( esc_html__( 'The bank sided with the society on a dispute of %s. The money stays with you; nothing needs doing.', 'societypress' ), $money ) . '</p>' . $body;
+    } else {
+        $subject = __( 'A card dispute was lost', 'societypress' );
+        $body    = '<p>' . sprintf( esc_html__( 'The bank sided with the card holder on a dispute of %s, and the money has gone back to them.', 'societypress' ), $money ) . '</p>' . $body;
+        if ( $rec ) {
+            $body .= '<p>' . esc_html__( 'SocietyPress has recorded it like a refund. If it was dues, the membership hasn’t been changed — decide whether it should be.', 'societypress' ) . '</p>';
+        }
+    }
+    if ( $what ) {
+        $body .= '<p><a href="' . esc_url( $what[1] ) . '">' . esc_html__( 'Open the record', 'societypress' ) . '</a></p>';
+    }
+    $body .= '<p><a href="' . esc_url( sp_stripe_dashboard_url( 'disputes/' . $id, $livemode ) ) . '">' . esc_html__( 'Open the dispute in Stripe', 'societypress' ) . '</a></p>';
+    sp_finance_notify( $subject, $body );
+}
+
+/**
+ * Refund a Payment History or Donations row from SocietyPress.
+ *
+ * @return true|WP_Error
+ */
+function sp_stripe_issue_refund( string $kind, object $row, int $cents ) {
+    if ( ! sp_stripe_row_refundable( $kind, $row ) ) {
+        return new WP_Error( 'sp_refund_not_stripe', __( 'Only card payments made online can be refunded from here.', 'societypress' ) );
+    }
+    $max = sp_stripe_refundable_cents( $kind, $row );
+    if ( $cents <= 0 || $cents > $max ) {
+        return new WP_Error( 'sp_refund_amount', sprintf(
+            /* translators: %s: largest amount that can still be refunded */
+            __( 'Enter an amount no more than %s.', 'societypress' ),
+            sp_format_currency( $max / 100 )
+        ) );
+    }
+    $pi = sp_stripe_find_payment_intent_for( $kind, $row );
+    if ( '' === $pi ) {
+        return new WP_Error( 'sp_refund_no_ref', __( 'SocietyPress doesn’t have Stripe’s reference for this payment, so it can’t refund it from here. Refund it on the Stripe website instead — SocietyPress will record it when Stripe reports it.', 'societypress' ) );
+    }
+    $refund = sp_stripe_api( 'POST', 'refunds', [
+        'payment_intent' => $pi,
+        'amount'         => $cents,
+        'metadata'       => [ 'societypress' => $kind . ':' . (int) $row->id ],
+    ] );
+    if ( is_wp_error( $refund ) ) {
+        return $refund;
+    }
+    if ( ! in_array( $refund['status'] ?? '', [ 'succeeded', 'pending' ], true ) ) {
+        return new WP_Error( 'sp_refund_failed', __( 'Stripe didn’t accept the refund. Check the payment on the Stripe website.', 'societypress' ) );
+    }
+    // Written now rather than waiting for Stripe's webhook, so the screen is
+    // right the moment it reloads; the refund id stops the webhook doubling it.
+    sp_stripe_record_refund( $kind, $row, (string) $refund['id'], (int) $refund['amount'], __( 'Refunded from SocietyPress', 'societypress' ) );
+    return true;
+}
+
+/** Turn a typed amount ("25", "25.00", "1,250.50") into cents. */
+function sp_money_to_cents( $value ): int {
+    $value = preg_replace( '/[^0-9.]/', '', (string) wp_unslash( $value ) );
+    return (int) round( (float) $value * 100 );
+}
+
+/** Remember a refund's outcome for the next screen this person sees. */
+function sp_refund_flash( $result ): void {
+    set_transient( 'sp_refund_notice_' . get_current_user_id(), is_wp_error( $result )
+        ? [ 'error', $result->get_error_message() ]
+        : [ 'success', __( 'Refund sent. It takes a few business days to reach the card.', 'societypress' ) ], 120 );
+}
+
+/** Show (once) the refund outcome remembered by sp_refund_flash(). */
+function sp_refund_notice_html(): string {
+    $key    = 'sp_refund_notice_' . get_current_user_id();
+    $notice = get_transient( $key );
+    if ( ! is_array( $notice ) ) {
+        return '';
+    }
+    delete_transient( $key );
+    return '<div class="notice notice-' . ( 'error' === $notice[0] ? 'error' : 'success' ) . ' is-dismissible"><p>' . esc_html( $notice[1] ) . '</p></div>';
+}
+
+/**
+ * The refund control for one row: a "Refund" disclosure holding the amount
+ * field, prefilled with everything still refundable.
+ *
+ * WHY a disclosure rather than a dialog: spConfirm() can't hold an input,
+ * and a full refund is the common case — open, check the number, confirm.
+ */
+function sp_refund_form_html( string $kind, object $row, string $page ): string {
+    if ( ! sp_stripe_row_refundable( $kind, $row ) ) {
+        return '';
+    }
+    $cents = sp_stripe_refundable_cents( $kind, $row );
+    if ( $cents <= 0 ) {
+        return '';
+    }
+    $field = 'sp-refund-amt-' . $kind . '-' . (int) $row->id;
+    ob_start();
+    ?>
+    <details class="sp-refund-details">
+        <summary class="sp-link-btn"><?php esc_html_e( 'Refund', 'societypress' ); ?></summary>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=' . $page ) ); ?>" class="sp-refund-form" data-sp-confirm="<?php echo esc_attr( __( 'Refund this amount to the card it was paid with? This can’t be undone.', 'societypress' ) ); ?>">
+            <?php wp_nonce_field( 'sp_refund_' . $kind . '_' . (int) $row->id ); ?>
+            <input type="hidden" name="action" value="sp_refund">
+            <input type="hidden" name="refund_kind" value="<?php echo esc_attr( $kind ); ?>">
+            <input type="hidden" name="refund_id" value="<?php echo (int) $row->id; ?>">
+            <label for="<?php echo esc_attr( $field ); ?>"><?php esc_html_e( 'Amount to refund', 'societypress' ); ?></label>
+            <input type="number" id="<?php echo esc_attr( $field ); ?>" name="refund_amount" class="sp-w-100" step="0.01" min="0.01"
+                max="<?php echo esc_attr( number_format( $cents / 100, 2, '.', '' ) ); ?>"
+                value="<?php echo esc_attr( number_format( $cents / 100, 2, '.', '' ) ); ?>">
+            <button type="submit" class="button button-small"><?php esc_html_e( 'Refund', 'societypress' ); ?></button>
+        </form>
+    </details>
+    <?php
+    return (string) ob_get_clean();
+}
+
+/**
+ * Handle a refund form posted from Payment History or Donations.
+ * Called from each screen's POST handler; redirects and exits.
+ */
+function sp_handle_refund_post( string $page ): void {
+    global $wpdb;
+    $kind = sanitize_key( wp_unslash( $_POST['refund_kind'] ?? '' ) );
+    $id   = (int) ( $_POST['refund_id'] ?? 0 );
+    if ( ! in_array( $kind, [ 'payment', 'donation' ], true ) || ! $id ) {
+        return;
+    }
+    check_admin_referer( 'sp_refund_' . $kind . '_' . $id );
+    if ( ! current_user_can( 'sp_manage_finances' ) ) {
+        wp_die( esc_html__( 'You don’t have permission to issue refunds.', 'societypress' ) );
+    }
+    $table = 'payment' === $kind ? 'member_payments' : 'donations';
+    $row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_{$table} WHERE id = %d", $id ) );
+    sp_refund_flash( $row
+        ? sp_stripe_issue_refund( $kind, $row, sp_money_to_cents( $_POST['refund_amount'] ?? '' ) )
+        : new WP_Error( 'sp_refund_missing', __( 'That payment no longer exists.', 'societypress' ) ) );
+    wp_safe_redirect( admin_url( 'admin.php?page=' . $page ) );
+    exit;
 }
 
 

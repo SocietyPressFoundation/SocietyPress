@@ -20,7 +20,7 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
-## [1.5.207] — 2026-12-01
+## [1.5.209] — 2026-12-01
 
 **Two-step login.** Under Settings → Security a society can require it for everyone who can open the SocietyPress admin, and any member can turn it on for themselves from My Account. After the password, a person types a 6-digit code from an authenticator app (the QR code is drawn on the society's own server) or, once the society connects a Twilio account, from a text message. Everyone gets ten single-use backup codes, can trust a computer for 30 days, and can be reset by an administrator from the member's edit screen. Accounts that use it can't sign in through XML-RPC or application passwords, which would skip the second step.
 
@@ -31,6 +31,22 @@ The 1.0 and 1.1 development line is archived in
 Every sentence members read on the two-step screens, the sign-in text message, and the breached-password message can be reworded under Settings → Security.
 
 ---
+
+## [1.5.208] — 2026-12-01
+
+**Send Acknowledgment Email no longer deletes a donation.** On the Donations list, clicking Send Acknowledgment Email deleted the donation at the top of the list instead of sending anything. The top row's Delete button also skipped its "are you sure?" question. Both buttons now do what they say.
+
+**Payment History counts donations.** The Donations box and Total Income on Payment History left out every gift given through the donate form or recorded under Money → Donations, so the Donations box could read $0 while the Donations list showed thousands. Both now include them. In-kind gifts stay out, since they aren't money in the bank.
+
+## [1.5.207] — 2026-12-01
+
+**Refunds and card disputes now reach your books.** Money that goes back to a card holder used to stay in SocietyPress's totals unless someone noticed and fixed it by hand. Now:
+
+- **Refunds made on the Stripe website** show up in Payment History or Donations as a minus line against the original payment, so the totals come out right. Partial refunds are handled too. Store orders and event registrations that are refunded in full are marked refunded. The treasurer gets an email each time. If the refund was for dues, the member's membership is left alone, and a note on their record asks whether it should change.
+- **You can refund from SocietyPress.** Payment History has a Refund button on online card payments, and each online donation has a "Refund this donation" section on its Edit screen. Both refund the full amount unless you change it.
+- **Card disputes** (when a card holder tells their bank they don't recognize a charge) mark the payment "Disputed". The treasurer gets an email with the deadline to respond and a link to the dispute in Stripe. If the bank sides with the card holder, the money is recorded as refunded. If it sides with you, the flag clears.
+
+To turn this on, add three events to your Stripe webhook: charge.refunded, charge.dispute.created and charge.dispute.closed. Settings → Payments lists every event the webhook needs.
 
 ## [1.5.206] — 2026-11-30
 

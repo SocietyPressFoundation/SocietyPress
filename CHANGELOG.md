@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.210] — 2026-12-04
+
+**Vacant positions.** When an officer resigns, pick **— Vacant —** in the Member list on Leadership instead of deleting the seat. The position stays on the public Leadership page with "Vacant" where the name goes, until someone is appointed. Committee chairs on Governance → Committees have the same choice; "— None —" still means the committee has no chair position at all.
+
 ## [1.5.209] — 2026-12-01
 
 **Two-step login.** Under Settings → Security a society can require it for everyone who can open the SocietyPress admin, and any member can turn it on for themselves from My Account. After the password, a person types a 6-digit code from an authenticator app (the QR code is drawn on the society's own server) or, once the society connects a Twilio account, from a text message. Everyone gets ten single-use backup codes, can trust a computer for 30 days, and can be reset by an administrator from the member's edit screen. Accounts that use it can't sign in through XML-RPC or application passwords, which would skip the second step.

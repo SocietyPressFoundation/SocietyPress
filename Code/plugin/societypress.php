@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.209
+ * Version:     1.5.210
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.209' );
+define( 'SOCIETYPRESS_VERSION', '1.5.210' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44412,7 +44412,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.209',
+            'version'     => '1.5.210',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44420,7 +44420,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.209',
+            'version'     => '1.5.210',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44428,7 +44428,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.209',
+            'version'     => '1.5.210',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44436,7 +44436,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.209',
+            'version'     => '1.5.210',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44444,7 +44444,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.209',
+            'version'     => '1.5.210',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -90087,7 +90087,7 @@ function sp_render_committees_page(): void {
                             add_query_arg( [ 'page' => 'sp-committees', 'action' => 'delete', 'committee' => $c->id ], admin_url( 'admin.php' ) ),
                             'sp_committee_delete_' . $c->id
                         );
-                        $chair_name = '—';
+                        $chair_name = ( isset( $c->chair_user_id ) && '0' === (string) $c->chair_user_id ) ? __( 'Vacant', 'societypress' ) : '—';
                         if ( $c->chair_user_id ) {
                             $chair = get_user_by( 'id', (int) $c->chair_user_id );
                             if ( $chair ) {
@@ -90144,7 +90144,10 @@ function sp_handle_committee_edit_post(): void {
             'name'          => sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) ),
             'slug'          => sanitize_title( wp_unslash( $_POST['slug'] ?? ( $_POST['name'] ?? '' ) ) ) ?: null,
             'description'   => sanitize_textarea_field( wp_unslash( $_POST['description'] ?? '' ) ) ?: null,
-            'chair_user_id' => ! empty( $_POST['chair_user_id'] ) ? (int) $_POST['chair_user_id'] : null,
+            // WHY 0 vs NULL: "— None —" (NULL) is a committee that has no chair
+            // position; "— Vacant —" (0) has one that nobody fills right now, and
+            // the public roster says so.
+            'chair_user_id' => ! empty( $_POST['chair_user_id'] ) ? (int) $_POST['chair_user_id'] : ( '0' === (string) ( $_POST['chair_user_id'] ?? '' ) ? 0 : null ),
             'active'        => ! empty( $_POST['active'] ) ? 1 : 0,
             'sort_order'    => max( 0, (int) ( $_POST['sort_order'] ?? 0 ) ),
         ];
@@ -90304,6 +90307,7 @@ function sp_render_committee_edit_page(): void {
                     <td>
                         <select name="chair_user_id" id="sp-com-chair" class="sp-searchable" data-placeholder="<?php esc_attr_e( 'Type a name to search…', 'societypress' ); ?>">
                             <option value=""><?php esc_html_e( '— None —', 'societypress' ); ?></option>
+                            <option value="0" <?php selected( isset( $committee->chair_user_id ) && '0' === (string) $committee->chair_user_id ); ?>><?php echo '— ' . esc_html__( 'Vacant', 'societypress' ) . ' —'; ?></option>
                             <?php foreach ( $member_rows as $m ) :
                                 $name = trim( ( $m->first_name ?? '' ) . ' ' . ( $m->last_name ?? '' ) ); ?>
                                 <option value="<?php echo (int) $m->user_id; ?>" <?php selected( (int) ( $committee->chair_user_id ?? 0 ), (int) $m->user_id ); ?>>
@@ -90825,7 +90829,7 @@ function sp_shortcode_officers( $atts = array() ): string {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
     $rows = $wpdb->get_results(
-        "SELECT vr.role_title, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
+        "SELECT vr.role_title, vr.user_id, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
          FROM {$prefix}volunteer_roles vr
          LEFT JOIN {$prefix}members m ON m.user_id = vr.user_id
          WHERE vr.role_type = 'officer' AND vr.status = 'active'
@@ -90839,7 +90843,7 @@ function sp_shortcode_officers( $atts = array() ): string {
         echo '<ul class="sp-officer-list">';
         foreach ( $rows as $r ) {
             echo '<li><span class="sp-officer-title">' . esc_html( $r->role_title ) . '</span>'
-               . '<span class="sp-officer-name">' . esc_html( sp_leadership_person_name( $r ) ) . '</span></li>';
+               . '<span class="sp-officer-name">' . esc_html( (int) $r->user_id ? sp_leadership_person_name( $r ) : __( 'Vacant', 'societypress' ) ) . '</span></li>';
         }
         echo '</ul>';
     }
@@ -90854,7 +90858,7 @@ function sp_shortcode_committees( $atts = array() ): string {
     // the public roster in step with what the admin actually set up — each
     // committee shows with its chair, and new committees appear automatically.
     $rows = $wpdb->get_results(
-        "SELECT c.name, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
+        "SELECT c.name, c.chair_user_id, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
          FROM {$prefix}committees c
          LEFT JOIN {$prefix}members m ON m.user_id = c.chair_user_id
          WHERE c.active = 1
@@ -90870,7 +90874,8 @@ function sp_shortcode_committees( $atts = array() ): string {
             // A committee with no chair assigned yet still lists — just the
             // name — so the roster reflects every committee.
             $chair = ( ! empty( $r->first_name ) || ! empty( $r->last_name ) )
-                ? sp_leadership_person_name( $r ) : '';
+                ? sp_leadership_person_name( $r )
+                : ( ( null !== $r->chair_user_id && '0' === (string) $r->chair_user_id ) ? __( 'Vacant', 'societypress' ) : '' );
             // One committee per line, laid out like the officers above: the
             // committee name in the left column, its chair's name tabbed over to
             // the same column the officer names sit in. No "Chair" label — the
@@ -90896,6 +90901,10 @@ function sp_render_leadership_page(): void {
     if ( isset( $_POST['sp_save_leadership'] ) && check_admin_referer( 'sp_leadership_save' ) ) {
         $role_id    = absint( $_POST['role_id'] ?? 0 );
         $user_id    = absint( $_POST['user_id'] ?? 0 );
+        // WHY user_id 0 means vacant: a seat someone resigned from still exists
+        // and must stay on the roster, it just has nobody in it. "0" is only sent
+        // by the picker's Vacant choice; the blank "Select Member" stays invalid.
+        $is_vacant  = '0' === (string) ( $_POST['user_id'] ?? '' );
         $role_title = sanitize_text_field( wp_unslash( $_POST['role_title'] ?? '' ) );
         $committee  = sanitize_text_field( wp_unslash( $_POST['committee'] ?? '' ) );
         $role_type  = sanitize_text_field( wp_unslash( $_POST['role_type'] ?? 'officer' ) );
@@ -90908,7 +90917,7 @@ function sp_render_leadership_page(): void {
             $role_type = 'officer';
         }
 
-        if ( $user_id && $role_title ) {
+        if ( $role_title && ( $user_id || $is_vacant ) ) {
             $data = [
                 'user_id'    => $user_id,
                 'role_title' => $role_title,
@@ -90921,12 +90930,12 @@ function sp_render_leadership_page(): void {
 
             if ( $role_id ) {
                 $wpdb->update( $prefix . 'volunteer_roles', $data, [ 'id' => $role_id ] );
-                sp_audit( 'leadership_role_updated', sprintf( 'Leadership role "%s" updated for user #%d', $role_title, $user_id ), 'volunteer_role', $role_id );
+                sp_audit( 'leadership_role_updated', $is_vacant ? sprintf( 'Leadership role "%s" marked vacant', $role_title ) : sprintf( 'Leadership role "%s" updated for user #%d', $role_title, $user_id ), 'volunteer_role', $role_id );
                 echo '<div class="notice notice-success"><p>' . esc_html__( 'Role updated.', 'societypress' ) . '</p></div>';
             } else {
                 $wpdb->insert( $prefix . 'volunteer_roles', $data );
                 $new_id = (int) $wpdb->insert_id;
-                sp_audit( 'leadership_role_created', sprintf( 'Leadership role "%s" created for user #%d', $role_title, $user_id ), 'volunteer_role', $new_id );
+                sp_audit( 'leadership_role_created', $is_vacant ? sprintf( 'Leadership role "%s" created as vacant', $role_title ) : sprintf( 'Leadership role "%s" created for user #%d', $role_title, $user_id ), 'volunteer_role', $new_id );
                 echo '<div class="notice notice-success"><p>' . esc_html__( 'Role added.', 'societypress' ) . '</p></div>';
             }
         } else {
@@ -91012,7 +91021,7 @@ function sp_render_leadership_page(): void {
     $officers = $wpdb->get_results(
         "SELECT vr.*, m.first_name, m.last_name
          FROM {$prefix}volunteer_roles vr
-         INNER JOIN {$prefix}members m ON vr.user_id = m.user_id
+         LEFT JOIN {$prefix}members m ON vr.user_id = m.user_id
          WHERE vr.role_type = 'officer'
          ORDER BY FIELD(vr.status, 'active', 'inactive'), vr.start_date DESC"
     );
@@ -91021,7 +91030,7 @@ function sp_render_leadership_page(): void {
     $committee_rows = $wpdb->get_results(
         "SELECT vr.*, m.first_name, m.last_name
          FROM {$prefix}volunteer_roles vr
-         INNER JOIN {$prefix}members m ON vr.user_id = m.user_id
+         LEFT JOIN {$prefix}members m ON vr.user_id = m.user_id
          WHERE vr.role_type = 'committee'
          ORDER BY vr.committee ASC, FIELD(vr.status, 'active', 'inactive'), m.last_name ASC"
     );
@@ -91326,7 +91335,7 @@ function sp_render_leadership_page(): void {
         <?php if ( ! empty( $officers ) ) : ?>
             <div id="sp-officer-grid">
                 <?php foreach ( $officers as $o ) :
-                    $name = esc_html( $o->first_name . ' ' . $o->last_name );
+                    $name = (int) $o->user_id ? esc_html( $o->first_name . ' ' . $o->last_name ) : esc_html__( 'Vacant', 'societypress' );
                     $edit_url = admin_url( 'admin.php?page=sp-governance&action=edit&role_id=' . $o->id );
                 ?>
                     <div class="sp-officer-card">
@@ -91439,8 +91448,10 @@ function sp_render_leadership_page(): void {
                             <select name="user_id" id="officer_user_id" required class="sp-leadership-member-select">
                                 <?php if ( empty( $officer_members ) ) : ?>
                                     <option value=""><?php echo '— ' . esc_html__( 'Search for a member first', 'societypress' ) . ' —'; ?></option>
+                                    <option value="0" <?php selected( 'officer' === $editing_section && $editing && 0 === (int) $editing->user_id ); ?>><?php echo '— ' . esc_html__( 'Vacant', 'societypress' ) . ' —'; ?></option>
                                 <?php else : ?>
                                     <option value=""><?php echo '— ' . esc_html__( 'Select Member', 'societypress' ) . ' —'; ?></option>
+                                    <option value="0" <?php selected( 'officer' === $editing_section && $editing && 0 === (int) $editing->user_id ); ?>><?php echo '— ' . esc_html__( 'Vacant', 'societypress' ) . ' —'; ?></option>
                                     <?php foreach ( $officer_members as $m ) : ?>
                                         <option value="<?php echo (int) $m->user_id; ?>" <?php selected( ( $editing_section === 'officer' ? ( $editing->user_id ?? 0 ) : ( count( $officer_members ) === 1 ? (int) $officer_members[0]->user_id : 0 ) ), $m->user_id ); ?>>
                                             <?php echo esc_html( $m->last_name . ', ' . $m->first_name ); ?>
@@ -91551,7 +91562,7 @@ function sp_render_leadership_page(): void {
                             </thead>
                             <tbody>
                                 <?php foreach ( $members_list as $cm ) :
-                                    $cm_name  = esc_html( $cm->first_name . ' ' . $cm->last_name );
+                                    $cm_name  = (int) $cm->user_id ? esc_html( $cm->first_name . ' ' . $cm->last_name ) : esc_html__( 'Vacant', 'societypress' );
                                     $cm_start = $cm->start_date ? sp_format_wall_clock( $cm->start_date, 'M j, Y' ) : '—';
                                     $cm_end   = $cm->end_date ? sp_format_wall_clock( $cm->end_date, 'M j, Y' ) : __( 'Ongoing', 'societypress' );
                                     $cm_edit  = admin_url( 'admin.php?page=sp-governance&action=edit&role_id=' . $cm->id );
@@ -91644,8 +91655,10 @@ function sp_render_leadership_page(): void {
                             <select name="user_id" id="committee_user_id" required class="sp-leadership-member-select">
                                 <?php if ( empty( $committee_members ) ) : ?>
                                     <option value=""><?php echo '— ' . esc_html__( 'Search for a member first', 'societypress' ) . ' —'; ?></option>
+                                    <option value="0" <?php selected( 'committee' === $editing_section && $editing && 0 === (int) $editing->user_id ); ?>><?php echo '— ' . esc_html__( 'Vacant', 'societypress' ) . ' —'; ?></option>
                                 <?php else : ?>
                                     <option value=""><?php echo '— ' . esc_html__( 'Select Member', 'societypress' ) . ' —'; ?></option>
+                                    <option value="0" <?php selected( 'committee' === $editing_section && $editing && 0 === (int) $editing->user_id ); ?>><?php echo '— ' . esc_html__( 'Vacant', 'societypress' ) . ' —'; ?></option>
                                     <?php foreach ( $committee_members as $m ) : ?>
                                         <option value="<?php echo (int) $m->user_id; ?>" <?php selected( ( $editing_section === 'committee' ? ( $editing->user_id ?? 0 ) : 0 ), $m->user_id ); ?>>
                                             <?php echo esc_html( $m->last_name . ', ' . $m->first_name ); ?>

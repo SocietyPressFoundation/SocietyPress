@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.210
+ * Version:     1.5.211
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.210' );
+define( 'SOCIETYPRESS_VERSION', '1.5.211' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44412,7 +44412,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.210',
+            'version'     => '1.5.211',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44420,7 +44420,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.210',
+            'version'     => '1.5.211',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44428,7 +44428,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.210',
+            'version'     => '1.5.211',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44436,7 +44436,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.210',
+            'version'     => '1.5.211',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44444,7 +44444,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.210',
+            'version'     => '1.5.211',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -69405,6 +69405,25 @@ function sp_membership_contact_email(): string {
 }
 
 /**
+ * The organization's general contact address, for the {{admin_email}} tag.
+ *
+ * WHY not a plain ?? fallback: the setting is saved as an empty string when
+ * left blank, and ?? only catches null — so emails used to print an empty
+ * "contact us at" line. A blank Contact Email now falls through to the
+ * WordPress admin address.
+ */
+function sp_contact_email(): string {
+    $settings = sp_settings();
+    foreach ( [ $settings['organization_email'] ?? '', get_option( 'admin_email' ) ] as $candidate ) {
+        $candidate = sp_email_list_string( (string) $candidate );
+        if ( '' !== $candidate ) {
+            return $candidate;
+        }
+    }
+    return '';
+}
+
+/**
  * "Need help? Email us at …" as safe HTML, with the address as a mailto link.
  */
 function sp_membership_help_html(): string {
@@ -93371,7 +93390,8 @@ function sp_replace_merge_tags( string $content, object $member, array $extra = 
         '{{days}}'                  => $extra['days_until_expiration'] ?? $days_until,
         '{{organization_name}}'     => ( trim( (string) ( $settings['organization_name'] ?? '' ) ) ?: get_bloginfo( 'name' ) ),
         '{{site_url}}'              => home_url(),
-        '{{admin_email}}'           => $settings['organization_email'] ?? get_option( 'admin_email' ),
+        '{{admin_email}}'           => sp_contact_email(),
+        '{{membership_email}}'      => sp_membership_contact_email(),
         // WHY {{primary_color}}: default email templates and admin-authored
         // ones can use this token in button backgrounds so the buttons match
         // the org's brand color instead of WordPress blue. Falls back to a
@@ -93890,6 +93910,20 @@ function sp_render_email_templates_page(): void {
                 // (for member-based emails) or sp_replace_donation_merge_tags() (for
                 // donation acknowledgments). We show the appropriate set for each tab
                 // so the admin knows what's available.
+                //
+                // WHY the real addresses in the labels: "Admin email address"
+                // left volunteers guessing where replies would go. Showing the
+                // address the tag will actually become answers that on sight.
+                $contact_tag_label = sprintf(
+                    /* translators: %s: the email address the tag will become */
+                    __( 'Contact Email: %s', 'societypress' ),
+                    sp_contact_email()
+                );
+                $membership_tag_label = sprintf(
+                    /* translators: %s: the email address the tag will become */
+                    __( 'Membership Contact Email: %s', 'societypress' ),
+                    sp_membership_contact_email()
+                );
                 if ( strpos( $active_tab, 'volunteer_' ) === 0 ) {
                     // Volunteers are members, so the member tags all still work.
                     // These are the extra ones that describe the opportunity.
@@ -93909,7 +93943,7 @@ function sp_render_email_templates_page(): void {
                         '{{contact_email}}'           => __( 'Where the volunteer should write back', 'societypress' ),
                         '{{organization_name}}'       => __( 'Organization name', 'societypress' ),
                         '{{site_url}}'                => __( 'Website URL', 'societypress' ),
-                        '{{admin_email}}'             => __( 'Admin email address', 'societypress' ),
+                        '{{admin_email}}'             => $contact_tag_label,
                     ];
                 } elseif ( $active_tab === 'donation_acknowledgment' ) {
                     // Donation-specific merge tags — donors aren't always members,
@@ -93925,7 +93959,7 @@ function sp_render_email_templates_page(): void {
                         '{{in_kind_description}}' => __( 'In-kind item description', 'societypress' ),
                         '{{organization_name}}' => __( 'Organization name', 'societypress' ),
                         '{{site_url}}'          => __( 'Website URL', 'societypress' ),
-                        '{{admin_email}}'       => __( 'Admin email address', 'societypress' ),
+                        '{{admin_email}}'       => $contact_tag_label,
                     ];
                 } else {
                     $merge_tags = [
@@ -93942,7 +93976,8 @@ function sp_render_email_templates_page(): void {
                         '{{days}}'                  => __( 'Days (shorthand)', 'societypress' ),
                         '{{organization_name}}'     => __( 'Organization name', 'societypress' ),
                         '{{site_url}}'              => __( 'Website URL', 'societypress' ),
-                        '{{admin_email}}'           => __( 'Admin email address', 'societypress' ),
+                        '{{admin_email}}'           => $contact_tag_label,
+                        '{{membership_email}}'      => $membership_tag_label,
                     ];
                 }
                 foreach ( $merge_tags as $tag => $desc ) :
@@ -98296,7 +98331,7 @@ function sp_replace_donation_merge_tags( string $content, object $donation ): st
         '{{in_kind_description}}' => $donation->in_kind_description ?? '',
         '{{organization_name}}'   => $org_name,
         '{{site_url}}'            => home_url(),
-        '{{admin_email}}'         => $settings['organization_email'] ?? get_option( 'admin_email' ),
+        '{{admin_email}}'         => sp_contact_email(),
     ];
 
     return str_replace( array_keys( $tags ), array_values( $tags ), $content );

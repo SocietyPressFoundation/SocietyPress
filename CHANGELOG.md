@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.211] — 2026-12-05
+
+**Email templates show where replies go.** The merge tag list on the email templates screen now shows the actual address each email tag becomes. `{{admin_email}}` is labeled "Contact Email" with the address from Settings → Organization.
+
+**New `{{membership_email}}` tag.** Puts the Membership Contact Email (Settings → Membership) into member emails, falling back to the Contact Email when it's blank.
+
+**Fixed:** a blank Contact Email made `{{admin_email}}` print nothing. It now falls back to the WordPress admin address.
+
 ## [1.5.210] — 2026-12-04
 
 **Vacant positions.** When an officer resigns, pick **— Vacant —** in the Member list on Leadership instead of deleting the seat. The position stays on the public Leadership page with "Vacant" where the name goes, until someone is appointed. Committee chairs on Governance → Committees have the same choice; "— None —" still means the committee has no chair position at all.

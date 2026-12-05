@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.212] — 2026-12-05
+
+**Fixed:** the login screen's "contact the Membership Chair" line pointed at the general Contact Email. It now uses the Membership Contact Email (Settings → Membership), falling back to the Contact Email when that's blank.
+
 ## [1.5.211] — 2026-12-05
 
 **Email templates show where replies go.** The merge tag list on the email templates screen now shows the actual address each email tag becomes. `{{admin_email}}` is labeled "Contact Email" with the address from Settings → Organization.

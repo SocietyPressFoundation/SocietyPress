@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.212
+ * Version:     1.5.213
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.212' );
+define( 'SOCIETYPRESS_VERSION', '1.5.213' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44415,7 +44415,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.212',
+            'version'     => '1.5.213',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44423,7 +44423,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.212',
+            'version'     => '1.5.213',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44431,7 +44431,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.212',
+            'version'     => '1.5.213',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44439,7 +44439,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.212',
+            'version'     => '1.5.213',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44447,7 +44447,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.212',
+            'version'     => '1.5.213',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -70198,6 +70198,40 @@ function sp_renewal_opens_at( $member ): int {
 }
 
 /**
+ * Whether the Join page should offer "Already a member? Renew here".
+ *
+ * WHY: With an annual membership year everyone shares one paid-through date,
+ *      so outside renewal season the box only leads members to a link that
+ *      says "you can't renew yet". It shows from the day renewal opens until
+ *      the grace period after the year ends, for members who renew late.
+ *      Rolling and lifetime memberships have no shared season, so someone can
+ *      always renew and the box always shows; so does a society with the
+ *      Renewal Opens window turned off.
+ */
+function sp_join_renew_box_visible(): bool {
+    $settings = sp_settings();
+    $months   = max( 0, min( 11, (int) ( $settings['renewal_opens_months'] ?? 3 ) ) );
+    if ( 'annual' !== ( $settings['membership_period_type'] ?? 'annual' ) || 0 === $months ) {
+        return true;
+    }
+    $grace = max( 0, min( 11, (int) ( $settings['grace_period_months'] ?? 2 ) ) );
+    $start = max( 1, min( 12, (int) ( $settings['membership_start_month'] ?? 7 ) ) );
+    $now   = current_time( 'timestamp' );
+
+    // The first day of the membership year we're in now, and of the next one.
+    $year       = (int) gmdate( 'Y', $now );
+    $year_start = gmmktime( 0, 0, 0, $start, 1, $year );
+    if ( $year_start > $now ) {
+        $year_start = gmmktime( 0, 0, 0, $start, 1, $year - 1 );
+    }
+    $next_start = gmmktime( 0, 0, 0, $start, 1, (int) gmdate( 'Y', $year_start ) + 1 );
+
+    $grace_ends = strtotime( "+{$grace} months", $year_start );
+    $opens      = strtotime( "-{$months} months", $next_start );
+    return $now < $grace_ends || $now >= $opens;
+}
+
+/**
  * The renewal panel: who is renewing, when they expire, plan and term, pay.
  *
  * @param int    $user_id Member renewing.
@@ -70455,6 +70489,8 @@ function sp_render_join_form(): string {
             .sp-join-layout { grid-template-columns: minmax(0, 1fr) 300px; }
             .sp-renew-box { grid-column: 2; grid-row: 1; }
             .sp-join-main { grid-column: 1; grid-row: 1; }
+            /* No renew box outside renewal season: the form takes the full width. */
+            .sp-join-layout-solo { grid-template-columns: minmax(0, 1fr); }
         }
     </style>
 
@@ -70465,7 +70501,9 @@ function sp_render_join_form(): string {
     }
     ?>
 
-    <div class="sp-join-layout">
+    <?php $sp_show_renew = sp_join_renew_box_visible(); ?>
+    <div class="sp-join-layout<?php echo $sp_show_renew ? '' : ' sp-join-layout-solo'; ?>">
+    <?php if ( $sp_show_renew ) : ?>
     <aside class="sp-renew-box">
         <h2><?php esc_html_e( 'Already a member?', 'societypress' ); ?></h2>
         <p><?php esc_html_e( 'Renew here instead of joining again. We\'ll email you a link — no password needed.', 'societypress' ); ?></p>
@@ -70479,6 +70517,7 @@ function sp_render_join_form(): string {
             <p class="sp-field-help"><?php echo $sp_help; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?></p>
         <?php endif; ?>
     </aside>
+    <?php endif; ?>
 
     <div class="sp-join-main">
     <h2><?php esc_html_e( 'New here? Join', 'societypress' ); ?></h2>

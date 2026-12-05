@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.213] — 2026-12-05
+
+**Join page hides "Already a member? Renew here" outside renewal season.** With an annual membership year, the box now shows only from the day renewal opens (Settings → Membership → Renewal Opens) until the grace period after the year ends. Rolling and lifetime memberships still always show it.
+
 ## [1.5.212] — 2026-12-05
 
 **Fixed:** the login screen's "contact the Membership Chair" line pointed at the general Contact Email. It now uses the Membership Contact Email (Settings → Membership), falling back to the Contact Email when that's blank.

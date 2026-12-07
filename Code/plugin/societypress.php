@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.214
+ * Version:     1.5.215
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.214' );
+define( 'SOCIETYPRESS_VERSION', '1.5.215' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1627,6 +1627,7 @@ function sp_create_tables(): void {
         description     TEXT                NULL,
         chair_user_id   BIGINT(20) UNSIGNED NULL,
         active          TINYINT(1)          NOT NULL DEFAULT 1,
+        show_members    TINYINT(1)          NOT NULL DEFAULT 0,
         sort_order      INT UNSIGNED        NOT NULL DEFAULT 0,
         created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -12178,7 +12179,7 @@ function sp_user_menu() {
 }
 
 /**
- * Account links at the foot of the primary menu, for the phone menu panel.
+ * Account links at the top of the primary menu, for the phone menu panel.
  *
  * WHY: on a phone the header row has room for the logo and the menu button and
  *      little else. The account slot squeezed "Log In" between them, and once
@@ -12215,12 +12216,17 @@ add_filter( 'wp_nav_menu_items', function ( $items, $args ) {
         $links[] = [ wp_logout_url( home_url( '/' ) ), __( 'Log Out', 'societypress' ) ];
     }
 
+    // WHY at the top, not the foot: a society's menu can run long enough that
+    //      the account links sat below the bottom of a phone screen, and
+    //      members reported they could not find their profile or log out.
+    $account = '';
+    $last    = count( $links ) - 1;
     foreach ( $links as $i => $link ) {
-        $class = 'menu-item sp-nav-account' . ( 0 === $i ? ' sp-nav-account-first' : '' );
-        $items .= '<li class="' . esc_attr( $class ) . '"><a href="' . esc_url( $link[0] ) . '">' . esc_html( $link[1] ) . '</a></li>';
+        $class    = 'menu-item sp-nav-account' . ( $last === $i ? ' sp-nav-account-last' : '' );
+        $account .= '<li class="' . esc_attr( $class ) . '"><a href="' . esc_url( $link[0] ) . '">' . esc_html( $link[1] ) . '</a></li>';
     }
 
-    return $items;
+    return $account . $items;
 }, 20, 2 );
 
 
@@ -27179,6 +27185,16 @@ add_action( 'admin_init', function () {
     $join_date      = sanitize_text_field( wp_unslash( $_POST['join_date'] ?? '' ) );
     $expiration_date = sanitize_text_field( wp_unslash( $_POST['expiration_date'] ?? '' ) );
     $household_id        = absint( $_POST['household_id'] ?? 0 );
+    // WHY a person, not a number: the edit screen used to ask for a bare
+    //      Household ID, so nobody could see — or set — who a joint member
+    //      shared their membership with. Picking the partner sets the shared
+    //      household id on both records.
+    if ( isset( $_POST['joint_partner_id'] ) ) {
+        $household_id = sp_member_link_partner(
+            absint( $_POST['user_id'] ?? 0 ),
+            absint( $_POST['joint_partner_id'] )
+        );
+    }
     $joint_member        = isset( $_POST['joint_member'] ) ? 1 : 0;
     $joint_first_name    = sanitize_text_field( wp_unslash( $_POST['joint_first_name'] ?? '' ) );
     $joint_last_name     = sanitize_text_field( wp_unslash( $_POST['joint_last_name'] ?? '' ) );
@@ -28125,6 +28141,46 @@ function sp_render_member_edit_payment_history_section( array $payments ): void 
 }
 
 
+/**
+ * Tie a member to a joint partner (or untie them) and return the household id
+ * the member should now carry.
+ *
+ * WHY keep an existing id: dues, renewals and mailings may already point at
+ *      it; minting a fresh number would orphan them. Same rule as the shared
+ *      address matcher.
+ *
+ * @param int $user_id    The member being saved (0 for a brand-new member).
+ * @param int $partner_id The chosen partner, or 0 for none.
+ * @return int            Household id for the member, 0 for none.
+ */
+function sp_member_link_partner( int $user_id, int $partner_id ): int {
+    global $wpdb;
+    $t    = $wpdb->prefix . 'sp_members';
+    $mine = $user_id ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT household_id FROM {$t} WHERE user_id = %d", $user_id ) ) : 0;
+
+    if ( ! $partner_id || $partner_id === $user_id ) {
+        if ( $mine ) {
+            // WHY clear the partner too when only they would be left: a
+            // household of one would still read as joint in the directory.
+            $others = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
+                "SELECT user_id FROM {$t} WHERE household_id = %d AND user_id <> %d", $mine, $user_id
+            ) ) );
+            if ( 1 === count( $others ) ) {
+                $wpdb->update( $t, [ 'household_id' => null ], [ 'user_id' => $others[0] ] );
+            }
+        }
+        return 0;
+    }
+
+    $theirs = (int) $wpdb->get_var( $wpdb->prepare( "SELECT household_id FROM {$t} WHERE user_id = %d", $partner_id ) );
+    $ids    = array_filter( [ $mine, $theirs ] );
+    $hh     = $ids ? min( $ids ) : (int) $wpdb->get_var( "SELECT COALESCE( MAX( household_id ), 0 ) + 1 FROM {$t}" );
+    if ( $theirs !== $hh ) {
+        $wpdb->update( $t, [ 'household_id' => $hh ], [ 'user_id' => $partner_id ] );
+    }
+    return $hh;
+}
+
 function sp_render_member_edit_page(): void {
     $ctx = sp_member_edit_load_context();
     if ( $ctx === null ) {
@@ -28677,12 +28733,38 @@ function sp_render_member_edit_page(): void {
                                    placeholder="<?php esc_attr_e( 'Optional', 'societypress' ); ?>">
                         </div>
 
+                        <?php
+                        global $wpdb;
+                        $sp_partner_me      = (int) ( $member->user_id ?? 0 );
+                        $sp_partner_current = 0;
+                        if ( $sp_partner_me && ! empty( $member->household_id ) ) {
+                            $sp_partner_current = (int) $wpdb->get_var( $wpdb->prepare(
+                                "SELECT user_id FROM {$wpdb->prefix}sp_members WHERE household_id = %d AND user_id <> %d ORDER BY user_id LIMIT 1",
+                                (int) $member->household_id,
+                                $sp_partner_me
+                            ) );
+                        }
+                        $sp_partner_rows = $wpdb->get_results( $wpdb->prepare(
+                            "SELECT user_id, first_name, last_name, city FROM {$wpdb->prefix}sp_members WHERE user_id <> %d AND member_type <> 'organization' ORDER BY last_name, first_name",
+                            $sp_partner_me
+                        ) );
+                        ?>
                         <div class="sp-field">
-                            <label for="sp-household"><?php esc_html_e( 'Household ID', 'societypress' ); ?></label>
-                            <input type="number" name="household_id" id="sp-household"
-                                   value="<?php echo esc_attr( $member->household_id ?? '' ); ?>"
-                                   min="0" placeholder="<?php esc_attr_e( '0 = none', 'societypress' ); ?>">
-                            <p class="description"><?php esc_html_e( 'Members with the same household ID are linked as a household.', 'societypress' ); ?></p>
+                            <label for="sp-joint-partner"><?php esc_html_e( 'Joint Member', 'societypress' ); ?></label>
+                            <select name="joint_partner_id" id="sp-joint-partner" class="sp-searchable" data-placeholder="<?php esc_attr_e( 'Type a name to search…', 'societypress' ); ?>">
+                                <option value="0"><?php echo '— ' . esc_html__( 'None', 'societypress' ) . ' —'; ?></option>
+                                <?php foreach ( $sp_partner_rows as $pr ) : ?>
+                                    <option value="<?php echo (int) $pr->user_id; ?>" <?php selected( $sp_partner_current, (int) $pr->user_id ); ?>>
+                                        <?php echo esc_html( trim( $pr->last_name . ', ' . $pr->first_name, ', ' ) . ( $pr->city ? ' (' . $pr->city . ')' : '' ) ); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description">
+                                <?php esc_html_e( 'Someone already in the database who shares this membership, such as a spouse. Each keeps their own record and vote.', 'societypress' ); ?>
+                                <?php if ( $sp_partner_current ) : ?>
+                                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-member-edit&user_id=' . $sp_partner_current ) ); ?>"><?php esc_html_e( 'Open their record', 'societypress' ); ?></a>
+                                <?php endif; ?>
+                            </p>
                         </div>
 
                         <!-- Joint Member toggle and fields -->
@@ -28697,7 +28779,7 @@ function sp_render_member_edit_page(): void {
                                        <?php checked( ! empty( $member->joint_member ) ); ?>>
                                 <?php esc_html_e( 'Joint Membership (couple/household)', 'societypress' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Check this to add a second person who shares this membership. Both names will appear in the directory.', 'societypress' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'For a second person who is not in the database yet. If they already have their own record, choose them under Joint Member instead.', 'societypress' ); ?></p>
                         </div>
 
                         <div id="sp-joint-fields" style="<?php echo empty( $member->joint_member ) ? 'display:none;' : ''; ?>">
@@ -44438,7 +44520,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.214',
+            'version'     => '1.5.215',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44446,7 +44528,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.214',
+            'version'     => '1.5.215',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44454,7 +44536,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.214',
+            'version'     => '1.5.215',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44462,7 +44544,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.214',
+            'version'     => '1.5.215',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44470,7 +44552,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.214',
+            'version'     => '1.5.215',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -49610,6 +49692,7 @@ add_action( "admin_enqueue_scripts", function ( $hook ) {
 add_action( 'admin_enqueue_scripts', function () {
     $pages = [
         'sp-committee-edit',             // Committee chair
+        'sp-member-edit',                // Joint member partner
         'sp-volunteer-roster',           // Volunteer role member
         'sp-volunteer-hours',            // Logged-hours member
         'sp-volunteer-opportunity-edit', // Opportunity contact
@@ -49951,6 +50034,47 @@ function sp_like_terms_clause( string $search, array $columns ): string {
  * @param  string $format 'last_first' or 'first_last'.
  * @return string         The name, unescaped.
  */
+/**
+ * Attach each member's household partner (a joint member who has their own
+ * record) to directory rows, as household_partner_* properties.
+ *
+ * WHY: joint members imported as two people share a household id rather than
+ *      a typed-in second name, so the directory listed them as strangers.
+ *      Only a partner who is active and listed in the directory is attached,
+ *      so opting out of the directory still keeps a name out of it.
+ *
+ * @param object[] $rows Member rows; changed in place.
+ */
+function sp_attach_household_partners( array $rows ): void {
+    global $wpdb;
+    $ids = array_values( array_unique( array_filter( array_map(
+        static fn( $r ) => (int) ( $r->household_id ?? 0 ), $rows
+    ) ) ) );
+    if ( ! $ids ) {
+        return;
+    }
+    $in       = implode( ',', array_map( 'intval', $ids ) );
+    $partners = $wpdb->get_results(
+        "SELECT user_id, household_id, first_name, preferred_name, last_name
+         FROM {$wpdb->prefix}sp_members
+         WHERE household_id IN ({$in}) AND status = 'active' AND dir_show_name = 1
+         ORDER BY user_id"
+    );
+    foreach ( $rows as $r ) {
+        if ( ! empty( $r->joint_first_name ) || empty( $r->household_id ) ) {
+            continue;
+        }
+        foreach ( $partners as $p ) {
+            if ( (int) $p->household_id === (int) $r->household_id && (int) $p->user_id !== (int) $r->user_id ) {
+                $r->household_partner_first     = $p->first_name;
+                $r->household_partner_preferred = $p->preferred_name;
+                $r->household_partner_last      = $p->last_name;
+                break;
+            }
+        }
+    }
+}
+
 function sp_directory_display_name( $m, string $format = 'last_first' ): string {
     // An organization holds its membership under its own name — there is no
     // given name to put after a comma.
@@ -49968,6 +50092,12 @@ function sp_directory_display_name( $m, string $format = 'last_first' ): string 
     if ( ! empty( $m->joint_member ) && ! empty( $m->joint_first_name ) ) {
         $joint_given = trim( (string) ( ( $m->joint_preferred_name ?? '' ) ?: $m->joint_first_name ) );
         $joint_last  = trim( (string) ( $m->joint_last_name ?? '' ) );
+        if ( $joint_last === $last ) {
+            $joint_last = '';
+        }
+    } elseif ( ! empty( $m->household_partner_first ) ) {
+        $joint_given = trim( (string) ( ( $m->household_partner_preferred ?? '' ) ?: $m->household_partner_first ) );
+        $joint_last  = trim( (string) ( $m->household_partner_last ?? '' ) );
         if ( $joint_last === $last ) {
             $joint_last = '';
         }
@@ -50205,6 +50335,7 @@ function sp_render_directory( array $settings ): void {
     // Build params: search/letter params + limit + offset
     $query_params = array_merge( $params, [ $per_page, $offset ] );
     $members      = $wpdb->get_results( $wpdb->prepare( $query, ...$query_params ) );
+    sp_attach_household_partners( (array) $members );
     // No decrypt pass here: the public directory renders none of the encrypted
     // fields (cell/work_phone/alt_phone/fax), so decrypting every row was pure
     // wasted crypto on each page load.
@@ -51239,6 +51370,7 @@ function sp_ajax_member_detail(): void {
     // Build display name — the same format the directory list uses, so the
     // heading of the card matches the row that was clicked.
     $name_format  = ( $settings['dir_name_format'] ?? 'last_first' ) === 'first_last' ? 'first_last' : 'last_first';
+    sp_attach_household_partners( [ $member ] );
     $display_name = sp_directory_display_name( $member, $name_format );
 
     // Build the response data, respecting both society-level and member-level privacy.
@@ -90233,6 +90365,7 @@ function sp_handle_committee_edit_post(): void {
             // the public roster says so.
             'chair_user_id' => ! empty( $_POST['chair_user_id'] ) ? (int) $_POST['chair_user_id'] : ( '0' === (string) ( $_POST['chair_user_id'] ?? '' ) ? 0 : null ),
             'active'        => ! empty( $_POST['active'] ) ? 1 : 0,
+            'show_members'  => ! empty( $_POST['show_members'] ) ? 1 : 0,
             'sort_order'    => max( 0, (int) ( $_POST['sort_order'] ?? 0 ) ),
         ];
 
@@ -90353,6 +90486,52 @@ function sp_render_committee_edit_page(): void {
         }
     }
 
+    // Current members: rename a position or take someone off. Rows are
+    // re-checked against this committee so a forged id cannot touch another
+    // committee's seats.
+    if ( $committee && ! empty( $_POST['sp_save_committee_members'] ) ) {
+        check_admin_referer( 'sp_committee_members_' . $cid );
+        if ( ! current_user_can( 'sp_manage_governance' ) ) {
+            wp_die( esc_html__( 'You do not have permission to manage committees.', 'societypress' ) );
+        }
+        $own_ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
+            "SELECT id FROM {$prefix}volunteer_roles
+             WHERE role_type = 'committee' AND status = 'active' AND committee = %s",
+            $committee->name
+        ) ) );
+        $titles  = (array) wp_unslash( $_POST['sp_role_title'] ?? [] );
+        $remove  = array_map( 'intval', (array) ( $_POST['sp_role_remove'] ?? [] ) );
+        $removed = 0;
+        $renamed = 0;
+        foreach ( $own_ids as $rid ) {
+            if ( in_array( $rid, $remove, true ) ) {
+                $removed += (int) $wpdb->delete( $prefix . 'volunteer_roles', [ 'id' => $rid ] );
+                continue;
+            }
+            if ( isset( $titles[ $rid ] ) ) {
+                // WHY fall back to "Member": a blank position would print as an
+                // empty column on the public roster.
+                $title    = sanitize_text_field( (string) $titles[ $rid ] ) ?: __( 'Member', 'societypress' );
+                $renamed += (int) $wpdb->update( $prefix . 'volunteer_roles', [ 'role_title' => $title ], [ 'id' => $rid ] );
+            }
+        }
+        if ( $removed || $renamed ) {
+            sp_audit( 'committee_members_updated', sprintf( 'Committee "%s": %d positions changed, %d members removed', $committee->name, $renamed, $removed ), 'committee', $cid );
+        }
+        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Committee members saved.', 'societypress' ) . '</p></div>';
+    }
+
+    // WHY list them here: members added on this screen used to vanish from
+    // it, so nobody could see who was already on the committee.
+    $current_members = $committee ? $wpdb->get_results( $wpdb->prepare(
+        "SELECT vr.id, vr.role_title, vr.user_id, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
+         FROM {$prefix}volunteer_roles vr
+         LEFT JOIN {$prefix}members m ON m.user_id = vr.user_id
+         WHERE vr.role_type = 'committee' AND vr.status = 'active' AND vr.committee = %s
+         ORDER BY m.last_name, m.first_name",
+        $committee->name
+    ) ) : [];
+
     // Pull active members (with names) for the chair dropdown
     $member_rows = $wpdb->get_results(
         "SELECT user_id, first_name, last_name FROM {$prefix}members WHERE status = 'active' ORDER BY last_name, first_name"
@@ -90414,6 +90593,12 @@ function sp_render_committee_edit_page(): void {
                         <label><input type="checkbox" name="active" value="1" <?php checked( $committee ? (int) $committee->active : 1 ); ?>> <?php esc_html_e( 'Show this committee in dropdowns and on the public roster', 'societypress' ); ?></label>
                     </td>
                 </tr>
+                <tr>
+                    <th scope="col"><?php esc_html_e( 'Public Roster', 'societypress' ); ?></th>
+                    <td>
+                        <label><input type="checkbox" name="show_members" value="1" <?php checked( (int) ( $committee->show_members ?? 0 ) ); ?>> <?php esc_html_e( 'List every member and their position on the public roster, not just the chair', 'societypress' ); ?></label>
+                    </td>
+                </tr>
             </table>
 
             <p class="submit">
@@ -90425,9 +90610,47 @@ function sp_render_committee_edit_page(): void {
         <?php
         // Its own form, after the main one closes: forms cannot nest, and this
         // one must not resubmit the committee's details.
-        if ( $committee ) {
+        if ( $committee ) :
+            ?>
+            <h2><?php esc_html_e( 'Current Members', 'societypress' ); ?></h2>
+            <?php if ( empty( $current_members ) ) : ?>
+                <p><?php esc_html_e( 'Nobody is on this committee yet. Add people with the box below.', 'societypress' ); ?></p>
+            <?php else : ?>
+                <form method="post" action="<?php echo esc_url( $form_action ); ?>">
+                    <?php wp_nonce_field( 'sp_committee_members_' . $cid ); ?>
+                    <p class="description"><?php esc_html_e( 'Type each person\'s position on the committee, such as Editor or Proofreader. Tick Remove to take someone off.', 'societypress' ); ?></p>
+                    <table class="widefat striped sp-committee-members">
+                        <thead>
+                            <tr>
+                                <th scope="col"><?php esc_html_e( 'Name', 'societypress' ); ?></th>
+                                <th scope="col"><?php esc_html_e( 'Position', 'societypress' ); ?></th>
+                                <th scope="col"><?php esc_html_e( 'Remove', 'societypress' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ( $current_members as $cm ) :
+                            $cm_name = (int) $cm->user_id ? sp_leadership_person_name( $cm ) : __( 'Vacant', 'societypress' ); ?>
+                            <tr>
+                                <td><?php echo esc_html( $cm_name ); ?></td>
+                                <td>
+                                    <input type="text" class="regular-text" name="sp_role_title[<?php echo (int) $cm->id; ?>]"
+                                           value="<?php echo esc_attr( $cm->role_title ); ?>"
+                                           aria-label="<?php /* translators: %s: person's name */ echo esc_attr( sprintf( __( 'Position for %s', 'societypress' ), $cm_name ) ); ?>">
+                                </td>
+                                <td>
+                                    <label><input type="checkbox" name="sp_role_remove[]" value="<?php echo (int) $cm->id; ?>"> <?php esc_html_e( 'Remove', 'societypress' ); ?></label>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    <p class="submit">
+                        <input type="submit" name="sp_save_committee_members" class="button button-primary" value="<?php esc_attr_e( 'Save Members', 'societypress' ); ?>">
+                    </p>
+                </form>
+            <?php endif;
             sp_render_bulk_names_box( 'sp_committee_bulk_' . $cid, __( 'Add a List of Names', 'societypress' ), $bulk_prefill, $bulk_role, $form_action );
-        }
+        endif;
         ?>
     </div>
     <?php
@@ -90469,6 +90692,9 @@ function sp_leadership_public_styles(): void {
         .sp-committee-list { list-style: none; margin: 0 0 1.5em; padding: 0; }
         .sp-committee-list li { display: flex; flex-wrap: wrap; gap: 0.2em 1em; padding: 0.6em 0; border-bottom: 1px solid var(--color-border, #e5e7eb); }
         .sp-committee-list .sp-committee-name { font-weight: 700; min-width: 12em; }
+        .sp-committee-team { flex-basis: 100%; list-style: none; margin: 0.3em 0 0 1.5em; padding: 0; }
+        .sp-committee-team li { padding: 0.25em 0; border-bottom: 0; }
+        .sp-committee-team .sp-officer-title { font-weight: 400; }
         .sp-leadership-empty { font-style: italic; color: var(--color-text-secondary, #6b7280); }
     </style>
     <?php
@@ -90942,7 +91168,7 @@ function sp_shortcode_committees( $atts = array() ): string {
     // the public roster in step with what the admin actually set up — each
     // committee shows with its chair, and new committees appear automatically.
     $rows = $wpdb->get_results(
-        "SELECT c.name, c.chair_user_id, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
+        "SELECT c.name, c.chair_user_id, c.show_members, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
          FROM {$prefix}committees c
          LEFT JOIN {$prefix}members m ON m.user_id = c.chair_user_id
          WHERE c.active = 1
@@ -90967,6 +91193,27 @@ function sp_shortcode_committees( $atts = array() ): string {
             echo '<li><span class="sp-committee-name">' . esc_html( $r->name ) . '</span>';
             if ( '' !== $chair ) {
                 echo '<span class="sp-officer-name">' . esc_html( $chair ) . '</span>';
+            }
+            // WHY opt-in per committee: most rosters only need the chair, but
+            // a working committee (Publications, say) wants its whole team and
+            // their positions shown without anyone hand-typing a table.
+            if ( ! empty( $r->show_members ) ) {
+                $team = $wpdb->get_results( $wpdb->prepare(
+                    "SELECT vr.role_title, vr.user_id, m.prefix, m.first_name, m.preferred_name, m.last_name, m.suffix
+                     FROM {$prefix}volunteer_roles vr
+                     LEFT JOIN {$prefix}members m ON m.user_id = vr.user_id
+                     WHERE vr.role_type = 'committee' AND vr.status = 'active' AND vr.committee = %s
+                     ORDER BY m.last_name, m.first_name",
+                    $r->name
+                ) );
+                if ( $team ) {
+                    echo '<ul class="sp-committee-team">';
+                    foreach ( $team as $t ) {
+                        echo '<li><span class="sp-officer-title">' . esc_html( $t->role_title ) . '</span>'
+                           . '<span class="sp-officer-name">' . esc_html( (int) $t->user_id ? sp_leadership_person_name( $t ) : __( 'Vacant', 'societypress' ) ) . '</span></li>';
+                    }
+                    echo '</ul>';
+                }
             }
             echo '</li>';
         }

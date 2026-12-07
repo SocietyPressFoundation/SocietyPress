@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.215] — 2026-12-07
+
+**Phone menu puts the account links first.** My Account, Admin and Log Out now sit at the top of the opened phone menu instead of below a long list of pages.
+
+**Edit Committee lists who is on the committee.** A new Current Members table shows everyone on it, lets you type each person's position (Editor, Proofreader…), and has a Remove box.
+
+**Committees can show their whole team publicly.** Tick "List every member and their position on the public roster" on a committee, and the committees list shows each member and position under it, not just the chair.
+
+**Joint members are picked by name.** The bare Household ID box on a member's record is now a Joint Member picker: choose the person they share a membership with, and both records are linked, with a link to open the other one. The directory lists a linked pair together ("Smith, Jane & John").
+
 ## [1.5.214] — 2026-12-07
 
 **Fixed:** switching "What kind of thing is this?" on the Ask for Help form no longer wipes what you had already typed — answers carry over to the new set of questions.

@@ -5,7 +5,7 @@ Author: Stricklin Development
 Author URI: https://stricklindevelopment.com/
 Description: A clean, readable theme for genealogical and historical societies.
              Designed for ease of use with large fonts, high contrast, and simple navigation.
-Version: 1.5.214
+Version: 1.5.215
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 8.0
@@ -1025,7 +1025,7 @@ img {
     position: relative;
 }
 
-/* Account links the plugin adds to the end of the primary menu. They belong to
+/* Account links the plugin adds to the top of the primary menu. They belong to
    the phone menu panel only, so they stay hidden until the panel opens; on a
    wide screen the header account menu already does this job. */
 .sp-nav-account {
@@ -1036,8 +1036,8 @@ img {
     display: block;
 }
 
-.sp-nav-open .sp-nav-account-first {
-    border-top: 2px solid rgba(127, 127, 127, 0.4);
+.sp-nav-open .sp-nav-account-last {
+    border-bottom: 2px solid rgba(127, 127, 127, 0.4);
 }
 
 /* The dropdown anchors to the li inside the user menu nav */

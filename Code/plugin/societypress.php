@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.213
+ * Version:     1.5.214
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.213' );
+define( 'SOCIETYPRESS_VERSION', '1.5.214' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -22831,6 +22831,10 @@ add_action( 'wp_footer', function () {
             text-decoration: none !important; box-shadow: 0 2px 8px rgba(0,0,0,0.25); opacity: 0.85; }
         .sp-report-problem-btn:hover, .sp-report-problem-btn:focus { opacity: 1; outline: 2px solid #fff; outline-offset: 2px; }
         @media print { .sp-report-problem-btn { display: none; } }
+        /* WHY hide it while the phone menu is open: the open menu runs to the
+           bottom of the screen, and the button sat on top of its last links —
+           which is where My Account and Log Out live. */
+        body:has(.main-navigation.sp-nav-open) .sp-report-problem-btn { display: none; }
     </style>
     <a class="sp-report-problem-btn sp-report-problem" href="<?php echo esc_url( sp_report_problem_url() ); ?>"
        title="<?php esc_attr_e( 'Only people who look after the website see this button.', 'societypress' ); ?>">
@@ -23724,7 +23728,26 @@ function sp_render_ticket_new_page(): void {
         'use strict';
         var parts = document.querySelectorAll('.sp-ticket-part');
 
+        /*
+         * WHY carry answers across: each kind has its own copy of the
+         * questions, so switching kinds used to show a fresh, empty set and
+         * looked as if everything typed had been thrown away. Copying by field
+         * name keeps whatever the new kind also asks for.
+         */
+        function carry(fromPart, toPart) {
+            if (!fromPart || !toPart || fromPart === toPart) { return; }
+            fromPart.querySelectorAll('input[name], textarea[name]').forEach(function(src) {
+                if (src.type === 'radio' || src.type === 'checkbox' || src.type === 'file' || src.value === '') { return; }
+                var dest = toPart.querySelector('[name="' + src.name + '"]');
+                if (dest && dest.type !== 'radio' && dest.type !== 'checkbox' && dest.type !== 'file') {
+                    dest.value = src.value;
+                }
+            });
+        }
+
         function show(kind) {
+            var current = document.querySelector('.sp-ticket-part:not([hidden])');
+            carry(current, document.querySelector('.sp-ticket-part[data-for="' + kind + '"]'));
             parts.forEach(function(part) {
                 var mine = part.getAttribute('data-for') === kind;
                 part.hidden = !mine;
@@ -44415,7 +44438,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.213',
+            'version'     => '1.5.214',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44423,7 +44446,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.213',
+            'version'     => '1.5.214',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44431,7 +44454,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.213',
+            'version'     => '1.5.214',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44439,7 +44462,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.213',
+            'version'     => '1.5.214',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44447,7 +44470,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.213',
+            'version'     => '1.5.214',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

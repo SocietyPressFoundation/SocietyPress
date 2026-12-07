@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.214] — 2026-12-07
+
+**Fixed:** switching "What kind of thing is this?" on the Ask for Help form no longer wipes what you had already typed — answers carry over to the new set of questions.
+
+**Fixed:** on a phone, the "Report a problem" button no longer covers the bottom of the open menu, where My Account and Log Out sit. It hides while the menu is open.
+
 ## [1.5.213] — 2026-12-05
 
 **Join page hides "Already a member? Renew here" outside renewal season.** With an annual membership year, the box now shows only from the day renewal opens (Settings → Membership → Renewal Opens) until the grace period after the year ends. Rolling and lifetime memberships still always show it.

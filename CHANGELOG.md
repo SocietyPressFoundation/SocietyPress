@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.216] — 2026-12-07
+
+**Form emails name the person who wrote in.** When someone who isn't signed in fills out a form with a Contact details box, the "New answer" email now opens with the name they typed ("Jane Smith has answered.") instead of "Someone has answered." Anonymous surveys still never name anyone.
+
 ## [1.5.215] — 2026-12-07
 
 **Phone menu puts the account links first.** My Account, Admin and Log Out now sit at the top of the opened phone menu instead of below a long list of pages.

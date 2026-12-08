@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.217] — 2026-12-08
+
+**No more look-alike library locations.** A double space inside a Physical Location in an import file (say "NORTH  CAROLINA") no longer creates a second entry that looks just like "NORTH CAROLINA" in the location list.
+
 ## [1.5.216] — 2026-12-07
 
 **Form emails name the person who wrote in.** When someone who isn't signed in fills out a form with a Contact details box, the "New answer" email now opens with the name they typed ("Jane Smith has answered.") instead of "Someone has answered." Anonymous surveys still never name anyone.

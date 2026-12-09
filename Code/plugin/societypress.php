@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.217
+ * Version:     1.5.218
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.217' );
+define( 'SOCIETYPRESS_VERSION', '1.5.218' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44520,7 +44520,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44528,7 +44528,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44536,7 +44536,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44544,7 +44544,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44552,7 +44552,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -93749,6 +93749,8 @@ function sp_get_default_email_subject( string $type ): string {
         'volunteer_waitlist'      => __( 'You\'re on the waitlist — {{opportunity_title}}', 'societypress' ),
         'volunteer_promoted'      => __( 'A spot opened up — {{opportunity_title}}', 'societypress' ),
         'volunteer_cancelled'     => __( 'Cancelled — {{opportunity_title}}', 'societypress' ),
+        'form_answer'             => __( 'New message from {{name}}: {{form_title}}', 'societypress' ),
+        'survey_answer'           => __( 'New response from {{name}}: {{form_title}}', 'societypress' ),
     ];
 
     return $subjects[ $type ] ?? '';
@@ -93833,6 +93835,16 @@ function sp_get_default_email_template( string $type ): string {
                  . '<p>' . __( 'Nothing is needed from you. If you have questions, please contact us at {{contact_email}}.', 'societypress' ) . '</p>' . "\n"
                  . '<p>' . __( 'Thank you for being willing to help.', 'societypress' ) . '</p>' . "\n"
                  . '<p>' . __( 'With thanks,', 'societypress' ) . '<br>{{organization_name}}</p>';
+
+        case 'form_answer':
+            // WHY "Nobody has replied yet": the old notice opened "Someone has
+            // answered", which read as though the question had already been
+            // handled. The reply line and the answers are added by the
+            // sender, so a volunteer can't edit away who to write back to.
+            return '<p>' . __( 'New message from {{name}} through {{form_title}}. Nobody has replied yet.', 'societypress' ) . '</p>';
+
+        case 'survey_answer':
+            return '<p>' . __( 'New response from {{name}} to {{form_title}}.', 'societypress' ) . '</p>';
 
         case 'subscribe_confirm':
             // The confirmation button and the "if you didn\'t request this"
@@ -93976,6 +93988,20 @@ function sp_get_builtin_email_templates(): array {
             'label'       => __( 'Volunteer Opportunity Cancelled', 'societypress' ),
             'subject_key' => 'volunteer_cancelled_subject',
             'description' => __( 'Sent to everyone signed up when you set a volunteer opportunity to Cancelled. Members who turned off email notices do not receive it.', 'societypress' ),
+        ],
+        // WHY 'notice': these two go to the society's own volunteers, not to
+        // members, so they are left out of Send Email's template menu.
+        'form_answer' => [
+            'label'       => __( 'Form Answer Notice', 'societypress' ),
+            'subject_key' => 'form_answer_subject',
+            'description' => __( 'Sent to the people listed under "Email me when someone answers" when somebody fills out one of your forms. A line saying how to reply and the answers themselves are added below your message automatically, so you only edit the message.', 'societypress' ),
+            'notice'      => true,
+        ],
+        'survey_answer' => [
+            'label'       => __( 'Survey Answer Notice', 'societypress' ),
+            'subject_key' => 'survey_answer_subject',
+            'description' => __( 'Sent to the people listed under "Email me when someone answers" when somebody fills out one of your surveys. The answers are added below your message automatically. Anonymous surveys never name anyone.', 'societypress' ),
+            'notice'      => true,
         ],
     ];
 }
@@ -94258,6 +94284,16 @@ function sp_render_email_templates_page(): void {
                         '{{organization_name}}'       => __( 'Organization name', 'societypress' ),
                         '{{site_url}}'                => __( 'Website URL', 'societypress' ),
                         '{{admin_email}}'             => $contact_tag_label,
+                    ];
+                } elseif ( in_array( $active_tab, [ 'form_answer', 'survey_answer' ], true ) ) {
+                    // WHY its own set: the person who wrote in is usually a
+                    // visitor with no member record, so member tags would be blank.
+                    $merge_tags = [
+                        '{{name}}'              => __( 'Name of the person who wrote in ("a visitor" when they gave none)', 'societypress' ),
+                        '{{email}}'             => __( 'Their email address, when they gave one', 'societypress' ),
+                        '{{form_title}}'        => __( 'Title of the form or survey', 'societypress' ),
+                        '{{organization_name}}' => __( 'Organization name', 'societypress' ),
+                        '{{site_url}}'          => __( 'Website URL', 'societypress' ),
                     ];
                 } elseif ( $active_tab === 'donation_acknowledgment' ) {
                     // Donation-specific merge tags — donors aren't always members,
@@ -95844,6 +95880,9 @@ function sp_render_blast_email_compose_page(): void {
                 // them in a blast, so the volunteer edits those parts by hand.
                 $builtin_tpls = [];
                 foreach ( sp_get_builtin_email_templates() as $type => $def ) {
+                    if ( ! empty( $def['notice'] ) ) {
+                        continue;
+                    }
                     $builtin_tpls[ 'builtin_' . $type ] = [
                         'name'    => $def['label'],
                         'subject' => $sp_tpl_settings[ $def['subject_key'] ] ?? sp_get_default_email_subject( $type ),
@@ -145556,6 +145595,19 @@ function sp_qn_render_settings_page(): void {
                 <label for="sp-qn-notify-emails"><strong><?php esc_html_e( 'Email me when someone answers', 'societypress' ); ?></strong> <span class="description"><?php esc_html_e( '(optional)', 'societypress' ); ?></span></label><br>
                 <input type="text" id="sp-qn-notify-emails" name="notify_emails" class="large-text" value="<?php echo esc_attr( (string) $val( 'notify_emails' ) ); ?>" placeholder="<?php esc_attr_e( 'secretary@example.org', 'societypress' ); ?>">
                 <p class="description"><?php esc_html_e( 'Leave empty for no emails. To tell several people, separate their addresses with commas.', 'societypress' ); ?></p>
+                <p class="description">
+                    <?php
+                    if ( current_user_can( 'sp_manage_communications' ) && sp_module_enabled( 'blast_email' ) ) {
+                        printf(
+                            /* translators: %s: link to the Email Templates screen */
+                            esc_html__( 'The wording of this email is set once for every form, under %s.', 'societypress' ),
+                            '<a href="' . esc_url( admin_url( 'admin.php?page=sp-email-templates&tab=form_answer' ) ) . '">' . esc_html__( 'Email Templates', 'societypress' ) . '</a>'
+                        );
+                    } else {
+                        esc_html_e( 'The wording of this email is set once for every form, under Email Templates.', 'societypress' );
+                    }
+                    ?>
+                </p>
             </div>
 
             <?php if ( $folders ) : ?>
@@ -146993,44 +147045,140 @@ function sp_qn_answer_text( string $type, $a ): string {
 }
 
 /**
+ * A person's name made safe to sit in an email header.
+ *
+ * WHY each character: a line break would let a visitor's typed name add
+ *      headers of its own (a Bcc to anyone); < > and " would break out of
+ *      the "Name <address>" shape; wp_mail() splits a Reply-To on commas,
+ *      so a comma would turn one name into a second, bogus address.
+ */
+function sp_mail_header_name( string $name ): string {
+    $name = str_replace( [ "\r", "\n", "\t", '<', '>', '"', ',', ';', '\\' ], ' ', $name );
+    $name = trim( (string) preg_replace( '/\s+/', ' ', $name ) );
+    return function_exists( 'mb_substr' ) ? mb_substr( $name, 0, 100 ) : substr( $name, 0, 100 );
+}
+
+/**
+ * Who wrote in on a form or survey answer: a name and an address to reply to.
+ *
+ * WHY three places to look: a signed-in member's account is surest, a
+ *      Contact details box is next. Plenty of contact forms were built with a
+ *      plain "Your Email" short-answer question instead, so as a last resort
+ *      a short answer holding a valid address counts, but only when exactly
+ *      one does. Two would leave us guessing whom to answer.
+ *
+ * @return array{name:string,email:string} Either may be empty; both are empty on an anonymous survey.
+ */
+function sp_qn_sender( object $item, array $answers, int $uid ): array {
+    if ( 'survey' === $item->kind && (int) $item->anonymous ) {
+        return [ 'name' => '', 'email' => '' ];
+    }
+    $name  = '';
+    $email = '';
+    $who   = $uid ? get_userdata( $uid ) : null;
+    if ( $who ) {
+        $name  = (string) $who->display_name;
+        $email = (string) $who->user_email;
+    }
+    foreach ( $answers as $a ) {
+        if ( 'contact' !== $a['type'] || ! is_array( $a['answer'] ) ) {
+            continue;
+        }
+        if ( '' === $name && ! empty( $a['answer']['name'] ) ) {
+            $name = (string) $a['answer']['name'];
+        }
+        if ( '' === $email && ! empty( $a['answer']['email'] ) ) {
+            $email = (string) $a['answer']['email'];
+        }
+    }
+    if ( '' === $email ) {
+        $found = [];
+        foreach ( $answers as $a ) {
+            $v = is_string( $a['answer'] ) ? trim( $a['answer'] ) : '';
+            if ( 'short_answer' === $a['type'] && '' !== $v && is_email( $v ) ) {
+                $found[ strtolower( $v ) ] = $v;
+            }
+        }
+        if ( 1 === count( $found ) ) {
+            $email = (string) reset( $found );
+        }
+    }
+    $email = sanitize_email( str_replace( [ "\r", "\n" ], '', $email ) );
+    return [
+        'name'  => sp_mail_header_name( $name ),
+        'email' => is_email( $email ) ? $email : '',
+    ];
+}
+
+/**
  * Email the people listed under "Email me when someone answers".
+ *
+ * WHY the wording comes from Email Templates: a volunteer has to be able to
+ *      change what their own notice says without touching code. Only the
+ *      message is editable; the reply line and the answers are always added,
+ *      so nobody can edit away whom to write back to.
  */
 function sp_qn_notify( object $item, array $answers, int $uid ): void {
     $to = sp_form_recipient_list( (string) $item->notify_emails );
     if ( ! $to ) {
         return;
     }
-    $who  = $uid ? get_userdata( $uid ) : null;
-    $anon = 'survey' === $item->kind && (int) $item->anonymous;
-    $name = $who ? $who->display_name : '';
-    // A visitor who isn't signed in has usually typed their name into a
-    // Contact details box; "Someone has answered" hides who wrote in.
-    // Never on an anonymous survey, whatever was typed.
-    if ( ! $who && ! $anon ) {
-        foreach ( $answers as $a ) {
-            if ( 'contact' === $a['type'] && ! empty( $a['answer']['name'] ) ) {
-                $name = (string) $a['answer']['name'];
-                break;
-            }
-        }
+    $is_form  = 'form' === $item->kind;
+    $anon     = 'survey' === $item->kind && (int) $item->anonymous;
+    $type     = $is_form ? 'form_answer' : 'survey_answer';
+    $sender   = sp_qn_sender( $item, $answers, $uid );
+    $settings = sp_settings();
+
+    if ( '' !== $sender['name'] ) {
+        $shown_name = $sender['name'];
+    } elseif ( $anon ) {
+        $shown_name = __( 'an anonymous respondent', 'societypress' );
+    } else {
+        $shown_name = __( 'a visitor', 'societypress' );
     }
-    $html = '<p>' . esc_html( '' !== $name
-        ? sprintf( /* translators: %s: person's name */ __( '%s has answered.', 'societypress' ), $name )
-        : ( $anon ? __( 'Someone has answered (this survey is anonymous).', 'societypress' ) : __( 'Someone has answered.', 'societypress' ) ) ) . '</p>';
+    $tags = [
+        '{{name}}'              => $shown_name,
+        '{{email}}'             => $sender['email'],
+        '{{form_title}}'        => (string) $item->title,
+        '{{organization_name}}' => trim( (string) ( $settings['organization_name'] ?? '' ) ) ?: get_bloginfo( 'name' ),
+        '{{site_url}}'          => home_url(),
+    ];
+
+    $subject = trim( (string) ( $settings[ $type . '_subject' ] ?? '' ) ) ?: sp_get_default_email_subject( $type );
+    $subject = str_replace( [ "\r", "\n" ], ' ', str_replace( array_keys( $tags ), array_values( $tags ), $subject ) );
+
+    // Tag values are what a visitor typed, so they are escaped before they
+    // go into the HTML; the template itself was already filtered on save.
+    $intro = trim( (string) ( $settings[ 'email_template_' . $type ] ?? '' ) ) ?: sp_get_default_email_template( $type );
+    $html  = wp_kses_post( str_replace( array_keys( $tags ), array_map( 'esc_html', array_values( $tags ) ), $intro ) );
+
+    $reply = $is_form && '' !== $sender['email'];
+    if ( $reply ) {
+        $line = '' !== $sender['name']
+            /* translators: 1: person's name, 2: their email address */
+            ? sprintf( __( 'Press Reply to answer %1$s at %2$s.', 'societypress' ), $sender['name'], $sender['email'] )
+            /* translators: %s: email address */
+            : sprintf( __( 'Press Reply to answer them at %s.', 'societypress' ), $sender['email'] );
+        $html .= '<p><strong>' . esc_html( $line ) . '</strong></p>';
+    } elseif ( $is_form ) {
+        $html .= '<p><strong>' . esc_html__( 'They didn\'t leave an email address, so Reply won\'t reach them.', 'societypress' ) . '</strong></p>';
+    }
+
     $html .= '<table cellpadding="6" style="border-collapse:collapse;width:100%;">';
     foreach ( $answers as $a ) {
         $html .= '<tr><td style="border-bottom:1px solid #eee;font-weight:600;vertical-align:top;">' . esc_html( $a['prompt'] ) . '</td><td style="border-bottom:1px solid #eee;">' . nl2br( esc_html( sp_qn_answer_text( $a['type'], $a['answer'] ) ) ) . '</td></tr>';
     }
     $html .= '</table>';
-    /* translators: %s: form or survey title */
-    $subject = sprintf( __( 'New answer: %s', 'societypress' ), $item->title );
+
     $headers = [];
-    if ( $who && ! empty( $who->user_email ) && 'form' === $item->kind ) {
-        $headers[] = 'Reply-To: ' . $who->display_name . ' <' . $who->user_email . '>';
+    if ( $reply ) {
+        $headers[] = 'Reply-To: ' . ( '' !== $sender['name'] ? $sender['name'] . ' <' . $sender['email'] . '>' : $sender['email'] );
     }
     add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
     foreach ( $to as $addr ) {
-        wp_mail( $addr, $subject, sp_build_email_html( $item->title, $html ), $headers );
+        // WHY personal when there's a Reply-To: the footer would otherwise
+        // say "Please do not reply", right under a line telling them to.
+        wp_mail( $addr, $subject, sp_build_email_html( (string) $item->title, $html, '', $reply ), $headers );
     }
     remove_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
 }

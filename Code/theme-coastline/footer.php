@@ -92,6 +92,13 @@
         <!-- Bottom bar: copyright line -->
         <div class="coastline-footer-bottom">
             <p>&copy; <?php echo esc_html( wp_date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?>. <?php esc_html_e( 'All rights reserved.', 'coastline' ); ?></p>
+            <?php
+            // Plugin-owned credit; empty when the society has switched it off.
+            $sp_credit = function_exists( 'sp_powered_by_html' ) ? sp_powered_by_html() : '';
+            if ( $sp_credit ) :
+            ?>
+            <p class="coastline-powered-by"><?php echo $sp_credit; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in the helper. ?></p>
+            <?php endif; ?>
         </div>
 
     </footer>

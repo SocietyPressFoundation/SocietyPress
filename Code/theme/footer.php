@@ -138,6 +138,13 @@ $org_phone   = $sp['organization_phone']   ?? '';
                 &copy; <?php echo wp_date( 'Y' ); ?> <?php echo esc_html( $org_name ); ?>.
                 <?php esc_html_e( 'All rights reserved.', 'societypress' ); ?>
             </p>
+            <?php
+            // Plugin-owned credit; empty when the society has switched it off.
+            $sp_credit = function_exists( 'sp_powered_by_html' ) ? sp_powered_by_html() : '';
+            if ( $sp_credit ) :
+            ?>
+            <p class="footer-powered-by"><?php echo $sp_credit; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in the helper. ?></p>
+            <?php endif; ?>
         </div>
     </footer>
 

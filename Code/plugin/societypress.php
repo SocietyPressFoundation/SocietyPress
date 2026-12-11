@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.217
+ * Version:     1.5.218
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.217' );
+define( 'SOCIETYPRESS_VERSION', '1.5.218' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -11090,6 +11090,50 @@ function sp_admin_bar_hidden(): bool {
     $sp = sp_settings();
 
     return empty( $sp['website_show_admin_bar'] );
+}
+
+/**
+ * Whether this site is one we host on societypress.net.
+ *
+ * WHY a wp-config constant rather than a setting: hosting provisioning writes
+ * it into wp-config.php, which no society volunteer ever sees or edits. A
+ * setting in the database could be switched off from the admin, and the
+ * credit line is part of the hosting terms.
+ */
+function sp_is_hosted_site(): bool {
+    return defined( 'SOCIETYPRESS_HOSTED' ) && SOCIETYPRESS_HOSTED;
+}
+
+/**
+ * The "Powered by SocietyPress" footer credit, or an empty string when the
+ * society has switched it off.
+ *
+ * WHY one helper that every theme calls: the parent and all five child themes
+ * each have their own footer, and three of them used to hard-code the line
+ * while two had none. One source keeps the wording, the link and the on/off
+ * switch identical everywhere; each theme only wraps it in its own markup.
+ *
+ * WHY nofollow: the same link in the footer of every society's site is what
+ * search engines treat as link spam, which would count against societypress.net
+ * itself. The point of the line is being seen, not search ranking.
+ *
+ * WHY the wording is not editable: this is our credit, not the society's
+ * content. They get an on/off switch (Settings → Website), never the text.
+ */
+function sp_powered_by_html(): string {
+    $sp = sp_settings();
+
+    // Missing key means on, so sites set up before this setting existed show it.
+    $enabled = sp_is_hosted_site() || ! isset( $sp['website_powered_by'] ) || ! empty( $sp['website_powered_by'] );
+    if ( ! $enabled ) {
+        return '';
+    }
+
+    return sprintf(
+        /* translators: %s: SocietyPress, linked to the SocietyPress website */
+        esc_html__( 'Powered by %s', 'societypress' ),
+        '<a href="https://societypress.net" rel="nofollow"><strong>SocietyPress</strong></a>'
+    );
 }
 
 /*
@@ -34729,6 +34773,30 @@ add_action( 'admin_init', function () {
         'sp_website_section'
     );
 
+    // --- "Powered by SocietyPress" footer credit ---
+    // WHY hidden on hosted sites: the credit is part of the hosting terms
+    // there, so a switch that does nothing would only confuse.
+    if ( ! sp_is_hosted_site() ) {
+        add_settings_field(
+            'website_powered_by',
+            __( 'Footer Credit', 'societypress' ),
+            function () {
+                $settings = sp_settings();
+                $checked  = ! isset( $settings['website_powered_by'] ) || ! empty( $settings['website_powered_by'] );
+
+                echo '<input type="hidden" name="societypress_settings[website_powered_by]" value="0">';
+                printf(
+                    '<label><input type="checkbox" name="societypress_settings[website_powered_by]" value="1" %s> '
+                    . esc_html__( 'Show "Powered by SocietyPress" at the bottom of every page', 'societypress' ) . '</label>',
+                    checked( $checked, true, false )
+                );
+                echo '<p class="description">' . esc_html__( 'A small line next to your copyright notice that tells visitors what runs your site. It helps other societies find SocietyPress. Untick it to remove the line.', 'societypress' ) . '</p>';
+            },
+            'sp-settings-website',
+            'sp_website_section'
+        );
+    }
+
     // --- Social Media Links ---
     // WHY on the Website tab: Social links are site-wide branding, not
     // org-specific contact info. They control what shows in the header,
@@ -36918,6 +36986,7 @@ function sp_sanitize_settings( array $input ): array {
         // Website
         'website_require_login'   => fn() => ! empty( $input['website_require_login'] ) ? 1 : 0,
         'website_show_admin_bar'  => fn() => ! empty( $input['website_show_admin_bar'] ) ? 1 : 0,
+        'website_powered_by'      => fn() => ! empty( $input['website_powered_by'] ) ? 1 : 0,
         'social_facebook'         => fn() => esc_url_raw( $input['social_facebook'] ?? '' ),
         'social_youtube'          => fn() => esc_url_raw( $input['social_youtube'] ?? '' ),
         'social_instagram'        => fn() => esc_url_raw( $input['social_instagram'] ?? '' ),
@@ -37222,7 +37291,7 @@ function sp_sanitize_settings( array $input ): array {
     // Website page — signature: website_require_login hidden field is always present
     if ( array_key_exists( 'website_require_login', $input ) ) {
         $page_keys = array_merge( $page_keys, [
-            'website_require_login', 'website_show_admin_bar',
+            'website_require_login', 'website_show_admin_bar', 'website_powered_by',
             'social_facebook', 'social_youtube', 'social_instagram',
             'social_tiktok', 'social_x',
             'breadcrumbs_enabled', 'breadcrumb_home_label', 'breadcrumb_separator',
@@ -44520,7 +44589,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44528,7 +44597,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44536,7 +44605,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44544,7 +44613,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44552,7 +44621,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.217',
+            'version'     => '1.5.218',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

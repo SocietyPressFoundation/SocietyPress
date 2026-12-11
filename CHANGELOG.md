@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.218] — 2026-12-11
+
+**"Powered by SocietyPress" in every footer, with an off switch.** All six themes now show the same small credit line beside the copyright notice, the same size as that notice, with SocietyPress in bold and linking to societypress.net. Before, three themes showed it with no way to turn it off and three didn't show it at all. A society can now untick it under Settings → Website → Footer Credit. Sites set up before this change show it until someone unticks it.
+
 ## [1.5.217] — 2026-12-08
 
 **No more look-alike library locations.** A double space inside a Physical Location in an import file (say "NORTH  CAROLINA") no longer creates a second entry that looks just like "NORTH CAROLINA" in the location list.

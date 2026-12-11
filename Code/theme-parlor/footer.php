@@ -110,16 +110,13 @@
              "end of page" signal. Standard pattern for organizational sites. -->
         <div class="parlor-footer-bottom">
             <p>&copy; <?php echo esc_html( wp_date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?>. <?php esc_html_e( 'All rights reserved.', 'parlor' ); ?></p>
-            <p class="parlor-powered-by"><?php
-                echo wp_kses(
-                    sprintf(
-                        /* translators: %s: SocietyPress link */
-                        __( 'Powered by %s', 'parlor' ),
-                        '<a href="https://societypress.net">SocietyPress</a>'
-                    ),
-                    [ 'a' => [ 'href' => [] ] ]
-                );
-            ?></p>
+            <?php
+            // Plugin-owned credit; empty when the society has switched it off.
+            $sp_credit = function_exists( 'sp_powered_by_html' ) ? sp_powered_by_html() : '';
+            if ( $sp_credit ) :
+            ?>
+            <p class="parlor-powered-by"><?php echo $sp_credit; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in the helper. ?></p>
+            <?php endif; ?>
         </div>
 
     </footer>

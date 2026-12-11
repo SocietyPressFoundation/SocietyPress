@@ -132,15 +132,13 @@
                     <?php bloginfo( 'name' ); ?>.
                     <?php esc_html_e( 'All rights reserved.', 'heritage' ); ?>
                 </span>
-                <span>
-                    <?php
-                    echo wp_kses(
-                        /* translators: %s: SocietyPress link */
-                        sprintf( __( 'Powered by %s', 'heritage' ), '<a href="https://societypress.net">SocietyPress</a>' ),
-                        [ 'a' => [ 'href' => [] ] ]
-                    );
-                    ?>
-                </span>
+                <?php
+                // Plugin-owned credit; empty when the society has switched it off.
+                $sp_credit = function_exists( 'sp_powered_by_html' ) ? sp_powered_by_html() : '';
+                if ( $sp_credit ) :
+                ?>
+                <span><?php echo $sp_credit; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in the helper. ?></span>
+                <?php endif; ?>
             </div>
         </div>
 

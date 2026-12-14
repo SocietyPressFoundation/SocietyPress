@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.220
+ * Version:     1.5.221
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.220' );
+define( 'SOCIETYPRESS_VERSION', '1.5.221' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -243,6 +243,8 @@ register_activation_hook( __FILE__, function () {
     //      surviving rows must be upgraded to libsodium ciphertext before
     //      the next read or they'll fail to decrypt.
     sp_maybe_migrate_noenc_members();
+
+    sp_maybe_remove_wp_starter_widgets();
 
     // Set a transient to trigger the setup wizard redirect on first admin visit.
     // WHY: We can't redirect during activation (headers already sent), so we
@@ -5294,6 +5296,7 @@ add_action( 'admin_init', function () {
 
     if ( $stored_version !== SOCIETYPRESS_VERSION ) {
         sp_create_tables();
+        sp_maybe_remove_wp_starter_widgets();
         sp_maybe_seed_default_tiers();
         sp_maybe_seed_event_categories();
         sp_maybe_create_newsletter_category();
@@ -6429,6 +6432,52 @@ function sp_maybe_migrate_encrypt_contacts(): void {
     }
 
     update_option( 'sp_contacts_encrypted', 1, true );
+}
+
+/**
+ * One-time cleanup: take WordPress's own starter widgets out of the sidebars.
+ *
+ * WHY: every WordPress install arrives with Search, Recent Posts, Recent
+ *      Comments, Archives and Categories in the first sidebar. On a society
+ *      site they show up beside every news item, and Recent Comments lists
+ *      comments from unrelated posts, which reads as a mistake. SocietyPress
+ *      news has comments off, so none of the five earns its place by default.
+ *
+ * Only a widget that still matches WordPress's starter content exactly is
+ * removed; one a society has edited, or added for itself, stays. The headings
+ * are matched loosely because WordPress writes them in the site's language.
+ *
+ * Idempotent: guarded by the `sp_starter_widgets_removed` option.
+ */
+function sp_maybe_remove_wp_starter_widgets(): void {
+    if ( get_option( 'sp_starter_widgets_removed' ) ) {
+        return;
+    }
+
+    $blocks  = get_option( 'widget_block', [] );
+    $sidebars = get_option( 'sidebars_widgets', [] );
+    $starter  = '#^(<!-- wp:search /-->|<!-- wp:group --><div class="wp-block-group"><!-- wp:heading --><h2>[^<]*</h2><!-- /wp:heading --><!-- wp:(latest-posts|latest-comments \{"displayAvatar":false,"displayDate":false,"displayExcerpt":false\}|archives|categories) /--></div><!-- /wp:group -->)$#';
+
+    if ( is_array( $blocks ) && is_array( $sidebars ) ) {
+        $removed = [];
+        foreach ( $blocks as $num => $instance ) {
+            if ( is_int( $num ) && isset( $instance['content'] ) && preg_match( $starter, (string) $instance['content'] ) ) {
+                $removed[] = 'block-' . $num;
+                unset( $blocks[ $num ] );
+            }
+        }
+        if ( $removed ) {
+            foreach ( $sidebars as $area => $ids ) {
+                if ( is_array( $ids ) ) {
+                    $sidebars[ $area ] = array_values( array_diff( $ids, $removed ) );
+                }
+            }
+            update_option( 'widget_block', $blocks );
+            update_option( 'sidebars_widgets', $sidebars );
+        }
+    }
+
+    update_option( 'sp_starter_widgets_removed', 1, true );
 }
 
 /**
@@ -44589,7 +44638,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.220',
+            'version'     => '1.5.221',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44597,7 +44646,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.220',
+            'version'     => '1.5.221',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44605,7 +44654,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.220',
+            'version'     => '1.5.221',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44613,7 +44662,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.220',
+            'version'     => '1.5.221',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44621,7 +44670,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.220',
+            'version'     => '1.5.221',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

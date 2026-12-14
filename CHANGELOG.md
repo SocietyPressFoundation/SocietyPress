@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.221] — 2026-12-14
+
+**No more stray comments beside the news.** Every WordPress site starts with five widgets in its sidebar: Search, Recent Posts, Recent Comments, Archives and Categories. On a society site they showed up next to every news item, and Recent Comments listed comments from unrelated posts. SocietyPress now removes those five starter widgets once, on new and existing sites. It only removes widgets nobody has changed, so anything a society added or edited stays.
+
 ## [1.5.220] — 2026-12-14
 
 **Find and sort books by accession number.** The library's volunteer book list now has an Accession # column. Click its heading to sort by it, or type an accession number in the search box to find the book. Plain numbers sort in number order (9 before 10), and prefixed ones like EB9 and EB12 come after them in the same order. Export CSV follows the same search, so a run of new accession numbers can go straight out for book labels.

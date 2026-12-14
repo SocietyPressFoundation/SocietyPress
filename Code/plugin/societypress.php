@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.219
+ * Version:     1.5.220
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.219' );
+define( 'SOCIETYPRESS_VERSION', '1.5.220' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44589,7 +44589,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.219',
+            'version'     => '1.5.220',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44597,7 +44597,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.219',
+            'version'     => '1.5.220',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44605,7 +44605,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.219',
+            'version'     => '1.5.220',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44613,7 +44613,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.219',
+            'version'     => '1.5.220',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44621,7 +44621,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.219',
+            'version'     => '1.5.220',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -84867,7 +84867,7 @@ function sp_render_library_catalog_page(): void {
     if ( $search ) {
         $clause = sp_like_terms_clause(
             $search,
-            [ 'li.title', 'li.author', 'li.call_number', 'li.subject', 'li.surname' ]
+            [ 'li.title', 'li.author', 'li.call_number', 'li.acquisition_number', 'li.subject', 'li.surname' ]
         );
         if ( $clause !== '' ) {
             $where[] = $clause;
@@ -84920,7 +84920,7 @@ function sp_render_library_catalog_page(): void {
     $acq_years       = $wpdb->get_col( "SELECT DISTINCT acq_year FROM {$prefix}library_items WHERE acq_year > 0 ORDER BY acq_year DESC" );
 
     // Sorting
-    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'pub_year', 'acq_code', 'acq_date' ];
+    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'acquisition_number', 'pub_year', 'acq_code', 'acq_date' ];
     $orderby = isset( $_GET['orderby'] ) && in_array( $_GET['orderby'], $allowed_orderby, true )
              ? 'li.' . $_GET['orderby']
              : 'li.title';
@@ -84932,6 +84932,16 @@ function sp_render_library_catalog_page(): void {
         //      Undated items sink to the bottom in both directions, so sorting
         //      newest-first shows the newest additions rather than blanks.
         $order_sql = "( li.acq_year IS NULL OR li.acq_year = 0 ) ASC, li.acq_year {$order}, li.acq_month {$order}, li.acq_day {$order}";
+    }
+    if ( $orderby === 'li.acquisition_number' ) {
+        // WHY not a plain text sort: that puts 10 before 9. Sorting shorter
+        //      before longer, then alphabetically, puts 9 before 10 and EB9
+        //      before EB12 — without REGEXP_REPLACE, which older MySQL lacks.
+        //      Blank numbers sink to the bottom either way.
+        //      Plain numbers come first so "EB9" doesn't land among the 100s.
+        $order_sql = "( li.acquisition_number IS NULL OR li.acquisition_number = '' ) ASC, "
+            . "( li.acquisition_number REGEXP '^[0-9]+$' ) DESC, "
+            . "CHAR_LENGTH( li.acquisition_number ) {$order}, li.acquisition_number {$order}";
     }
 
     // Read per-page from settings (same setting the directory uses)
@@ -85284,6 +85294,7 @@ function sp_render_library_catalog_page(): void {
                     <th scope="col"><?php echo $sort_link( 'author', __( 'Author', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'media_type', __( 'Type', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'call_number', __( 'Call #', 'societypress' ) ); ?></th>
+                    <th scope="col"><?php echo $sort_link( 'acquisition_number', __( 'Accession #', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'shelf_location', __( 'Location', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'pub_year', __( 'Year', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'acq_code', __( 'How Acquired', 'societypress' ) ); ?></th>
@@ -85292,7 +85303,7 @@ function sp_render_library_catalog_page(): void {
             </thead>
             <tbody>
                 <?php if ( empty( $items ) ) : ?>
-                    <tr><td colspan="9"><?php echo sp_arthur_empty_list( 'librarian' ); ?><?php esc_html_e( 'No items found.', 'societypress' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-item-edit' ) ); ?>"><?php esc_html_e( 'Add your first catalog item', 'societypress' ); ?></a>.</td></tr>
+                    <tr><td colspan="10"><?php echo sp_arthur_empty_list( 'librarian' ); ?><?php esc_html_e( 'No items found.', 'societypress' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-item-edit' ) ); ?>"><?php esc_html_e( 'Add your first catalog item', 'societypress' ); ?></a>.</td></tr>
                 <?php else : ?>
                     <?php foreach ( $items as $item ) :
                         $edit_url   = add_query_arg( [ 'page' => 'sp-library-item-edit', 'item_id' => (int) $item->id, 'sp_return' => rawurlencode( $list_url ) ], admin_url( 'admin.php' ) );
@@ -85317,6 +85328,7 @@ function sp_render_library_catalog_page(): void {
                             <td><?php echo esc_html( $item->author ?: '—' ); ?></td>
                             <td><?php echo esc_html( sp_library_display_values( (string) ( $item->media_type ?? '' ), 'media_type' ) ?: '—' ); ?></td>
                             <td><?php echo esc_html( $item->call_number ?: '—' ); ?></td>
+                            <td><?php echo esc_html( $item->acquisition_number ?: '—' ); ?></td>
                             <td><?php echo esc_html( $item->shelf_location ?: '—' ); ?></td>
                             <td><?php echo esc_html( $item->pub_year ?: '—' ); ?></td>
                             <td><?php echo esc_html( $item->acq_code ?: '—' ); ?></td>
@@ -100865,7 +100877,7 @@ function sp_ajax_export_library(): void {
     if ( $search ) {
         $clause = sp_like_terms_clause(
             $search,
-            [ 'li.title', 'li.author', 'li.call_number', 'li.subject', 'li.surname' ]
+            [ 'li.title', 'li.author', 'li.call_number', 'li.acquisition_number', 'li.subject', 'li.surname' ]
         );
         if ( $clause !== '' ) {
             $where[] = $clause;

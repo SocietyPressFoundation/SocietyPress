@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.220] — 2026-12-14
+
+**Find and sort books by accession number.** The library's volunteer book list now has an Accession # column. Click its heading to sort by it, or type an accession number in the search box to find the book. Plain numbers sort in number order (9 before 10), and prefixed ones like EB9 and EB12 come after them in the same order. Export CSV follows the same search, so a run of new accession numbers can go straight out for book labels.
+
 ## [1.5.219] — 2026-12-14
 
 **Search the library by place.** The public catalog has a new Location tab after Subject, and a Location dropdown takes the place of the Sources dropdown. Most people never cared whether a book was a gift or a purchase, but they do want to know whether it covers Texas or Germany. Keyword searches now look at a book's location too. Popular Subjects are listed in ABC order, and "Clear all" is bigger and bold so nobody leaves an old search running by mistake.

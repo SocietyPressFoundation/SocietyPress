@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.222] — 2026-12-14
+
+**Email people, organizations, or both.** On the Send Email screen you can now choose who an email goes to: "People and organizations" (the default, which works as before), "People only" or "Organizations only". Libraries and other societies that hold memberships can be left off a picnic invitation, or sent a dues notice on their own. The choice works with All members, Renewal due, Recently joined and Birthday month, and you can combine it with the tier limit.
+
 ## [1.5.221] — 2026-12-14
 
 **No more stray comments beside the news.** Every WordPress site starts with five widgets in its sidebar: Search, Recent Posts, Recent Comments, Archives and Categories. On a society site they showed up next to every news item, and Recent Comments listed comments from unrelated posts. SocietyPress now removes those five starter widgets once, on new and existing sites. It only removes widgets nobody has changed, so anything a society added or edited stays.

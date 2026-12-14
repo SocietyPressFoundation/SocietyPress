@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.221
+ * Version:     1.5.222
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.221' );
+define( 'SOCIETYPRESS_VERSION', '1.5.222' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44638,7 +44638,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.221',
+            'version'     => '1.5.222',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44646,7 +44646,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.221',
+            'version'     => '1.5.222',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44654,7 +44654,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.221',
+            'version'     => '1.5.222',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44662,7 +44662,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.221',
+            'version'     => '1.5.222',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44670,7 +44670,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.221',
+            'version'     => '1.5.222',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -95788,6 +95788,19 @@ function sp_handle_blast_compose_post(): void {
             }
         }
 
+        // People only / organizations only, layered on the same audiences as
+        // the tier limit. Libraries and other societies on the rolls don't
+        // want the picnic invitation; a dues notice may go to them alone.
+        $member_kind = sanitize_key( wp_unslash( $_POST['member_kind'] ?? '' ) );
+        if (
+            in_array( $member_kind, [ 'individual', 'organization' ], true )
+            && in_array( $recipient_type, [ 'all_members', 'renewal_due', 'recently_joined', 'birthday_month' ], true )
+        ) {
+            $kind_filter                = $recipient_filter ? (array) json_decode( $recipient_filter, true ) : [];
+            $kind_filter['member_kind'] = $member_kind;
+            $recipient_filter           = wp_json_encode( $kind_filter );
+        }
+
         // Count recipients (honoring the opt-out override for critical notices)
         $total_recipients = sp_blast_count_recipients( $recipient_type, $recipient_filter, (bool) $override_optout );
 
@@ -95946,6 +95959,7 @@ function sp_render_blast_email_compose_page(): void {
     $selected_groups  = [];
     $selected_tiers   = [];
     $selected_members = [];
+    $selected_kind    = '';
     $recipient_type   = $blast->recipient_type ?? 'all_members';
 
     if ( $blast && ! empty( $blast->recipient_filter ) ) {
@@ -95953,6 +95967,7 @@ function sp_render_blast_email_compose_page(): void {
         $selected_groups  = $filter_data['group_ids'] ?? [];
         $selected_tiers   = $filter_data['tier_ids'] ?? [];
         $selected_members = $filter_data['user_ids'] ?? [];
+        $selected_kind    = $filter_data['member_kind'] ?? '';
     }
 
     // Arriving from the Members list's "Email selected": the ticked people
@@ -96172,6 +96187,21 @@ function sp_render_blast_email_compose_page(): void {
                         $show_tier_limit = in_array( $recipient_type, $sp_limit_types, true );
                         ?>
                         <div id="sp-blast-tier-limit" class="sp-blast-tier-limit" style="margin: 8px 0 4px;<?php echo $show_tier_limit ? '' : 'display:none;'; ?>">
+                            <strong class="sp-blast-tier-limit-label"><?php esc_html_e( 'Send to:', 'societypress' ); ?></strong>
+                            <div class="sp-blast-tier-limit-boxes">
+                                <?php
+                                $sp_kinds = [
+                                    ''             => __( 'People and organizations', 'societypress' ),
+                                    'individual'   => __( 'People only', 'societypress' ),
+                                    'organization' => __( 'Organizations only', 'societypress' ),
+                                ];
+                                foreach ( $sp_kinds as $kind_value => $kind_label ) : ?>
+                                    <label class="sp-blast-check-label">
+                                        <input type="radio" name="member_kind" value="<?php echo esc_attr( $kind_value ); ?>" <?php checked( $show_tier_limit ? $selected_kind : '', $kind_value ); ?>>
+                                        <?php echo esc_html( $kind_label ); ?>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
                             <strong class="sp-blast-tier-limit-label"><?php esc_html_e( 'Optionally limit to membership tier(s):', 'societypress' ); ?></strong>
                             <div class="sp-blast-tier-limit-boxes" style="margin: 4px 0 0 4px;">
                                 <?php foreach ( $tiers as $t ) : ?>
@@ -96823,6 +96853,23 @@ function sp_blast_tier_clause( ?string $recipient_filter ): string {
         return '';
     }
     $filter = json_decode( $recipient_filter, true );
+    // People only / organizations only. Fixed values, so safe to inline.
+    $kind_sql = '';
+    if ( ( $filter['member_kind'] ?? '' ) === 'organization' ) {
+        $kind_sql = " AND m.member_type = 'organization'";
+    } elseif ( ( $filter['member_kind'] ?? '' ) === 'individual' ) {
+        $kind_sql = " AND m.member_type <> 'organization'";
+    }
+    return $kind_sql . sp_blast_tier_ids_clause( $filter );
+}
+
+/**
+ * The tier half of sp_blast_tier_clause().
+ *
+ * @param mixed $filter Decoded recipient filter.
+ * @return string SQL fragment beginning with " AND ", or ''.
+ */
+function sp_blast_tier_ids_clause( $filter ): string {
     if ( empty( $filter['tier_ids'] ) || ! is_array( $filter['tier_ids'] ) ) {
         return '';
     }

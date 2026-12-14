@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.218
+ * Version:     1.5.219
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.218' );
+define( 'SOCIETYPRESS_VERSION', '1.5.219' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -2056,7 +2056,7 @@ function sp_create_tables(): void {
         category_id         BIGINT(20) UNSIGNED NULL,
         shelf_location      VARCHAR(100)        NULL,
         geographic_location VARCHAR(200)        NULL,
-        acquisition_number  INT UNSIGNED        NULL,
+        acquisition_number  VARCHAR(30)         NULL,
         acq_year            SMALLINT UNSIGNED   NULL,
         acq_month           TINYINT UNSIGNED    NULL,
         acq_day             TINYINT UNSIGNED    NULL,
@@ -44589,7 +44589,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.218',
+            'version'     => '1.5.219',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44597,7 +44597,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.218',
+            'version'     => '1.5.219',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44605,7 +44605,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.218',
+            'version'     => '1.5.219',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44613,7 +44613,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.218',
+            'version'     => '1.5.219',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44621,7 +44621,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.218',
+            'version'     => '1.5.219',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -79071,11 +79071,12 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
     $media_filter = isset( $_GET['sp_lib_media'] ) ? sanitize_text_field( wp_unslash( $_GET['sp_lib_media'] ) ) : '';
     $subj_filter  = isset( $_GET['sp_lib_subject'] ) ? sanitize_text_field( wp_unslash( $_GET['sp_lib_subject'] ) ) : '';
     $acq_filter   = isset( $_GET['sp_lib_acq'] ) ? sanitize_text_field( wp_unslash( $_GET['sp_lib_acq'] ) ) : '';
+    $loc_filter   = isset( $_GET['sp_lib_loc'] ) ? sanitize_text_field( wp_unslash( $_GET['sp_lib_loc'] ) ) : '';
     $sort_by      = isset( $_GET['sp_lib_sort'] ) ? sanitize_text_field( wp_unslash( $_GET['sp_lib_sort'] ) ) : 'title';
     $page_num     = max( 1, absint( $_GET['sp_lib_pg'] ?? 1 ) );
 
     // Validate search field tab
-    $allowed_fields = [ 'keyword', 'title', 'author', 'subject', 'call_number' ];
+    $allowed_fields = [ 'keyword', 'title', 'author', 'subject', 'location', 'call_number' ];
     if ( ! in_array( $search_field, $allowed_fields, true ) ) {
         $search_field = 'keyword';
     }
@@ -79108,8 +79109,9 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             'title'       => [ 'li.title' ],
             'author'      => [ 'li.author' ],
             'subject'     => [ 'li.subject' ],
+            'location'    => [ 'li.geographic_location' ],
             'call_number' => [ 'li.call_number' ],
-            'keyword'     => [ 'li.title', 'li.author', 'li.call_number', 'li.subject', 'li.surname', 'li.description' ],
+            'keyword'     => [ 'li.title', 'li.author', 'li.call_number', 'li.subject', 'li.geographic_location', 'li.surname', 'li.description' ],
         ];
         $clause = sp_like_terms_clause( $search, $search_columns[ $search_field ] ?? $search_columns['keyword'] );
         if ( $clause !== '' ) {
@@ -79127,17 +79129,25 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
     if ( $acq_filter ) {
         $where[] = $wpdb->prepare( 'li.acq_code = %s', $acq_filter );
     }
+    if ( $loc_filter ) {
+        $where[] = sp_library_value_match_sql( 'li.geographic_location', $loc_filter );
+    }
     $where_sql = implode( ' AND ', $where );
 
     // ---- Detect whether any search/filter is active ----
     // WHY: When the user hasn't searched or filtered yet, we show the full landing
     //      page experience (stats, browse cards, subjects). Once they've drilled in,
     //      those sections collapse so results get the spotlight.
-    $has_active_filter = ( $search || $media_filter || $subj_filter || $acq_filter );
+    $has_active_filter = ( $search || $media_filter || $subj_filter || $acq_filter || $loc_filter );
 
     // ---- Get dropdown values (always from full catalog, not filtered) ----
     $media_types = $wpdb->get_col( "SELECT DISTINCT media_type FROM {$prefix}library_items WHERE media_type IS NOT NULL AND media_type != '' ORDER BY media_type ASC" );
-    $acq_codes   = $wpdb->get_col( "SELECT DISTINCT acq_code FROM {$prefix}library_items WHERE acq_code IS NOT NULL AND acq_code != '' ORDER BY acq_code ASC" );
+    // WHY locations rather than acquisition sources: how a book reached the
+    //      shelf (gift, purchase, donation) is the library's bookkeeping, not
+    //      something a researcher searches by. Where a book is about — Texas,
+    //      Germany, Bexar County — is the first thing a genealogist narrows on.
+    $locations = array_keys( sp_library_value_counts( 'geographic_location', 'geographic_location' ) );
+    natcasesort( $locations );
 
     // ---- Count + fetch results ----
     $offset = ( $page_num - 1 ) * $per_page;
@@ -79447,7 +79457,9 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             .sp-catalog-detail-cover img { max-width: 120px; }
         }
         /* Clear-all filter link */
-        .sp-catalog-clear-link { font-size: 13px; color: #b32d2e; }
+        /* WHY big and bold: a search left standing quietly hides most of the
+           collection, so the way out has to be impossible to miss. */
+        .sp-catalog-clear-link { font-size: 16px; font-weight: 700; color: #b32d2e; }
         /* Sortable column header link — inherits cell color */
         .sp-catalog-sort-link { color: inherit; text-decoration: none; }
         /* Available status — bold weight layered on the utility color class */
@@ -79499,6 +79511,7 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             'title'       => __( 'Title', 'societypress' ),
             'author'      => __( 'Author', 'societypress' ),
             'subject'     => __( 'Subject', 'societypress' ),
+            'location'    => __( 'Location', 'societypress' ),
             'call_number' => __( 'Call Number', 'societypress' ),
         ];
         $tab_placeholders = [
@@ -79506,6 +79519,7 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             'title'       => __( 'Search by title...', 'societypress' ),
             'author'      => __( 'Search by author or editor...', 'societypress' ),
             'subject'     => __( 'Search by subject...', 'societypress' ),
+            'location'    => __( 'Search by place — state, county, country...', 'societypress' ),
             'call_number' => __( 'Search by call number or shelf location...', 'societypress' ),
         ];
 
@@ -79535,7 +79549,7 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
         echo '<form method="get" action="' . esc_url( sp_list_anchor_url( 'sp-catalog' ) ) . '" class="sp-catalog-filter-row" id="' . esc_attr( $uid ) . '-filters">';
         // Everything the page is carrying — the active search among it — comes
         // through; the three selects below supply their own values.
-        sp_carry_query_args( [ 'sp_lib_media', 'sp_lib_acq', 'sp_lib_sort', 'sp_lib_pg' ] );
+        sp_carry_query_args( [ 'sp_lib_media', 'sp_lib_loc', 'sp_lib_sort', 'sp_lib_pg' ] );
 
         // Media type filter
         // WHY the emptiness check: a catalog that carries no media types at all
@@ -79554,13 +79568,13 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             echo '</select>';
         }
 
-        // Acquisition code filter
-        if ( $acq_codes ) {
-            echo '<select name="sp_lib_acq" aria-label="' . esc_attr__( 'Filter by source', 'societypress' ) . '" class="sp-autosubmit">';
-            echo '<option value="">' . esc_html__( 'All Sources', 'societypress' ) . '</option>';
-            foreach ( $acq_codes as $ac ) {
-                $sel = ( $acq_filter === $ac ) ? ' selected' : '';
-                echo '<option value="' . esc_attr( $ac ) . '"' . $sel . '>' . esc_html( $ac ) . '</option>';
+        // Location filter
+        if ( $locations ) {
+            echo '<select name="sp_lib_loc" aria-label="' . esc_attr__( 'Filter by location', 'societypress' ) . '" class="sp-autosubmit">';
+            echo '<option value="">' . esc_html__( 'All Locations', 'societypress' ) . '</option>';
+            foreach ( $locations as $loc ) {
+                $sel = ( $loc_filter === $loc ) ? ' selected' : '';
+                echo '<option value="' . esc_attr( $loc ) . '"' . $sel . '>' . esc_html( $loc ) . '</option>';
             }
             echo '</select>';
         }
@@ -79650,7 +79664,12 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
         if ( $has_subject_browse ) {
             echo '<h3>' . esc_html__( 'Popular Subjects', 'societypress' ) . '</h3>';
             echo '<div class="sp-catalog-subject-cloud">';
-            foreach ( $stats['subject_counts'] as $subj_name => $subj_cnt ) {
+            // WHY sorted here and not in the cache: the cache picks the most
+            //      used subjects, and the reader scans them in ABC order the
+            //      way a library shelves things.
+            $popular_subjects = $stats['subject_counts'];
+            uksort( $popular_subjects, 'strnatcasecmp' );
+            foreach ( $popular_subjects as $subj_name => $subj_cnt ) {
                 $subj_url = add_query_arg( 'sp_lib_subject', $subj_name, $base_catalog_url );
                 echo '<a href="' . esc_url( $subj_url ) . '" class="sp-catalog-subject-tag">';
                 echo esc_html( $subj_name );
@@ -79704,8 +79723,14 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
         $aria_label = sprintf( __( 'Remove %s filter', 'societypress' ), __( 'Source', 'societypress' ) );
         echo '<span class="sp-catalog-active-filter">' . esc_html__( 'Source', 'societypress' ) . ': ' . esc_html( $acq_filter ) . ' <a href="' . esc_url( $remove_url ) . '" aria-label="' . esc_attr( $aria_label ) . '">&times;</a></span>';
     }
+    if ( $loc_filter ) {
+        $remove_url = remove_query_arg( 'sp_lib_loc', $remove_base );
+        /* translators: %s: filter name */
+        $aria_label = sprintf( __( 'Remove %s filter', 'societypress' ), __( 'Location', 'societypress' ) );
+        echo '<span class="sp-catalog-active-filter">' . esc_html__( 'Location', 'societypress' ) . ': ' . esc_html( $loc_filter ) . ' <a href="' . esc_url( $remove_url ) . '" aria-label="' . esc_attr( $aria_label ) . '">&times;</a></span>';
+    }
     if ( $has_active_filter ) {
-        $clear_url = remove_query_arg( [ 'sp_lib_search', 'sp_lib_field', 'sp_lib_media', 'sp_lib_subject', 'sp_lib_acq', 'sp_lib_sort', 'sp_lib_pg' ] );
+        $clear_url = remove_query_arg( [ 'sp_lib_search', 'sp_lib_field', 'sp_lib_media', 'sp_lib_subject', 'sp_lib_acq', 'sp_lib_loc', 'sp_lib_sort', 'sp_lib_pg' ] );
         echo '<a href="' . esc_url( $clear_url ) . '" class="sp-catalog-clear-link">' . esc_html__( 'Clear all', 'societypress' ) . '</a>';
     }
     echo '</div>';
@@ -84808,6 +84833,14 @@ function sp_render_library_catalog_page(): void {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
 
+    // This exact list — search, filters, page — so editing or deleting a book
+    // brings the volunteer back to it instead of to an empty catalog.
+    $list_url = remove_query_arg( 'sp_lib_msg', admin_url( 'admin.php' ) . '?' . ( $_SERVER['QUERY_STRING'] ?? '' ) );
+
+    if ( ( $_GET['sp_lib_msg'] ?? '' ) === 'saved' ) {
+        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Book saved.', 'societypress' ) . '</p></div>';
+    }
+
     // Handle delete
     if ( ( $_POST['action'] ?? '' ) === 'delete' && ! empty( $_POST['item_id'] ) ) {
         $item_id = absint( $_POST['item_id'] );
@@ -85216,7 +85249,7 @@ function sp_render_library_catalog_page(): void {
                 </select>
             </div>
             <?php endif; ?>
-            <input type="submit" class="button" value="<?php echo esc_attr__( 'Filter', 'societypress' ); ?>">
+            <input type="submit" class="button" value="<?php echo esc_attr__( 'Search', 'societypress' ); ?>">
             <?php if ( $search || $media_filter || $shelf_filter || $acq_filter || $year_filter ) : ?>
                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-catalog' ) ); ?>" class="button"><?php esc_html_e( 'Clear', 'societypress' ); ?></a>
             <?php endif; ?>
@@ -85262,7 +85295,7 @@ function sp_render_library_catalog_page(): void {
                     <tr><td colspan="9"><?php echo sp_arthur_empty_list( 'librarian' ); ?><?php esc_html_e( 'No items found.', 'societypress' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-item-edit' ) ); ?>"><?php esc_html_e( 'Add your first catalog item', 'societypress' ); ?></a>.</td></tr>
                 <?php else : ?>
                     <?php foreach ( $items as $item ) :
-                        $edit_url   = admin_url( 'admin.php?page=sp-library-item-edit&item_id=' . $item->id );
+                        $edit_url   = add_query_arg( [ 'page' => 'sp-library-item-edit', 'item_id' => (int) $item->id, 'sp_return' => rawurlencode( $list_url ) ], admin_url( 'admin.php' ) );
                         // delete handled via POST form in row actions
                     ?>
                         <tr>
@@ -85278,7 +85311,7 @@ function sp_render_library_catalog_page(): void {
                                 <?php endif; ?>
                                 <div class="row-actions">
                                     <span><a href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a> | </span>
-                                    <span><form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-catalog' ) ); ?>" class="sp-catalog-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this item?', 'societypress' ) ); ?>"><?php wp_nonce_field( 'sp_delete_library_item_' . $item->id ); ?><input type="hidden" name="action" value="delete"><input type="hidden" name="item_id" value="<?php echo (int) $item->id; ?>"><button type="submit" class="sp-link-btn sp-catalog-delete-btn"><?php esc_html_e( 'Delete', 'societypress' ); ?></button></form></span>
+                                    <span><form method="post" action="<?php echo esc_url( $list_url ); ?>" class="sp-catalog-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this item?', 'societypress' ) ); ?>"><?php wp_nonce_field( 'sp_delete_library_item_' . $item->id ); ?><input type="hidden" name="action" value="delete"><input type="hidden" name="item_id" value="<?php echo (int) $item->id; ?>"><button type="submit" class="sp-link-btn sp-catalog-delete-btn"><?php esc_html_e( 'Delete', 'societypress' ); ?></button></form></span>
                                 </div>
                             </td>
                             <td><?php echo esc_html( $item->author ?: '—' ); ?></td>
@@ -85687,6 +85720,23 @@ add_action( 'admin_post_sp_library_issue_delete', function () {
  *
  * WHY: Add/edit a single library item with all metadata fields.
  */
+/**
+ * Where a cataloger goes when they finish with a book: the list they came
+ * from, with their search and filters still in place.
+ *
+ * WHY: a volunteer working through a series edits book after book from one
+ *      search. Landing on a blank list after each save meant searching again
+ *      every time, or several trips through the browser's back button.
+ */
+function sp_library_list_return_url(): string {
+    $default = admin_url( 'admin.php?page=sp-library-catalog' );
+    $raw     = isset( $_REQUEST['sp_return'] ) ? esc_url_raw( wp_unslash( $_REQUEST['sp_return'] ) ) : '';
+    if ( $raw === '' || strpos( $raw, 'page=sp-library-catalog' ) === false ) {
+        return $default;
+    }
+    return wp_validate_redirect( $raw, $default );
+}
+
 function sp_render_library_item_edit_page(): void {
     global $wpdb;
     $prefix  = $wpdb->prefix . 'sp_';
@@ -85733,7 +85783,9 @@ function sp_render_library_item_edit_page(): void {
                 ( ( $_POST['shelf_location'] ?? '' ) === '__new__' ) ? ( $_POST['shelf_location_new'] ?? '' ) : ( $_POST['shelf_location'] ?? '' )
             ) ) ) ?: null,
             'geographic_location' => sp_library_list_posted_value( 'geographic_location' ) ?: null,
-            'acquisition_number'  => $parse_int( $_POST['acquisition_number'] ?? '' ),
+            // WHY text: eBooks are numbered "EB1234", and other societies
+            //      carry letter prefixes of their own.
+            'acquisition_number'  => mb_substr( sanitize_text_field( wp_unslash( $_POST['acquisition_number'] ?? '' ) ), 0, 30 ) ?: null,
             'acq_year'            => $parse_int( $_POST['acq_year'] ?? '' ),
             'acq_month'           => $parse_int( $_POST['acq_month'] ?? '' ),
             'acq_day'             => $parse_int( $_POST['acq_day'] ?? '' ),
@@ -85750,14 +85802,19 @@ function sp_render_library_item_edit_page(): void {
         if ( ! empty( $data['title'] ) ) {
             if ( $item_id ) {
                 $wpdb->update( $prefix . 'library_items', $data, [ 'id' => $item_id ] );
-                echo '<div class="notice notice-success"><p>' . esc_html__( 'Item updated.', 'societypress' ) . '</p></div>';
             } else {
                 $wpdb->insert( $prefix . 'library_items', $data );
                 $item_id = $wpdb->insert_id;
-                echo '<div class="notice notice-success"><p>' . esc_html__( 'Item added.', 'societypress' ) . '</p></div>';
             }
 
             delete_transient( 'sp_library_catalog_stats' );
+
+            // The page has already started printing, so the trip back to the
+            // list is made in the browser; the link covers a browser without JS.
+            $back = add_query_arg( 'sp_lib_msg', 'saved', sp_library_list_return_url() );
+            echo '<div class="notice notice-success"><p>' . esc_html__( 'Book saved.', 'societypress' ) . ' <a href="' . esc_url( $back ) . '">' . esc_html__( 'Back to your list', 'societypress' ) . '</a></p></div>';
+            echo '<script>window.location.replace(' . wp_json_encode( $back ) . ');</script>';
+            return;
         } else {
             // A title of only spaces gets past the browser's required check.
             echo '<div class="notice notice-error"><p>' . esc_html__( 'Please enter a title. The item was not saved.', 'societypress' ) . '</p></div>';
@@ -85934,11 +85991,12 @@ function sp_render_library_item_edit_page(): void {
     <div class="wrap">
         <form method="post" action="<?php echo esc_url( $form_url ); ?>" class="sp-lib-edit-form">
             <?php wp_nonce_field( 'sp_library_item_save' ); ?>
+            <input type="hidden" name="sp_return" value="<?php echo esc_attr( sp_library_list_return_url() ); ?>">
 
             <div class="sp-lib-edit-header">
                 <h1><?php echo $item ? esc_html__( 'Edit Library Item', 'societypress' ) : esc_html__( 'Add Library Item', 'societypress' ); ?></h1>
                 <div class="sp-lib-edit-actions">
-                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-catalog' ) ); ?>" class="button"><?php esc_html_e( 'Cancel & Close', 'societypress' ); ?></a>
+                    <a href="<?php echo esc_url( sp_library_list_return_url() ); ?>" class="button"><?php esc_html_e( 'Cancel & Close', 'societypress' ); ?></a>
                     <input type="submit" name="sp_save_library_item" class="button button-primary" value="<?php esc_attr_e( 'Save', 'societypress' ); ?>">
                 </div>
             </div>
@@ -86052,7 +86110,7 @@ function sp_render_library_item_edit_page(): void {
                 <table class="form-table" role="presentation">
                     <tr>
                         <th scope="row"><label for="acquisition_number"><?php esc_html_e( 'Number', 'societypress' ); ?></label></th>
-                        <td><input type="number" name="acquisition_number" id="acquisition_number" class="sp-lib-edit-medium-input" value="<?php echo esc_attr( $item->acquisition_number ?? '' ); ?>"></td>
+                        <td><input type="text" name="acquisition_number" id="acquisition_number" class="sp-lib-edit-medium-input" value="<?php echo esc_attr( $item->acquisition_number ?? '' ); ?>"></td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Date', 'societypress' ); ?></th>
@@ -86494,7 +86552,7 @@ function sp_process_library_import( string $file_path, array $field_map ): array
             'lccn'                => mb_substr( $get( $row, 'lccn' ), 0, 20 ) ?: null,
             'shelf_location'      => $shelf ? mb_substr( $shelf, 0, 100 ) : null,
             'geographic_location' => mb_substr( sp_library_join_values( sp_library_split_values( $get( $row, 'geographic_location' ), 'geographic_location' ) ), 0, 200 ) ?: null,
-            'acquisition_number'  => $parse_int( $get( $row, 'acquisition_number' ) ),
+            'acquisition_number'  => mb_substr( trim( (string) $get( $row, 'acquisition_number' ) ), 0, 30 ) ?: null,
             'acq_year'            => $parse_int( $get( $row, 'acq_year' ) ),
             'acq_month'           => $parse_int( $get( $row, 'acq_month' ) ),
             'acq_day'             => $parse_int( $get( $row, 'acq_day' ) ),

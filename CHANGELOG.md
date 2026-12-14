@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.219] — 2026-12-14
+
+**Search the library by place.** The public catalog has a new Location tab after Subject, and a Location dropdown takes the place of the Sources dropdown. Most people never cared whether a book was a gift or a purchase, but they do want to know whether it covers Texas or Germany. Keyword searches now look at a book's location too. Popular Subjects are listed in ABC order, and "Clear all" is bigger and bold so nobody leaves an old search running by mistake.
+
+**eBook numbers like "EB1234" now save.** The Accession Number box on a book's edit screen took digits only, so letter prefixes were lost. It now takes any mix of letters and numbers, and so does the catalog import.
+
+**Saving a book takes you back to your list.** After you save a book, you land on the list you came from, with your search still in place. You no longer have to click the browser's back button several times or search again. Deleting a book also keeps your search, and the volunteer list's "Filter" button now reads "Search".
+
 ## [1.5.218] — 2026-12-11
 
 **"Powered by SocietyPress" in every footer, with an off switch.** All six themes now show the same small credit line beside the copyright notice, the same size as that notice, with SocietyPress in bold and linking to societypress.net. Before, three themes showed it with no way to turn it off and three didn't show it at all. A society can now untick it under Settings → Website → Footer Credit. Sites set up before this change show it until someone unticks it.

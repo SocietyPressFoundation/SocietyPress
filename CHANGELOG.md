@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.223] — 2026-12-15
+
+**Answer help desk tickets from the command line.** Whoever looks after a society's site over SSH could list tickets there but had to open the website to read or answer one. `wp sp-tickets show`, `reply` and `status` now do that. They follow the same rules as the ticket screen, and the person who filed the ticket gets the same email.
+
 ## [1.5.222] — 2026-12-14
 
 **Email people, organizations, or both.** On the Send Email screen you can now choose who an email goes to: "People and organizations" (the default, which works as before), "People only" or "Organizations only". Libraries and other societies that hold memberships can be left off a picnic invitation, or sent a dues notice on their own. The choice works with All members, Renewal due, Recently joined and Birthday month, and you can combine it with the tier limit.

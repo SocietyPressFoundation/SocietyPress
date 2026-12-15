@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.222
+ * Version:     1.5.223
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.222' );
+define( 'SOCIETYPRESS_VERSION', '1.5.223' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -23302,12 +23302,43 @@ add_action( 'admin_post_sp_reply_ticket', function () {
         wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ) );
     }
 
-    $body     = sanitize_textarea_field( wp_unslash( $_POST['body'] ?? '' ) );
-    $reply_id = null;
+    $saved = sp_ticket_save_reply(
+        $ticket,
+        sanitize_textarea_field( wp_unslash( $_POST['body'] ?? '' ) ),
+        sanitize_key( wp_unslash( $_POST['status'] ?? '' ) ),
+        'sp_ticket_files'
+    );
+
+    // WHY: nothing saved means nobody was emailed, and "Sent." would be a lie.
+    wp_safe_redirect( add_query_arg(
+        [ 'page' => 'sp-ticket', 'ticket' => $ticket_id, $saved ? 'sp_replied' : 'sp_unsent' => 1 ],
+        admin_url( 'admin.php' )
+    ) );
+    exit;
+} );
+
+/**
+ * Save a reply, a status change, or both, and tell the other side.
+ *
+ * WHY shared: the ticket screen and the command line both answer tickets. One
+ * path means the same reopening rules and the same email whichever was used.
+ * The caller checks that the current user may touch this ticket.
+ *
+ * @param object $ticket       Row from sp_tickets.
+ * @param string $body         Sanitized reply text, may be empty.
+ * @param string $status       Status slug to move to, or empty to leave it.
+ * @param string $upload_field Name of the form's file field, empty if none.
+ * @return bool False when there was nothing to save.
+ */
+function sp_ticket_save_reply( object $ticket, string $body, string $status, string $upload_field = '' ): bool {
+    global $wpdb;
+
+    $ticket_id = (int) $ticket->id;
+    $reply_id  = null;
 
     // A screenshot on its own is a contribution to the conversation, so an
     // empty box with a file attached still makes a reply to hang it on.
-    $has_files = ! empty( $_FILES['sp_ticket_files']['name'][0] ?? '' );
+    $has_files = $upload_field !== '' && ! empty( $_FILES[ $upload_field ]['name'][0] ?? '' );
 
     if ( $body !== '' || $has_files ) {
         $wpdb->insert( $wpdb->prefix . 'sp_ticket_replies', [
@@ -23320,8 +23351,8 @@ add_action( 'admin_post_sp_reply_ticket', function () {
     }
 
     $refused = [];
-    if ( $reply_id ) {
-        $kept = sp_ticket_store_uploads( $ticket_id, $reply_id, 'sp_ticket_files', $refused );
+    if ( $reply_id && $upload_field !== '' ) {
+        $kept = sp_ticket_store_uploads( $ticket_id, $reply_id, $upload_field, $refused );
 
         // WHY: the reply row existed only to hold the files. If none of them
         // made it, an empty reply is noise in the thread and would email the
@@ -23331,12 +23362,14 @@ add_action( 'admin_post_sp_reply_ticket', function () {
             $reply_id = null;
         }
     }
-    sp_ticket_stash_refused( $refused );
+    if ( $upload_field !== '' ) {
+        sp_ticket_stash_refused( $refused );
+    }
 
     $changed = [ 'updated_at' => current_time( 'mysql' ) ];
 
     $statuses = sp_ticket_statuses();
-    $status   = sp_can_answer_tickets() ? sanitize_key( wp_unslash( $_POST['status'] ?? '' ) ) : '';
+    $status   = sp_can_answer_tickets() ? $status : '';
     $is_reporter = (int) $ticket->reporter_id === get_current_user_id();
 
     if ( isset( $statuses[ $status ] ) && $status !== $ticket->status ) {
@@ -23357,13 +23390,9 @@ add_action( 'admin_post_sp_reply_ticket', function () {
     }
 
     // WHY: nothing written, nothing attached, no status change — so there
-    // is nothing to save, nobody to email, and "Sent." would be a lie.
+    // is nothing to save and nobody to email.
     if ( ! $reply_id && ! isset( $changed['status'] ) ) {
-        wp_safe_redirect( add_query_arg(
-            [ 'page' => 'sp-ticket', 'ticket' => $ticket_id, 'sp_unsent' => 1 ],
-            admin_url( 'admin.php' )
-        ) );
-        exit;
+        return false;
     }
 
     $wpdb->update( $wpdb->prefix . 'sp_tickets', $changed, [ 'id' => $ticket_id ] );
@@ -23371,12 +23400,8 @@ add_action( 'admin_post_sp_reply_ticket', function () {
     // Whoever did not just write is the person who needs telling.
     sp_ticket_notify_reply( $ticket_id, $body, $changed['status'] ?? '' );
 
-    wp_safe_redirect( add_query_arg(
-        [ 'page' => 'sp-ticket', 'ticket' => $ticket_id, 'sp_replied' => 1 ],
-        admin_url( 'admin.php' )
-    ) );
-    exit;
-} );
+    return true;
+}
 
 /**
  * A line for a notification email saying files came with the message.
@@ -23463,7 +23488,7 @@ function sp_ticket_notify_reply( int $ticket_id, string $body, string $new_statu
 
 
 /**
- * Read the help desk from the command line.
+ * Read and answer the help desk from the command line.
  *
  * WHY it exists: whoever looks after a society's site is often reaching it over
  * SSH already — during an upgrade, or while chasing the very fault somebody has
@@ -23473,6 +23498,14 @@ function sp_ticket_notify_reply( int $ticket_id, string $body, string $new_statu
  *     wp sp-tickets list
  *     wp sp-tickets list --status=new
  *     wp sp-tickets list --all
+ *     wp sp-tickets show 12
+ *     wp sp-tickets reply 12 --user=jane --message="Fixed." --status=done
+ *     wp sp-tickets reply 12 --user=jane < reply.txt
+ *     wp sp-tickets status 12 progress --user=jane
+ *
+ * WHY --user is required to write: a reply is signed, and the email goes to
+ * whoever did not write it. Guessing the author would put words in somebody's
+ * mouth and could email the wrong side.
  */
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
     WP_CLI::add_command( 'sp-tickets list', function ( $args, $assoc ) {
@@ -23514,6 +23547,102 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
                 'title'   => $r->title,
             ];
         }, $rows ), [ 'id', 'status', 'kind', 'who', 'updated', 'title' ] );
+    } );
+
+    $sp_cli_ticket = static function ( $id ): object {
+        global $wpdb;
+        $ticket = $wpdb->get_row( $wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}sp_tickets WHERE id = %d", absint( $id )
+        ) );
+        if ( ! $ticket ) {
+            WP_CLI::error( 'No ticket with that number.' );
+        }
+        return $ticket;
+    };
+
+    $sp_cli_check_writer = static function (): void {
+        if ( ! sp_can_answer_tickets() ) {
+            WP_CLI::error( 'Say who is answering with --user=<login>. They must be allowed to answer tickets.' );
+        }
+    };
+
+    $sp_cli_check_status = static function ( string $status ): void {
+        if ( ! isset( sp_ticket_statuses()[ $status ] ) ) {
+            WP_CLI::error( 'Status must be one of: ' . implode( ', ', array_keys( sp_ticket_statuses() ) ) );
+        }
+    };
+
+    WP_CLI::add_command( 'sp-tickets show', function ( $args ) use ( $sp_cli_ticket ) {
+        global $wpdb;
+
+        $ticket = $sp_cli_ticket( $args[0] ?? 0 );
+        $name   = static function ( $user_id ): string {
+            $user = get_userdata( (int) $user_id );
+            return $user ? $user->user_login : 'unknown';
+        };
+        $files  = static function ( ?int $reply_id ) use ( $ticket ): void {
+            foreach ( sp_ticket_files_for( (int) $ticket->id, $reply_id ) as $file ) {
+                WP_CLI::line( '[file] ' . ( $file->original_name ?? $file->id ) );
+            }
+        };
+
+        WP_CLI::line( sprintf( '#%d  %s', $ticket->id, $ticket->title ) );
+        WP_CLI::line( sprintf(
+            '%s | %s | %s | %s',
+            sp_ticket_statuses()[ $ticket->status ] ?? $ticket->status,
+            sp_ticket_types()[ $ticket->type ] ?? $ticket->type,
+            $name( $ticket->reporter_id ),
+            $ticket->created_at
+        ) );
+        foreach ( [ 'where_seen' => 'Where', 'body' => 'Details', 'expected' => 'Expected', 'impact' => 'Impact' ] as $field => $label ) {
+            if ( (string) $ticket->$field !== '' ) {
+                WP_CLI::line( "\n{$label}:\n" . $ticket->$field );
+            }
+        }
+        $files( null );
+
+        $replies = $wpdb->get_results( $wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}sp_ticket_replies WHERE ticket_id = %d ORDER BY created_at ASC, id ASC", $ticket->id
+        ) );
+        foreach ( $replies as $reply ) {
+            WP_CLI::line( sprintf( "\n--- %s, %s", $name( $reply->user_id ), $reply->created_at ) );
+            WP_CLI::line( $reply->body );
+            $files( (int) $reply->id );
+        }
+    } );
+
+    WP_CLI::add_command( 'sp-tickets reply', function ( $args, $assoc ) use ( $sp_cli_ticket, $sp_cli_check_writer, $sp_cli_check_status ) {
+        $sp_cli_check_writer();
+        $ticket = $sp_cli_ticket( $args[0] ?? 0 );
+        $status = (string) ( $assoc['status'] ?? '' );
+        if ( $status !== '' ) {
+            $sp_cli_check_status( $status );
+        }
+
+        // WHY stdin: a real answer has apostrophes and paragraphs in it, which
+        // are miserable to quote through a shell, worse through SSH.
+        $body = sanitize_textarea_field( (string) ( $assoc['message'] ?? file_get_contents( 'php://stdin' ) ) );
+        if ( $body === '' ) {
+            WP_CLI::error( 'The reply is empty. Nothing was saved or sent.' );
+        }
+
+        if ( ! sp_ticket_save_reply( $ticket, $body, $status ) ) {
+            WP_CLI::error( 'The reply could not be saved. Nothing was sent.' );
+        }
+        WP_CLI::success( sprintf( 'Reply added to #%d.', $ticket->id ) );
+    } );
+
+    WP_CLI::add_command( 'sp-tickets status', function ( $args ) use ( $sp_cli_ticket, $sp_cli_check_writer, $sp_cli_check_status ) {
+        $sp_cli_check_writer();
+        $ticket = $sp_cli_ticket( $args[0] ?? 0 );
+        $status = (string) ( $args[1] ?? '' );
+        $sp_cli_check_status( $status );
+
+        if ( ! sp_ticket_save_reply( $ticket, '', $status ) ) {
+            WP_CLI::warning( sprintf( '#%d already has that status.', $ticket->id ) );
+            return;
+        }
+        WP_CLI::success( sprintf( '#%d is now: %s', $ticket->id, sp_ticket_statuses()[ $status ] ) );
     } );
 }
 
@@ -44638,7 +44767,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.222',
+            'version'     => '1.5.223',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44646,7 +44775,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.222',
+            'version'     => '1.5.223',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44654,7 +44783,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.222',
+            'version'     => '1.5.223',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44662,7 +44791,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.222',
+            'version'     => '1.5.223',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44670,7 +44799,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.222',
+            'version'     => '1.5.223',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

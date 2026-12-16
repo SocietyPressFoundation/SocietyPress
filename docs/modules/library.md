@@ -37,6 +37,7 @@ Afterwards, **Library → Fill In Book Details** works through every item with a
 
 - **The lists catalogers pick from** — Media Type, Subject and Location, one entry per line. Delete a line to take it out of the dropdowns; items already using it keep it until someone edits them. **Put back the standard list** restores the starting set.
 - **What a visitor sees in search results** — untick columns your catalog doesn't fill in, and use the arrows to put them in order.
+- **What goes in your exports** — untick columns you don't want in the CSV and Excel files. Nothing is removed from the catalog. Tick them all before exporting a complete copy, or one you plan to import again.
 - **Lending** — tick **This library lends items out** only if material leaves the building. Otherwise the catalog says nothing about borrowing.
 
 ## How to put the catalog on the public site

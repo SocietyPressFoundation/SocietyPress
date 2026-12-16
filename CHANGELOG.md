@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.227] — 2026-12-15
+
+**Choose which columns go in your library exports.** Library → Catalog Options has a new section, What goes in your exports. Untick any column you don't want in the CSV and Excel files. Every column is still included until you change it, and nothing is removed from the catalog itself.
+
 ## [1.5.226] — 2026-12-15
 
 **Print library search results, or save them as a PDF.** After a search, the public catalog has a Print results link, and the Library Catalog screen has a Print / PDF button. Each opens a plain page with just the list, what was searched for and the date, with no menus, banners or shading to waste ink. It prints every match, not only the page on screen, up to 1,000 items for visitors and 5,000 for staff.

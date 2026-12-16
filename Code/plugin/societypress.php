@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.226
+ * Version:     1.5.227
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.226' );
+define( 'SOCIETYPRESS_VERSION', '1.5.227' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44767,7 +44767,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.226',
+            'version'     => '1.5.227',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44775,7 +44775,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.226',
+            'version'     => '1.5.227',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44783,7 +44783,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.226',
+            'version'     => '1.5.227',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44791,7 +44791,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.226',
+            'version'     => '1.5.227',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44799,7 +44799,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.226',
+            'version'     => '1.5.227',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -84790,7 +84790,65 @@ function sp_get_library_catalog_columns(): array {
 }
 
 /**
- * The Catalog Options admin screen — the three lists and the public columns.
+ * Every column a catalog export can carry: field => heading, in file order.
+ *
+ * WHY the headings are not translated: the import recognizes a file by them,
+ *      so an export has to read the same on every site.
+ */
+function sp_library_export_columns(): array {
+    return [
+        'system_id'           => 'System ID',
+        'title'               => 'Title',
+        'author'              => 'Author',
+        'description'         => 'Description',
+        'publisher'           => 'Publisher',
+        'publisher_location'  => 'Publisher Location',
+        'pub_year'            => 'Pub. Year',
+        'pub_month'           => 'Pub. Month',
+        'pub_day'             => 'Pub. Day',
+        'media_type'          => 'Media Type',
+        'use_serials'         => 'Use Serials',
+        'isbn'                => 'ISBN',
+        'call_number'         => 'Call Number',
+        'lccn'                => 'LCCN',
+        'shelf_location'      => 'Shelf Location',
+        'geographic_location' => 'Geographic Location',
+        'acquisition_number'  => 'Acquisition Number',
+        'acq_year'            => 'Acq. Year',
+        'acq_month'           => 'Acq. Month',
+        'acq_day'             => 'Acq. Day',
+        'acq_code'            => 'Acq. Code',
+        'donor'               => 'Donor',
+        'item_value'          => 'Value',
+        'county'              => 'County',
+        'state'               => 'State',
+        'surname'             => 'Surname',
+        'subject'             => 'Subject',
+        'librarian_notes'     => 'Librarian Notes',
+        'updated_by'          => 'Updated By',
+        'last_updated_date'   => 'Last Updated Date',
+        'item_condition'      => 'Condition',
+        'available'           => 'Available',
+        'cover_url'           => 'Cover URL',
+    ];
+}
+
+/**
+ * The columns this library leaves out of its exports.
+ *
+ * WHY it stores what is left out, not what is kept: a column added in a later
+ *      version then shows up by itself instead of going missing unnoticed.
+ * WHY title is never left out: the import cannot read a file without it.
+ *
+ * @return string[]
+ */
+function sp_library_export_left_out(): array {
+    $stored = array_intersect( (array) get_option( 'sp_library_export_left_out', [] ), array_keys( sp_library_export_columns() ) );
+    return array_values( array_diff( $stored, [ 'title' ] ) );
+}
+
+/**
+ * The Catalog Options admin screen — the lists, the public columns, the export columns.
  */
 function sp_render_library_lists_page(): void {
     if ( ! sp_user_can( 'library' ) ) {
@@ -84840,6 +84898,10 @@ function sp_render_library_lists_page(): void {
 
         update_option( 'sp_library_catalog_columns', $columns );
 
+        // Whatever came back unticked is left out of exports.
+        $export_on = array_map( 'sanitize_key', (array) ( wp_unslash( $_POST['sp_library_export_on'] ?? [] ) ) );
+        update_option( 'sp_library_export_left_out', array_values( array_diff( array_keys( sp_library_export_columns() ), $export_on, [ 'title' ] ) ) );
+
         // Asked once for the whole library rather than on every item: whether
         // anything here is lent out at all.
         update_option( 'sp_library_lending', ! empty( $_POST['sp_library_lending'] ) ? 1 : 0 );
@@ -84873,12 +84935,13 @@ function sp_render_library_lists_page(): void {
         .sp-libcol-name { flex: 1; }
         .sp-libcol-list li.sp-libcol-off .sp-libcol-name { color: #8c8f94; }
         .sp-libcol-note { color: #646970; font-size: 12px; }
+        .sp-libexport-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; max-width: 900px; margin: 12px 0 24px; }
     </style>
 
     <div class="wrap">
         <h1><?php esc_html_e( 'Catalog Options', 'societypress' ); ?></h1>
         <p class="description sp-max-w-780">
-            <?php esc_html_e( 'The word lists your catalogers pick from, and the columns a visitor sees when they search the catalog.', 'societypress' ); ?>
+            <?php esc_html_e( 'The word lists your catalogers pick from, the columns a visitor sees when they search the catalog, and the columns in your exports.', 'societypress' ); ?>
         </p>
 
         <?php if ( $saved ) : ?>
@@ -84935,6 +84998,24 @@ function sp_render_library_lists_page(): void {
                     </li>
                 <?php endforeach; ?>
             </ul>
+
+            <h2><?php esc_html_e( 'What goes in your exports', 'societypress' ); ?></h2>
+            <p class="description sp-max-w-780">
+                <?php esc_html_e( 'Untick any column you do not want in the CSV and Excel files from the Library Catalog screen. Nothing is removed from the catalog itself. If you are exporting to keep a complete copy or to move to another system, tick them all first.', 'societypress' ); ?>
+            </p>
+            <div class="sp-libexport-list">
+                <?php $left_out = sp_library_export_left_out(); ?>
+                <?php foreach ( sp_library_export_columns() as $key => $heading ) : ?>
+                    <label>
+                        <input type="checkbox" name="sp_library_export_on[]" value="<?php echo esc_attr( $key ); ?>"
+                            <?php checked( ! in_array( $key, $left_out, true ) ); ?> <?php disabled( $key, 'title' ); ?>>
+                        <?php echo esc_html( $heading ); ?>
+                        <?php if ( $key === 'title' ) : ?>
+                            <span class="sp-libcol-note"><?php esc_html_e( '(always included)', 'societypress' ); ?></span>
+                        <?php endif; ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
 
             <h2><?php esc_html_e( 'The lists catalogers pick from', 'societypress' ); ?></h2>
             <p class="description">
@@ -101396,61 +101477,56 @@ function sp_ajax_export_library(): void {
 
     $sql = "SELECT li.* FROM {$prefix}library_items li WHERE {$where_sql} ORDER BY li.title ASC, li.id ASC";
 
-    // CSV headers match the import target fields
-    $headers = [
-        'System ID', 'Title', 'Author', 'Description', 'Publisher',
-        'Publisher Location', 'Pub. Year', 'Pub. Month', 'Pub. Day',
-        'Media Type', 'Use Serials', 'ISBN', 'Call Number', 'LCCN',
-        'Shelf Location', 'Geographic Location', 'Acquisition Number',
-        'Acq. Year', 'Acq. Month', 'Acq. Day', 'Acq. Code', 'Donor',
-        'Value', 'County', 'State', 'Surname', 'Subject',
-        'Librarian Notes', 'Updated By', 'Last Updated Date',
-        'Condition', 'Available', 'Cover URL',
-    ];
+    // Every column in file order, then without the ones this library leaves out.
+    $left_out = array_flip( sp_library_export_left_out() );
+    $columns  = array_diff_key( sp_library_export_columns(), $left_out );
+    $headers  = array_values( $columns );
 
-    $to_row = static function ( $item ) {
-        return [
-            $item->system_id,
-            $item->title,
-            $item->author,
-            $item->description,
-            $item->publisher,
-            $item->publisher_location,
-            $item->pub_year,
-            $item->pub_month,
-            $item->pub_day,
-            sp_library_display_values( (string) ( $item->media_type ?? '' ), 'media_type' ),
-            $item->use_serials,
-            $item->isbn,
-            $item->call_number,
-            $item->lccn,
-            $item->shelf_location,
-            sp_library_display_values( (string) ( $item->geographic_location ?? '' ), 'geographic_location' ),
-            $item->acquisition_number,
-            $item->acq_year,
-            $item->acq_month,
-            $item->acq_day,
-            $item->acq_code,
-            $item->donor,
-            $item->item_value,
-            $item->county,
-            $item->state,
-            $item->surname,
-            sp_library_display_values( (string) ( $item->subject ?? '' ), 'subject' ),
-            $item->librarian_notes,
-            $item->updated_by,
-            $item->last_updated_date,
-            $item->item_condition,
-            $item->available,
-            $item->cover_url,
+    $to_row = static function ( $item ) use ( $columns ) {
+        $cells = [
+            'system_id'           => $item->system_id,
+            'title'               => $item->title,
+            'author'              => $item->author,
+            'description'         => $item->description,
+            'publisher'           => $item->publisher,
+            'publisher_location'  => $item->publisher_location,
+            'pub_year'            => $item->pub_year,
+            'pub_month'           => $item->pub_month,
+            'pub_day'             => $item->pub_day,
+            'media_type'          => sp_library_display_values( (string) ( $item->media_type ?? '' ), 'media_type' ),
+            'use_serials'         => $item->use_serials,
+            'isbn'                => $item->isbn,
+            'call_number'         => $item->call_number,
+            'lccn'                => $item->lccn,
+            'shelf_location'      => $item->shelf_location,
+            'geographic_location' => sp_library_display_values( (string) ( $item->geographic_location ?? '' ), 'geographic_location' ),
+            'acquisition_number'  => $item->acquisition_number,
+            'acq_year'            => $item->acq_year,
+            'acq_month'           => $item->acq_month,
+            'acq_day'             => $item->acq_day,
+            'acq_code'            => $item->acq_code,
+            'donor'               => $item->donor,
+            'item_value'          => $item->item_value,
+            'county'              => $item->county,
+            'state'               => $item->state,
+            'surname'             => $item->surname,
+            'subject'             => sp_library_display_values( (string) ( $item->subject ?? '' ), 'subject' ),
+            'librarian_notes'     => $item->librarian_notes,
+            'updated_by'          => $item->updated_by,
+            'last_updated_date'   => $item->last_updated_date,
+            'item_condition'      => $item->item_condition,
+            'available'           => $item->available,
+            'cover_url'           => $item->cover_url,
         ];
+        return array_values( array_intersect_key( $cells, $columns ) );
     };
 
     if ( 'xlsx' === ( $_GET['format'] ?? '' ) ) {
         // Only the columns that are truly quantities are written as numbers. An
         // ISBN or call number has to stay text, or a spreadsheet drops its
-        // leading zeros. Positions refer to $headers.
-        $numeric_columns = [ 0, 6, 7, 8, 10, 16, 17, 18, 19, 22, 31 ];
+        // leading zeros.
+        $numeric         = [ 'system_id', 'pub_year', 'pub_month', 'pub_day', 'use_serials', 'acquisition_number', 'acq_year', 'acq_month', 'acq_day', 'item_value', 'available' ];
+        $numeric_columns = array_keys( array_intersect( array_keys( $columns ), $numeric ) );
         sp_export_send_xlsx( 'library-catalog-' . gmdate( 'Y-m-d' ) . '.xlsx', __( 'Library Catalog', 'societypress' ), $headers, $sql, $to_row, $numeric_columns );
         exit;
     }

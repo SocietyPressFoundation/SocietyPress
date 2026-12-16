@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.232] — 2026-12-16
+
+**The dates on How We're Doing were a day early.** The date range at the top of the screen could start and end one day before the days it was actually counting. It now shows the right dates.
+
 ## [1.5.231] — 2026-12-16
 
 **Dashboard and report numbers corrected.**

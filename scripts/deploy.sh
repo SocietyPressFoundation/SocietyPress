@@ -11,6 +11,7 @@
 #   ./scripts/deploy.sh installer    Deploy the one-click installer
 #   ./scripts/deploy.sh bundle       Build and upload societypress-latest.zip for the installer
 #   ./scripts/deploy.sh marketing    Deploy the societypress.net theme
+#   ./scripts/deploy.sh numbers      Deploy nothing; check the numbers on the admin screens
 #
 # WHY the structure: each per-site helper checks scp's exit code so a failed
 # copy is reported as FAILED rather than silently swallowed. An earlier
@@ -332,8 +333,11 @@ case "${1:-plugin}" in
             echo "  OK: CHANGELOG + ROADMAP deployed."
         fi
         ;;
+    numbers)
+        # Nothing to deploy; the numbers check below is the whole job.
+        ;;
     *)
-        echo "Usage: $0 [plugin|theme|heritage|coastline|prairie|ledger|parlor|installer|bundle|marketing|all]"
+        echo "Usage: $0 [plugin|theme|heritage|coastline|prairie|ledger|parlor|installer|bundle|marketing|numbers|all]"
         exit 1
         ;;
 esac
@@ -350,6 +354,49 @@ case "${1:-plugin}" in
             echo ""
             echo "Running browser test (set SP_SKIP_BROWSER_TEST=1 to skip)..."
             ( cd "$BT_DIR" && node run.mjs ) || echo "  Browser test found problems — open the report linked above."
+        fi
+        ;;
+esac
+
+# Numbers check: do the admin screens show what the database holds? Like the
+# browser test it reports rather than fails the deploy, since the files are
+# already there. It only reads (see scripts/numbers-check.php).
+#
+# WHY the --exec: WP-CLI's admin mode signs in as user 1, and a site whose
+# administrator has another id gets bounced to the home page. This signs in a
+# real administrator instead.
+#
+# $1 = wp-content base path on the server, $2 = label, $3 = ssh host
+NUMBERS_CHECK_REMOTE=$(cat <<'REMOTE'
+wp eval-file ~/.sp-numbers-check.php --context=admin --exec='
+    WP_CLI::add_wp_hook( "set_current_user", function () {
+        static $busy = false;
+        if ( ! $busy && ! current_user_can( "manage_options" ) ) {
+            $busy  = true;
+            $admin = get_users( [ "role" => "administrator", "number" => 1, "fields" => "ID" ] );
+            wp_set_current_user( (int) ( $admin[0] ?? 0 ) );
+            $busy  = false;
+        }
+    } );' 2>&1
+rm -f ~/.sp-numbers-check.php
+REMOTE
+)
+numbers_check_on() {
+    echo "Checking the numbers on $2..."
+    ssh "$3" "cat > ~/.sp-numbers-check.php; cd ${1%/wp-content} && $NUMBERS_CHECK_REMOTE" \
+        < "$LOCAL_BASE/scripts/numbers-check.php" 2>/dev/null \
+        | grep -E '^  (WRONG|Not shown|Database|[0-9]+ numbers)' \
+        || echo "  The numbers check did not finish on $2."
+}
+
+case "${1:-plugin}" in
+    plugin|all|numbers)
+        if [ $OVERALL_STATUS -eq 0 ]; then
+            echo ""
+            numbers_check_on "$DEMO_BASE" "demo.societypress.net" "$DEMO_HOST"
+            if [ -n "$SECONDARY_BASE" ] && [ -n "$SECONDARY_LABEL" ]; then
+                numbers_check_on "$SECONDARY_BASE" "$SECONDARY_LABEL" "${SECONDARY_HOST:-$HOST}"
+            fi
         fi
         ;;
 esac

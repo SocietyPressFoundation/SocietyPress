@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.224] — 2026-12-16
+
+**Form emails no longer read like replies.** The email sent when someone fills out a form used to say "New answer" and "Someone has answered," which made a brand-new question look already handled. It now says "New message from Jane Smith: Contact Us" and "Nobody has replied yet." Surveys say "New response."
+
+**Press Reply to answer the person who wrote in.** Form emails now reply to the visitor's own address: from their Contact details box, or from a plain short-answer question when it's the only email address on the form. Before, only signed-in members could be answered this way. A line under the message says who Reply goes to, or that they left no address, and the "do not reply" footer is gone when Reply works.
+
+**Edit the wording once for every form.** Two new tabs under Email Templates, Form Answer Notice and Survey Answer Notice, hold the subject and message, with `{{name}}`, `{{email}}` and `{{form_title}}` tags. Each form's "Email me when someone answers" box links there.
+
 ## [1.5.223] — 2026-12-15
 
 **Answer help desk tickets from the command line.** Whoever looks after a society's site over SSH could list tickets there but had to open the website to read or answer one. `wp sp-tickets show`, `reply` and `status` now do that. They follow the same rules as the ticket screen, and the person who filed the ticket gets the same email.

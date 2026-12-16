@@ -9,7 +9,7 @@
 //
 // Usage:  node run.mjs [site-label ...]
 // Config: ../browser-test.local.json (gitignored — site URLs and test logins).
-// Output: ~/SocietyPress-Private/browser-tests/<timestamp>/index.html
+// Output: ~/Documents/Business/SocietyPress Private/browser-tests/<timestamp>/index.html
 
 import { chromium, firefox, webkit, devices } from 'playwright';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
@@ -23,7 +23,7 @@ const config = JSON.parse( readFileSync( join( here, '..', 'browser-test.local.j
 const only   = process.argv.slice( 2 );
 const sites  = config.sites.filter( s => ! only.length || only.includes( s.label ) );
 
-const root  = join( homedir(), 'SocietyPress-Private', 'browser-tests' );
+const root  = join( homedir(), 'Documents', 'Business', 'SocietyPress Private', 'browser-tests' );
 const stamp = new Date().toISOString().replace( /[:T]/g, '-' ).slice( 0, 16 );
 const out   = join( root, stamp );
 mkdirSync( out, { recursive: true } );

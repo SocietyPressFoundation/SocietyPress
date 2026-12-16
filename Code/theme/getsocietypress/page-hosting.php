@@ -153,6 +153,10 @@ $gsp_signup_url = gsp_get_hosting_signup_url();
                         redesigning menus. $50 an hour, and we&rsquo;ll always tell you
                         the estimate first.
                     </li>
+                    <li>
+                        <strong>Extra storage</strong> &mdash; if you outgrow your plan&rsquo;s
+                        storage, each additional 5 GB is $10 a month.
+                    </li>
                 </ul>
             </div>
 

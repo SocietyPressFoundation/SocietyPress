@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.229
+ * Version:     1.5.230
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.229' );
+define( 'SOCIETYPRESS_VERSION', '1.5.230' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44780,7 +44780,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.229',
+            'version'     => '1.5.230',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44788,7 +44788,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.229',
+            'version'     => '1.5.230',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44796,7 +44796,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.229',
+            'version'     => '1.5.230',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44804,7 +44804,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.229',
+            'version'     => '1.5.230',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44812,7 +44812,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.229',
+            'version'     => '1.5.230',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -85155,6 +85155,41 @@ function sp_library_acq_date_label( object $item ): string {
 }
 
 /**
+ * Minutes the database clock runs ahead of UTC.
+ *
+ * WHY: created_at is stamped by the database, whose clock is on UTC at one
+ *      host and local time at the next. Without this, a book typed in during
+ *      the evening could be listed under the following day.
+ */
+function sp_library_db_clock_offset(): int {
+    static $minutes = null;
+    if ( $minutes === null ) {
+        global $wpdb;
+        $minutes = (int) $wpdb->get_var( 'SELECT TIMESTAMPDIFF( MINUTE, UTC_TIMESTAMP(), NOW() )' );
+    }
+    return $minutes;
+}
+
+/**
+ * The day an item was added to this catalog, in the society's time zone.
+ */
+function sp_library_added_label( object $item ): string {
+    $ts = strtotime( (string) ( $item->created_at ?? '' ) . ' UTC' );
+    return $ts ? wp_date( 'M j, Y', $ts - 60 * sp_library_db_clock_offset() ) : '—';
+}
+
+/**
+ * Midnight at the start of a day typed as 2026-12-15, on the database's clock.
+ *
+ * @param int $plus_days 1 for the end of that day.
+ */
+function sp_library_added_boundary( string $day, int $plus_days = 0 ): string {
+    $local = new DateTimeImmutable( $day . ' 00:00:00', wp_timezone() );
+    $local = $local->modify( '+' . $plus_days . ' days' );
+    return gmdate( 'Y-m-d H:i:s', $local->getTimestamp() + 60 * sp_library_db_clock_offset() );
+}
+
+/**
  * The back-end catalog's search, filters and sort, read from the address.
  *
  * WHY shared: the printed list has to be exactly the list on screen, and the
@@ -85169,6 +85204,12 @@ function sp_library_admin_list_query(): array {
     $shelf_filter = isset( $_GET['shelf'] ) ? sanitize_text_field( wp_unslash( $_GET['shelf'] ) ) : '';
     $acq_filter   = isset( $_GET['acq_code'] ) ? sanitize_text_field( wp_unslash( $_GET['acq_code'] ) ) : '';
     $year_filter  = absint( $_GET['acq_year'] ?? 0 );
+    // The days an item was added, both included. Anything but a real date is ignored.
+    $added = [];
+    foreach ( [ 'added_from', 'added_to' ] as $key ) {
+        $day           = isset( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : '';
+        $added[ $key ] = preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $day, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? $day : '';
+    }
 
     // Build WHERE clause
     $where = [ '1=1' ];
@@ -85195,10 +85236,16 @@ function sp_library_admin_list_query(): array {
     if ( $year_filter ) {
         $where[] = $wpdb->prepare( 'li.acq_year = %d', $year_filter );
     }
+    if ( $added['added_from'] ) {
+        $where[] = $wpdb->prepare( 'li.created_at >= %s', sp_library_added_boundary( $added['added_from'] ) );
+    }
+    if ( $added['added_to'] ) {
+        $where[] = $wpdb->prepare( 'li.created_at < %s', sp_library_added_boundary( $added['added_to'], 1 ) );
+    }
     $where_sql = implode( ' AND ', $where );
 
     // Sorting
-    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'acquisition_number', 'pub_year', 'acq_code', 'acq_date' ];
+    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'acquisition_number', 'pub_year', 'acq_code', 'acq_date', 'created_at' ];
     $orderby = isset( $_GET['orderby'] ) && in_array( $_GET['orderby'], $allowed_orderby, true )
              ? 'li.' . $_GET['orderby']
              : 'li.title';
@@ -85228,6 +85275,8 @@ function sp_library_admin_list_query(): array {
         'shelf'     => $shelf_filter,
         'acq'       => $acq_filter,
         'year'      => $year_filter,
+        'added_from' => $added['added_from'],
+        'added_to'  => $added['added_to'],
         'where_sql' => $where_sql,
         'orderby'   => $orderby,
         'order'     => $order,
@@ -85334,6 +85383,9 @@ function sp_library_print_list( array $labels, array $items, int $total, array $
                         case 'acq_date':
                             $cell = sp_library_acq_date_label( $item );
                             break;
+                        case 'created_at':
+                            $cell = sp_library_added_label( $item );
+                            break;
                         case 'title':
                             $cell = (string) $item->title;
                             // Same rule as the catalog: only a warning is worth printing.
@@ -85399,6 +85451,7 @@ add_action( 'admin_init', function () {
             'pub_year'           => __( 'Year', 'societypress' ),
             'acq_code'           => __( 'How Acquired', 'societypress' ),
             'acq_date'           => __( 'Date Acquired', 'societypress' ),
+            'created_at'         => __( 'Date Added', 'societypress' ),
         ],
         $items,
         $total,
@@ -85408,6 +85461,8 @@ add_action( 'admin_init', function () {
             __( 'Location', 'societypress' )      => $q['shelf'],
             __( 'How Acquired', 'societypress' )  => $q['acq'],
             __( 'Year acquired', 'societypress' ) => $q['year'],
+            __( 'Added from', 'societypress' )    => $q['added_from'] ? date_i18n( 'M j, Y', strtotime( $q['added_from'] ) ) : '',
+            __( 'Added to', 'societypress' )      => $q['added_to'] ? date_i18n( 'M j, Y', strtotime( $q['added_to'] ) ) : '',
         ],
         true
     );
@@ -85450,6 +85505,8 @@ function sp_render_library_catalog_page(): void {
         'shelf'     => $shelf_filter,
         'acq'       => $acq_filter,
         'year'      => $year_filter,
+        'added_from' => $added_from,
+        'added_to'  => $added_to,
         'where_sql' => $where_sql,
         'orderby'   => $orderby,
         'order'     => $order,
@@ -85597,6 +85654,12 @@ function sp_render_library_catalog_page(): void {
     .sp-catalog-search-input {
         width: 320px;
     }
+    .sp-catalog-added {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+    }
 
     /* ---- Library Catalog: row-action delete button ---- */
     /* WHY: The delete trigger must look like a text link (matching WP row-action
@@ -85655,6 +85718,8 @@ function sp_render_library_catalog_page(): void {
         if ( $shelf_filter ) $export_args['shelf']       = $shelf_filter;
         if ( $acq_filter )   $export_args['acq_code']    = $acq_filter;
         if ( $year_filter )  $export_args['acq_year']    = $year_filter;
+        if ( $added_from )   $export_args['added_from']  = $added_from;
+        if ( $added_to )     $export_args['added_to']    = $added_to;
         $export_url = wp_nonce_url( add_query_arg( $export_args, admin_url( 'admin-ajax.php' ) ), 'sp_export_library' );
         ?>
         <a href="<?php echo esc_url( $export_url ); ?>" class="page-title-action"><?php esc_html_e( 'Export CSV', 'societypress' ); ?></a>
@@ -85806,8 +85871,14 @@ function sp_render_library_catalog_page(): void {
                 </select>
             </div>
             <?php endif; ?>
+            <div class="sp-catalog-added">
+                <label for="sp-added-from"><?php esc_html_e( 'Added from', 'societypress' ); ?></label>
+                <input type="date" name="added_from" id="sp-added-from" value="<?php echo esc_attr( $added_from ); ?>">
+                <label for="sp-added-to"><?php esc_html_e( 'to', 'societypress' ); ?></label>
+                <input type="date" name="added_to" id="sp-added-to" value="<?php echo esc_attr( $added_to ); ?>">
+            </div>
             <input type="submit" class="button" value="<?php echo esc_attr__( 'Search', 'societypress' ); ?>">
-            <?php if ( $search || $media_filter || $shelf_filter || $acq_filter || $year_filter ) : ?>
+            <?php if ( $search || $media_filter || $shelf_filter || $acq_filter || $year_filter || $added_from || $added_to ) : ?>
                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-catalog' ) ); ?>" class="button"><?php esc_html_e( 'Clear', 'societypress' ); ?></a>
             <?php endif; ?>
         </form>
@@ -85846,11 +85917,12 @@ function sp_render_library_catalog_page(): void {
                     <th scope="col"><?php echo $sort_link( 'pub_year', __( 'Year', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'acq_code', __( 'How Acquired', 'societypress' ) ); ?></th>
                     <th scope="col"><?php echo $sort_link( 'acq_date', __( 'Date Acquired', 'societypress' ) ); ?></th>
+                    <th scope="col"><?php echo $sort_link( 'created_at', __( 'Date Added', 'societypress' ) ); ?></th>
                 </tr>
             </thead>
             <tbody>
                 <?php if ( empty( $items ) ) : ?>
-                    <tr><td colspan="10"><?php echo sp_arthur_empty_list( 'librarian' ); ?><?php esc_html_e( 'No items found.', 'societypress' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-item-edit' ) ); ?>"><?php esc_html_e( 'Add your first catalog item', 'societypress' ); ?></a>.</td></tr>
+                    <tr><td colspan="11"><?php echo sp_arthur_empty_list( 'librarian' ); ?><?php esc_html_e( 'No items found.', 'societypress' ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-library-item-edit' ) ); ?>"><?php esc_html_e( 'Add your first catalog item', 'societypress' ); ?></a>.</td></tr>
                 <?php else : ?>
                     <?php foreach ( $items as $item ) :
                         $edit_url   = add_query_arg( [ 'page' => 'sp-library-item-edit', 'item_id' => (int) $item->id, 'sp_return' => rawurlencode( $list_url ) ], admin_url( 'admin.php' ) );
@@ -85880,6 +85952,7 @@ function sp_render_library_catalog_page(): void {
                             <td><?php echo esc_html( $item->pub_year ?: '—' ); ?></td>
                             <td><?php echo esc_html( $item->acq_code ?: '—' ); ?></td>
                             <td><?php echo esc_html( sp_library_acq_date_label( $item ) ); ?></td>
+                            <td><?php echo esc_html( sp_library_added_label( $item ) ); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -85920,7 +85993,7 @@ function sp_render_library_catalog_page(): void {
         var form = document.getElementById('sp-catalog-bulk-form');
         if (!form) { return; }
         var total     = <?php echo (int) $total; ?>;
-        var filtered  = <?php echo ( $search || $media_filter || $shelf_filter || $acq_filter || $year_filter ) ? 'true' : 'false'; ?>;
+        var filtered  = <?php echo ( $search || $media_filter || $shelf_filter || $acq_filter || $year_filter || $added_from || $added_to ) ? 'true' : 'false'; ?>;
         var i18n = {
             selectEvery: <?php /* translators: %s: number of catalog items */ echo wp_json_encode( __( 'Select all %s items, not just this page', 'societypress' ) ); ?>,
             clearSel:    <?php echo wp_json_encode( __( 'Clear selection', 'societypress' ) ); ?>,
@@ -101473,37 +101546,8 @@ function sp_ajax_export_library(): void {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
 
-    // Apply same filters the admin catalog page uses, so "export what you see"
-    $where = [ '1=1' ];
-    $search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-    // Same rule the public catalog follows: all the words, anywhere in the
-    // record, and a quoted phrase kept whole.
-    if ( $search ) {
-        $clause = sp_like_terms_clause(
-            $search,
-            [ 'li.title', 'li.author', 'li.call_number', 'li.acquisition_number', 'li.subject', 'li.surname' ]
-        );
-        if ( $clause !== '' ) {
-            $where[] = $clause;
-        }
-    }
-    $media_filter = isset( $_GET['media_type'] ) ? sanitize_text_field( wp_unslash( $_GET['media_type'] ) ) : '';
-    if ( $media_filter ) {
-        $where[] = sp_library_value_match_sql( 'li.media_type', $media_filter );
-    }
-    $shelf_filter = isset( $_GET['shelf'] ) ? sanitize_text_field( wp_unslash( $_GET['shelf'] ) ) : '';
-    if ( $shelf_filter ) {
-        $where[] = $wpdb->prepare( 'li.shelf_location = %s', $shelf_filter );
-    }
-    $acq_filter = isset( $_GET['acq_code'] ) ? sanitize_text_field( wp_unslash( $_GET['acq_code'] ) ) : '';
-    if ( $acq_filter ) {
-        $where[] = $wpdb->prepare( 'li.acq_code = %s', $acq_filter );
-    }
-    $year_filter = absint( $_GET['acq_year'] ?? 0 );
-    if ( $year_filter ) {
-        $where[] = $wpdb->prepare( 'li.acq_year = %d', $year_filter );
-    }
-    $where_sql = implode( ' AND ', $where );
+    // The list screen's own filters, so the file holds what is on screen.
+    $where_sql = sp_library_admin_list_query()['where_sql'];
 
     $sql = "SELECT li.* FROM {$prefix}library_items li WHERE {$where_sql} ORDER BY li.title ASC, li.id ASC";
 

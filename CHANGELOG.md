@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.230] — 2026-12-16
+
+**List library items by the day they were added.** The Library Catalog screen has a Date Added column you can sort by, and Added from and to boxes that narrow the list to certain days. That makes a ready list of new books for making labels. Printing and exporting use the same dates. Items brought in by an import carry the date of the import.
+
 ## [1.5.229] — 2026-12-15
 
 **A stray Firefox error after leaving the Store.** Clicking away before the Store had finished checking the cart left an error in Firefox's developer console. Visitors saw nothing wrong, and the cart itself was not affected.

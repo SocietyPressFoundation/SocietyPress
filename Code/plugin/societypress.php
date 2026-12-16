@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.230
+ * Version:     1.5.231
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.230' );
+define( 'SOCIETYPRESS_VERSION', '1.5.231' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -825,7 +825,7 @@ function sp_create_tables(): void {
         photo_url           VARCHAR(500)        NULL,
         gender              VARCHAR(10)         NULL,
         deceased            TINYINT(1)          NOT NULL DEFAULT 0,
-        join_date           DATE                NOT NULL,
+        join_date           DATE                NULL,
         expiration_date     DATE                NULL,
         address_1           VARCHAR(512)        NULL,
         address_2           VARCHAR(512)        NULL,
@@ -5659,6 +5659,29 @@ add_action( 'admin_init', function () {
 
 
 // ============================================================================
+// MIGRATION: let a member's join date be blank
+//
+// WHY: The column was required, so an import with no join date had to make one
+//      up and used the day of the import. Those people then counted as brand
+//      new members. dbDelta never changes whether a column may be empty.
+// ============================================================================
+add_action( 'admin_init', function () {
+    if ( get_transient( 'sp_schema_synced' ) === SOCIETYPRESS_VERSION ) {
+        return;
+    }
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_members';
+    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+        return;
+    }
+    $col = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'join_date'" );
+    if ( $col && 'NO' === $col->Null ) {
+        $wpdb->query( "ALTER TABLE {$table} MODIFY join_date DATE NULL" );
+    }
+} );
+
+
+// ============================================================================
 // MIGRATION: comma-joined catalog values become properly separated ones
 //
 // WHY: Media Type, Subject and Location were single-value fields, so catalogers
@@ -10425,7 +10448,7 @@ function sp_member_list_view_where( string $view ): ?string {
     // A renewal is a dues payment after the day they joined, so a new
     // member's first payment doesn't count as renewing.
     $renewed  = "m.user_id IN (SELECT p.user_id FROM {$wpdb->prefix}sp_member_payments p
-                 WHERE p.type = 'dues' AND p.date > m.join_date AND p.date BETWEEN %s AND %s)";
+                 WHERE p.type = 'dues' AND ( m.join_date IS NULL OR p.date > m.join_date ) AND p.date BETWEEN %s AND %s)";
 
     switch ( $view ) {
         case 'active':
@@ -18633,7 +18656,7 @@ function sp_get_dashboard_tiles(): array {
             'capability' => 'sp_manage_members',
             'accent'     => 'expired',
             'url'        => static fn() => admin_url( 'admin.php?page=sp-members&member_status=expired' ),
-            'value'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members WHERE status = 'expired'" ),
+            'value'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members m WHERE " . sp_member_list_view_where( 'expired' ) ),
         ],
         'members_new' => [
             'label'      => __( 'New Members (30 Days)', 'societypress' ),
@@ -18681,12 +18704,9 @@ function sp_get_dashboard_tiles(): array {
             'accent'     => 'active',
             'format'     => 'currency',
             'url'        => static fn() => admin_url( 'admin.php?page=sp-donations' ),
-            // Matches the exclusion the donation reports already use, so the
-            // tile and the report can never disagree in front of a treasurer.
-            'value'      => static fn() => (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(amount),0) FROM {$prefix}donations
-                  WHERE date >= %s AND status NOT IN (" . sp_donation_unreceived_statuses() . ")", $year_start
-            ) ),
+            // Shared with the donation reports, so the tile and the report can
+            // never disagree in front of a treasurer.
+            'value'      => static fn() => sp_donations_received_since( $year_start )['total'],
         ],
         'orders_awaiting' => [
             'label'      => __( 'Orders to Fill', 'societypress' ),
@@ -19257,7 +19277,7 @@ function sp_get_dashboard_actions(): array {
             'module'     => '',
             'capability' => 'sp_manage_members',
             'urgency'    => 'soon',
-            'count'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members WHERE status = 'expired'" ),
+            'count'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members m WHERE " . sp_member_list_view_where( 'expired' ) ),
             'line'       => static fn( int $n ) => sprintf(
                 /* translators: %s: number of lapsed memberships */
                 _n( '%s membership has lapsed and nobody has been asked back',
@@ -24983,6 +25003,41 @@ function sp_donation_unreceived_statuses(): string {
     return "'pending','failed','expired','cancelled','refunded'";
 }
 
+/**
+ * Donations received since a date, and how many different people gave.
+ *
+ * WHY both tables: a gift made with a dues payment, or brought in from the old
+ * system, is kept with the member's payments and never reaches the donations
+ * table. Totals that read only the donations table left those gifts out.
+ *
+ * @param string $since Y-m-d.
+ * @return array{total: float, donors: int}
+ */
+function sp_donations_received_since( string $since ): array {
+    global $wpdb;
+    $prefix = $wpdb->prefix . 'sp_';
+    $row    = $wpdb->get_row( $wpdb->prepare(
+        "SELECT COALESCE(SUM(g.amount), 0) AS total,
+                COUNT(DISTINCT CASE WHEN g.amount > 0 THEN g.donor END) AS donors
+         FROM (
+            SELECT amount, LOWER(COALESCE(NULLIF(donor_email, ''), NULLIF(donor_name, ''), CONCAT('gift-', id))) AS donor
+              FROM {$prefix}donations
+             WHERE date >= %s AND status NOT IN (" . sp_donation_unreceived_statuses() . ")
+            UNION ALL
+            SELECT p.amount, LOWER(COALESCE(NULLIF(u.user_email, ''), CONCAT('member-', p.user_id)))
+              FROM {$prefix}member_payments p
+              LEFT JOIN {$wpdb->users} u ON u.ID = p.user_id
+             WHERE p.type = 'donation' AND p.date >= %s
+         ) g",
+        $since,
+        $since
+    ) );
+    return [
+        'total'  => (float) ( $row->total ?? 0 ),
+        'donors' => (int) ( $row->donors ?? 0 ),
+    ];
+}
+
 function sp_insights_stats_store( array $window ): array {
     $r = sp_insights_bucket_counts(
         'orders',
@@ -25035,7 +25090,12 @@ function sp_insights_stats_donations( array $window ): array {
     $rows = $wpdb->get_results( $wpdb->prepare(
         "SELECT UNIX_TIMESTAMP(date) AS ts, amount FROM {$table}
           WHERE date BETWEEN %s AND %s
-            AND {$exclude}",
+            AND {$exclude}
+         UNION ALL
+         SELECT UNIX_TIMESTAMP(date) AS ts, amount FROM {$wpdb->prefix}sp_member_payments
+          WHERE type = 'donation' AND date BETWEEN %s AND %s",
+        $window['start'],
+        $window['end'],
         $window['start'],
         $window['end']
     ), ARRAY_A );
@@ -27495,8 +27555,9 @@ add_action( 'admin_init', function () {
         sp_member_save_reject( __( 'First name, last name, and email are required.', 'societypress' ), $redirect_url, absint( $_POST['user_id'] ?? 0 ) );
     }
 
-    // Default join_date to today if not provided
-    if ( empty( $join_date ) ) {
+    // A new member joined today unless told otherwise. An existing member's blank
+    // date stays blank: it means nobody knows when they joined.
+    if ( empty( $join_date ) && empty( $_POST['user_id'] ) ) {
         $join_date = current_time( 'Y-m-d' );
     }
 
@@ -27524,7 +27585,7 @@ add_action( 'admin_init', function () {
         'date_of_birth'         => $birthday['date_of_birth'],
         'birth_month'           => $birthday['birth_month'],
         'birth_day'             => $birthday['birth_day'],
-        'join_date'             => $join_date,
+        'join_date'             => $join_date ?: null,
         'expiration_date'       => $expiration_date ?: null,
         'address_1'             => $address_1 ?: null,
         'address_2'             => $address_2 ?: null,
@@ -31213,9 +31274,8 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         $join_date      = $parse_date( $get( $row, 'join_date' ) );
         $expiration_date = $parse_date( $get( $row, 'expiration_date' ) );
 
-        if ( empty( $join_date ) ) {
-            $join_date = current_time( 'Y-m-d' );
-        }
+        // A missing join date stays blank. Filling in today's date would count
+        // longtime members as new ones.
 
         // ==============================================================
         // Determine member status
@@ -31508,7 +31568,7 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
             'birth_day'             => $birth_md[1],
             'gender'                => sanitize_text_field( $get( $row, 'gender' ) ) ?: null,
             'deceased'              => ( $deceased === 'yes' ) ? 1 : 0,
-            'join_date'             => $join_date,
+            'join_date'             => $join_date ?: null,
             'expiration_date'       => $expiration_date ?: null,
             'address_1'             => sanitize_text_field( $get( $row, 'address_1' ) ) ?: null,
             'address_2'             => sanitize_text_field( $get( $row, 'address_2' ) ) ?: null,
@@ -31601,6 +31661,10 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         // blank cell clears the field instead of being ignored.
         if ( null !== $update_user_id ) {
             unset( $member_data['user_id'] );
+            // A file with no join date says nothing about one entered here.
+            if ( null === $member_data['join_date'] ) {
+                unset( $member_data['join_date'] );
+            }
 
             $merge       = sp_import_merge_for_update( $update_user_id, $member_data, $replace_on_newer );
             $update_data = $merge['data'];
@@ -44780,7 +44844,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.230',
+            'version'     => '1.5.231',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44788,7 +44852,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.230',
+            'version'     => '1.5.231',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44796,7 +44860,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.230',
+            'version'     => '1.5.231',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44804,7 +44868,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.230',
+            'version'     => '1.5.231',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44812,7 +44876,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.230',
+            'version'     => '1.5.231',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -81360,8 +81424,9 @@ function sp_render_reports_page(): void {
     $active_members = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$prefix}members WHERE status = 'active'" );
     $year_start = wp_date( 'Y-01-01' );
     $total_events   = (int) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COUNT(*) FROM {$prefix}events WHERE event_date >= %s",
-        $year_start
+        "SELECT COUNT(*) FROM {$prefix}events WHERE event_date BETWEEN %s AND %s",
+        $year_start,
+        wp_date( 'Y-12-31' )
     ) );
     $volunteer_hours = (float) $wpdb->get_var( $wpdb->prepare(
         "SELECT COALESCE(SUM(hours), 0) FROM {$prefix}volunteer_hours WHERE activity_date >= %s",
@@ -81374,12 +81439,9 @@ function sp_render_reports_page(): void {
 
     // Donation stats for this year
     $year_start     = wp_date( 'Y-01-01' );
-    $donations_year = (float) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COALESCE(SUM(amount), 0) FROM {$prefix}donations WHERE date >= %s AND status NOT IN (" . sp_donation_unreceived_statuses() . ")", $year_start
-    ) );
-    $donor_count    = (int) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COUNT(DISTINCT donor_email) FROM {$prefix}donations WHERE date >= %s AND donor_email IS NOT NULL AND donor_email != ''", $year_start
-    ) );
+    $donations      = sp_donations_received_since( $year_start );
+    $donations_year = $donations['total'];
+    $donor_count    = $donations['donors'];
 
     // Top campaign this year
     $top_campaign = $wpdb->get_row( $wpdb->prepare(
@@ -81898,6 +81960,72 @@ function sp_ajax_export_membership_report(): void {
 
 
 /**
+ * Of the memberships that came due in a period, how many were renewed.
+ *
+ * WHY work back from the expiration date: renewing moves the date forward, so
+ * nobody who renewed still has one inside the period, and looking for them
+ * there always gave 0%. Stepping back a term at a time finds the dates each
+ * membership came due. Only dates from the member's first expiration on count,
+ * so someone who joined this year isn't mistaken for a renewal.
+ *
+ * @param string $start Y-m-d.
+ * @param string $end   Y-m-d.
+ * @return array{renewed: int, lapsed: int}
+ */
+function sp_membership_retention( string $start, string $end ): array {
+    global $wpdb;
+    $prefix   = $wpdb->prefix . 'sp_';
+    $settings = sp_settings();
+    $renewed  = 0;
+    $lapsed   = 0;
+
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT m.status, m.join_date, m.expiration_date, t.duration_months
+         FROM {$prefix}members m
+         LEFT JOIN {$prefix}membership_tiers t ON t.id = m.tier_id
+         WHERE m.lifetime = 0 AND m.deceased = 0
+           AND m.status IN ('active','expired','lapsed','grace')
+           AND m.expiration_date >= %s",
+        $start
+    ) );
+
+    foreach ( $rows as $row ) {
+        if ( $row->expiration_date <= $end ) {
+            // Still carrying a date inside the period: it came due and has not
+            // been renewed. On its last day an active membership isn't late yet.
+            if ( 'active' !== $row->status || $row->expiration_date < current_time( 'Y-m-d' ) ) {
+                $lapsed++;
+            }
+            continue;
+        }
+
+        $joined = ( $row->join_date && '0000-00-00' !== $row->join_date ) ? $row->join_date : '';
+        $first  = sp_calculate_expiration( $joined, $settings );
+        $months = max( 1, (int) $row->duration_months ?: 12 );
+        $due    = new DateTimeImmutable( $row->expiration_date );
+        do {
+            // From the first of the month, so stepping back from the 31st can't
+            // skip a short month.
+            $last_day = $due->format( 'j' ) === $due->format( 't' );
+            $month    = $due->modify( 'first day of this month' )->modify( "-{$months} months" );
+            $due      = $month->setDate(
+                (int) $month->format( 'Y' ),
+                (int) $month->format( 'n' ),
+                $last_day ? (int) $month->format( 't' ) : min( (int) $due->format( 'j' ), (int) $month->format( 't' ) )
+            );
+            $date = $due->format( 'Y-m-d' );
+        } while ( $date > $end );
+
+        if ( $date >= $start && $date >= $first ) {
+            $renewed++;
+        }
+    }
+
+    return [ 'renewed' => $renewed, 'lapsed' => $lapsed ];
+}
+
+
+/**
  * Render: Membership Reports Page
  *
  * WHY: A dedicated analytics dashboard for membership data. The existing
@@ -81983,16 +82111,7 @@ function sp_render_membership_reports_page(): void {
     $max_monthly_added = max( 1, max( array_column( $monthly_added ?: [ (object) [ 'cnt' => 1 ] ], 'cnt' ) ) );
 
     // ---- Retention rate (date-filtered) ----
-    $renewed = (int) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COUNT(*) FROM {$prefix}members
-         WHERE expiration_date BETWEEN %s AND %s AND status = 'active'",
-        $period_start, $period_end
-    ) );
-    $lapsed = (int) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COUNT(*) FROM {$prefix}members
-         WHERE expiration_date BETWEEN %s AND %s AND status IN ('expired','lapsed','grace')",
-        $period_start, $period_end
-    ) );
+    [ 'renewed' => $renewed, 'lapsed' => $lapsed ] = sp_membership_retention( $period_start, $period_end );
     $retention_total = max( 1, $renewed + $lapsed );
     $retention_pct   = round( ( $renewed / $retention_total ) * 100, 1 );
 
@@ -91030,7 +91149,7 @@ function sp_render_committees_page(): void {
     // we match on the canonical committee name).
     $rows = $wpdb->get_results(
         "SELECT c.id, c.name, c.description, c.chair_user_id, c.active, c.sort_order,
-                ( SELECT COUNT(*) FROM {$prefix}volunteer_roles vr
+                ( SELECT COUNT(DISTINCT NULLIF(vr.user_id, 0)) FROM {$prefix}volunteer_roles vr
                   WHERE vr.role_type = 'committee'
                     AND vr.status = 'active'
                     AND vr.committee = c.name ) AS member_count
@@ -91147,7 +91266,16 @@ function sp_handle_committee_edit_post(): void {
         }
 
         if ( $cid ) {
+            $old_name = (string) $wpdb->get_var( $wpdb->prepare( "SELECT name FROM {$prefix}committees WHERE id = %d", $cid ) );
             $wpdb->update( $prefix . 'committees', $data, [ 'id' => $cid ] );
+            // Its members are matched to it by name, so a new name has to
+            // reach them too or the committee looks empty. If another committee
+            // still uses the old name there is no telling whose members they
+            // are, so they stay put.
+            if ( '' !== $old_name && $old_name !== $data['name']
+                && ! $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$prefix}committees WHERE name = %s", $old_name ) ) ) {
+                $wpdb->update( $prefix . 'volunteer_roles', [ 'committee' => $data['name'] ], [ 'committee' => $old_name ] );
+            }
             $saved = 'updated';
         } else {
             $wpdb->insert( $prefix . 'committees', $data );
@@ -92638,10 +92766,13 @@ function sp_render_leadership_page(): void {
                             <span class="sp-arrow">&#9660;</span>
                             <?php echo esc_html( $committee_name ); ?>
                             <span class="sp-leadership-committee-count">
-                                <?php echo esc_html( sprintf(
+                                <?php
+                                // People, not rows: one person can hold two roles.
+                                $sp_people = count( array_unique( array_filter( array_column( $members_list, 'user_id' ) ) ) );
+                                echo esc_html( sprintf(
                                     /* translators: %d is the number of members in a committee */
-                                    _n( '%d member', '%d members', count( $members_list ), 'societypress' ),
-                                    count( $members_list )
+                                    _n( '%d member', '%d members', $sp_people, 'societypress' ),
+                                    $sp_people
                                 ) ); ?>
                             </span>
                         </div>
@@ -98802,10 +98933,7 @@ function sp_render_donations_page(): void {
     // This year's total received (excludes not-yet-received pending pledges and
     // failed payments, matching the campaign "raised" figures).
     $year_start = wp_date( 'Y-01-01' );
-    $year_total = (float) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COALESCE(SUM(amount), 0) FROM {$prefix}donations WHERE date >= %s AND status NOT IN (" . sp_donation_unreceived_statuses() . ")",
-        $year_start
-    ) );
+    $year_total = sp_donations_received_since( $year_start )['total'];
 
     // Paginated results
     $rows_sql = "SELECT d.*, c.name AS campaign_name,
@@ -100319,7 +100447,7 @@ function sp_privacy_export_member_data( string $email_address, int $page = 1 ): 
         [ 'name' => __( 'Preferred Name', 'societypress' ),   'value' => $member->preferred_name ?: $none_label ],
         [ 'name' => __( 'Maiden Name', 'societypress' ),      'value' => $member->maiden_name ?: $none_label ],
         [ 'name' => __( 'Date of Birth', 'societypress' ),    'value' => sp_member_birthday_label( $member ) ?: __( '(not provided)', 'societypress' ) ],
-        [ 'name' => __( 'Join Date', 'societypress' ),        'value' => $member->join_date ],
+        [ 'name' => __( 'Join Date', 'societypress' ),        'value' => $member->join_date ?: $none_label ],
         [ 'name' => __( 'Expiration Date', 'societypress' ),  'value' => $member->expiration_date ?: $none_label ],
         [ 'name' => __( 'Address', 'societypress' ),          'value' => implode( ', ', array_filter( [
             $member->address_1, $member->address_2, $member->city,

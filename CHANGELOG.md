@@ -20,6 +20,17 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.231] — 2026-12-16
+
+**Dashboard and report numbers corrected.**
+
+- **New members.** Importing someone with no join date used to fill in the day of the import, so longtime members counted as new. The join date now stays blank until you enter one, and importing again never erases a date you typed in.
+- **Retention rate.** Membership Reports always showed 0% because members who had renewed were never counted. It now looks at everyone whose membership came due in the period and how many of them renewed.
+- **Donations this year.** The Dashboard, Overview, Donations and How We're Doing screens now include gifts recorded with a member's payments, as Payment History already did. The donor count leaves out pledges that haven't been paid.
+- **Events this year.** Overview no longer counts next year's events.
+- **Lapsed.** The Dashboard now counts everyone who has lapsed, the same people you see when you click the number.
+- **Committee members.** Renaming a committee now keeps its members. Before, they stayed under the old name and the committee looked empty. Someone with two roles on a committee is counted once.
+
 ## [1.5.230] — 2026-12-16
 
 **List library items by the day they were added.** The Library Catalog screen has a Date Added column you can sort by, and Added from and to boxes that narrow the list to certain days. That makes a ready list of new books for making labels. Printing and exporting use the same dates. Items brought in by an import carry the date of the import.

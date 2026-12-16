@@ -345,7 +345,7 @@ against the member under its own name, searchable and included in every export.
 | Membership Number | Member number |
 | Membership Plan | Membership plan |
 | Membership Type | Membership type |
-| Member Join Date | Join date |
+| Member Join Date | Join date. If ENS has none, it stays blank until you fill it in |
 | Expiration Date | Renewal date |
 | Member Active | Status — active or lapsed |
 | Lifetime | Lifetime member |

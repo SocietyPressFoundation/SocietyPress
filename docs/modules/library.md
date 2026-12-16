@@ -8,6 +8,7 @@ Catalog of every book, periodical, microfilm and CD in your physical library. Me
 - Record call number, shelf location, condition, donor, acquisition date and value.
 - Tag each item with one or more Media Types, Subjects and Locations from word lists you control.
 - Let visitors search by title, author, call number, description, county, state or surname — or all at once — and narrow by year.
+- Print search results, or save them as a PDF, from the public catalog or the Library Catalog screen — just the list, without the rest of the web page.
 - Show the catalog on your public site, to everyone or members only.
 - Import an existing catalog from a spreadsheet (CSV), mapping its columns as you go.
 - Fill in missing publishers, years and covers from Open Library by ISBN.

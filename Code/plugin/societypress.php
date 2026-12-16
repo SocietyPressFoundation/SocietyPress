@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.225
+ * Version:     1.5.226
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.225' );
+define( 'SOCIETYPRESS_VERSION', '1.5.226' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -44767,7 +44767,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.225',
+            'version'     => '1.5.226',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44775,7 +44775,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.225',
+            'version'     => '1.5.226',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44783,7 +44783,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.225',
+            'version'     => '1.5.226',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44791,7 +44791,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.225',
+            'version'     => '1.5.226',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44799,7 +44799,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.225',
+            'version'     => '1.5.226',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -79327,6 +79327,14 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
     $locations = array_keys( sp_library_value_counts( 'geographic_location', 'geographic_location' ) );
     natcasesort( $locations );
 
+    // Printing takes the whole result, not the page on screen. See
+    // sp_library_print_list().
+    $printing = ! empty( $_GET['sp_lib_print'] );
+    if ( $printing ) {
+        $per_page = SP_LIBRARY_PRINT_MAX_PUBLIC;
+        $page_num = 1;
+    }
+
     // ---- Count + fetch results ----
     $offset = ( $page_num - 1 ) * $per_page;
     $total  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$prefix}library_items li WHERE {$where_sql}" );
@@ -79340,6 +79348,35 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
         $offset
     ) );
     $total_pages = (int) ceil( $total / $per_page );
+
+    if ( $printing ) {
+        $criteria = [];
+        if ( $search ) {
+            $field_names = [
+                'keyword'     => __( 'Keyword', 'societypress' ),
+                'title'       => __( 'Title', 'societypress' ),
+                'author'      => __( 'Author', 'societypress' ),
+                'subject'     => __( 'Subject', 'societypress' ),
+                'location'    => __( 'Location', 'societypress' ),
+                'call_number' => __( 'Call Number', 'societypress' ),
+            ];
+            $criteria[ $field_names[ $search_field ] ] = $search;
+        }
+        $criteria[ __( 'Type', 'societypress' ) ]   = $media_filter;
+        $criteria[ __( 'Source', 'societypress' ) ] = $acq_filter;
+        // Location and Subject can each be both a search and a filter, so
+        // neither is allowed to overwrite the other.
+        foreach ( [ __( 'Subject', 'societypress' ) => $subj_filter, __( 'Location', 'societypress' ) => $loc_filter ] as $name => $value ) {
+            if ( $value !== '' ) {
+                $criteria[ $name ] = isset( $criteria[ $name ] ) ? $criteria[ $name ] . ', ' . $value : $value;
+            }
+        }
+        $labels = [];
+        foreach ( sp_get_library_catalog_columns() as $key ) {
+            $labels[ $key ] = sp_library_catalog_column_defs()[ $key ]['label'];
+        }
+        sp_library_print_list( $labels, $items, $total, $criteria );
+    }
 
     // ---- Collection-wide stats (for the landing header) ----
     // WHY: Showing the breadth of the collection upfront — "19,418 items across
@@ -79637,6 +79674,7 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
         /* Clear-all filter link */
         /* WHY big and bold: a search left standing quietly hides most of the
            collection, so the way out has to be impossible to miss. */
+        .sp-catalog-print-link { margin-left: auto; font-size: 16px; font-weight: 700; }
         .sp-catalog-clear-link { font-size: 16px; font-weight: 700; color: #b32d2e; }
         /* Sortable column header link — inherits cell color */
         .sp-catalog-sort-link { color: inherit; text-decoration: none; }
@@ -79910,6 +79948,11 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
     if ( $has_active_filter ) {
         $clear_url = remove_query_arg( [ 'sp_lib_search', 'sp_lib_field', 'sp_lib_media', 'sp_lib_subject', 'sp_lib_acq', 'sp_lib_loc', 'sp_lib_sort', 'sp_lib_pg' ] );
         echo '<a href="' . esc_url( $clear_url ) . '" class="sp-catalog-clear-link">' . esc_html__( 'Clear all', 'societypress' ) . '</a>';
+        // WHY only for a search: printing an unsearched catalog would hand a
+        //      visitor the first thousand titles of the whole collection.
+        if ( $items ) {
+            echo '<a href="' . esc_url( add_query_arg( 'sp_lib_print', 1, $remove_base ) ) . '" class="sp-catalog-print-link" target="_blank" rel="noopener nofollow">' . esc_html__( 'Print results', 'societypress' ) . '</a>';
+        }
     }
     echo '</div>';
 
@@ -85001,34 +85044,13 @@ function sp_library_acq_date_label( object $item ): string {
 }
 
 /**
- * Render: Library Catalog Admin Page
+ * The back-end catalog's search, filters and sort, read from the address.
  *
- * WHY: WP_List_Table-style list showing all library items with search,
- *      category filtering, and links to the item edit page.
+ * WHY shared: the printed list has to be exactly the list on screen, and the
+ *      bulk delete relies on the same WHERE. One copy cannot drift.
  */
-function sp_render_library_catalog_page(): void {
+function sp_library_admin_list_query(): array {
     global $wpdb;
-    $prefix = $wpdb->prefix . 'sp_';
-
-    // This exact list — search, filters, page — so editing or deleting a book
-    // brings the volunteer back to it instead of to an empty catalog.
-    $list_url = remove_query_arg( 'sp_lib_msg', admin_url( 'admin.php' ) . '?' . ( $_SERVER['QUERY_STRING'] ?? '' ) );
-
-    if ( ( $_GET['sp_lib_msg'] ?? '' ) === 'saved' ) {
-        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Book saved.', 'societypress' ) . '</p></div>';
-    }
-
-    // Handle delete
-    if ( ( $_POST['action'] ?? '' ) === 'delete' && ! empty( $_POST['item_id'] ) ) {
-        $item_id = absint( $_POST['item_id'] );
-        check_admin_referer( 'sp_delete_library_item_' . $item_id );
-        $wpdb->delete( $prefix . 'library_items', [ 'id' => $item_id ] );
-        sp_library_delete_orphan_issues();
-        // WHY: The catalog stats widget caches item counts and subject breakdowns.
-        //      Any add/edit/delete/import must bust that cache or the frontend shows stale numbers.
-        delete_transient( 'sp_library_catalog_stats' );
-        echo '<div class="notice notice-success"><p>' . esc_html__( 'Item deleted.', 'societypress' ) . '</p></div>';
-    }
 
     // Filters
     $search       = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
@@ -85064,6 +85086,265 @@ function sp_render_library_catalog_page(): void {
     }
     $where_sql = implode( ' AND ', $where );
 
+    // Sorting
+    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'acquisition_number', 'pub_year', 'acq_code', 'acq_date' ];
+    $orderby = isset( $_GET['orderby'] ) && in_array( $_GET['orderby'], $allowed_orderby, true )
+             ? 'li.' . $_GET['orderby']
+             : 'li.title';
+    $order = isset( $_GET['order'] ) && strtoupper( $_GET['order'] ) === 'DESC' ? 'DESC' : 'ASC';
+    $order_sql = "{$orderby} {$order}";
+    if ( $orderby === 'li.acq_date' ) {
+        // WHY three columns: the acquisition date is stored as year, month and
+        //      day so a donation remembered only as "1987" can still be entered.
+        //      Undated items sink to the bottom in both directions, so sorting
+        //      newest-first shows the newest additions rather than blanks.
+        $order_sql = "( li.acq_year IS NULL OR li.acq_year = 0 ) ASC, li.acq_year {$order}, li.acq_month {$order}, li.acq_day {$order}";
+    }
+    if ( $orderby === 'li.acquisition_number' ) {
+        // WHY not a plain text sort: that puts 10 before 9. Sorting shorter
+        //      before longer, then alphabetically, puts 9 before 10 and EB9
+        //      before EB12 — without REGEXP_REPLACE, which older MySQL lacks.
+        //      Blank numbers sink to the bottom either way.
+        //      Plain numbers come first so "EB9" doesn't land among the 100s.
+        $order_sql = "( li.acquisition_number IS NULL OR li.acquisition_number = '' ) ASC, "
+            . "( li.acquisition_number REGEXP '^[0-9]+$' ) DESC, "
+            . "CHAR_LENGTH( li.acquisition_number ) {$order}, li.acquisition_number {$order}";
+    }
+
+    return [
+        'search'    => $search,
+        'media'     => $media_filter,
+        'shelf'     => $shelf_filter,
+        'acq'       => $acq_filter,
+        'year'      => $year_filter,
+        'where_sql' => $where_sql,
+        'orderby'   => $orderby,
+        'order'     => $order,
+        'order_sql' => $order_sql,
+    ];
+}
+
+// WHY a ceiling at all: a browser laying out 20,000 rows for paper can lock up
+// an older computer. Staff get a higher one, for shelf lists.
+const SP_LIBRARY_PRINT_MAX_PUBLIC = 1000;
+const SP_LIBRARY_PRINT_MAX_STAFF  = 5000;
+
+/**
+ * Print a list of catalog items on a page of its own, then stop.
+ *
+ * WHY a separate page rather than print styles on the catalog: it leaves out
+ *      the menus, banners and buttons of every theme without knowing what they
+ *      are. The browser's own "Save as PDF" makes the PDF, as on the members
+ *      list. No shaded rows or colors, because people pay for the ink.
+ *
+ * @param array    $labels   Column key => heading, in order.
+ * @param object[] $items    Rows to print.
+ * @param int      $total    How many matched, which may be more than $items.
+ * @param array    $criteria What was searched for: name => value; blanks skipped.
+ */
+function sp_library_print_list( array $labels, array $items, int $total, array $criteria, bool $landscape = false ): void {
+    // The public catalog reaches here partway through its page. Dropping what
+    // has been buffered so far is what leaves the menus and banner behind.
+    while ( ob_get_level() ) {
+        ob_end_clean();
+    }
+
+    $org  = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    /* translators: %s: organization name */
+    $name = sprintf( __( '%s — Library Catalog', 'societypress' ), $org );
+    $for  = [];
+    foreach ( $criteria as $label => $value ) {
+        if ( (string) $value !== '' && $value !== 0 ) {
+            /* translators: 1: what was searched, such as Title, 2: what was typed or chosen */
+            $for[] = sprintf( __( '%1$s: %2$s', 'societypress' ), $label, $value );
+        }
+    }
+    $shown = count( $items );
+    /* translators: %s: number of catalog items */
+    $count = sprintf( _n( '%s item', '%s items', $total, 'societypress' ), number_format_i18n( $total ) );
+    if ( $shown < $total ) {
+        /* translators: 1: number of items printed, 2: number of items found */
+        $count = sprintf( __( 'First %1$s of %2$s items. Narrow your search to print the rest.', 'societypress' ), number_format_i18n( $shown ), number_format_i18n( $total ) );
+    }
+
+    if ( ! headers_sent() ) {
+        nocache_headers();
+        header( 'Content-Type: text/html; charset=utf-8' );
+    }
+    ?><!doctype html>
+<html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><?php echo esc_html( $name ); ?></title>
+<style>
+    @page { size: <?php echo $landscape ? 'landscape' : 'auto'; ?>; margin: 0.5in; }
+    body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #000; margin: 32px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { font-size: 13px; margin: 0 0 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 14px; }
+    th, td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid #ccc; vertical-align: top; overflow-wrap: anywhere; }
+    th { border-bottom: 2px solid #000; overflow-wrap: normal; }
+    .sp-print-btn { padding: 10px 20px; font-size: 16px; margin-bottom: 18px; cursor: pointer; }
+    @media print {
+        body { margin: 0; }
+        .sp-print-btn { display: none; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; }
+    }
+</style>
+</head>
+<body>
+    <button type="button" class="sp-print-btn" onclick="window.print();"><?php esc_html_e( 'Print / Save as PDF', 'societypress' ); ?></button>
+    <h1><?php echo esc_html( $name ); ?></h1>
+    <?php if ( $for ) : ?>
+        <p><?php echo esc_html( implode( '; ', $for ) ); ?></p>
+    <?php endif; ?>
+    <p><?php echo esc_html( $count . ' · ' . wp_date( get_option( 'date_format', 'F j, Y' ) ) ); ?></p>
+    <table>
+        <thead><tr>
+            <?php foreach ( $labels as $label ) : ?>
+                <th scope="col"><?php echo esc_html( $label ); ?></th>
+            <?php endforeach; ?>
+        </tr></thead>
+        <tbody>
+            <?php foreach ( $items as $item ) : ?>
+                <tr>
+                <?php foreach ( array_keys( $labels ) as $key ) :
+                    switch ( $key ) {
+                        case 'media_type':
+                        case 'subject':
+                            $cell = sp_library_display_values( (string) ( $item->{$key} ?? '' ), $key );
+                            break;
+                        case 'available':
+                            $cell = $item->available ? __( 'Available', 'societypress' ) : __( 'Checked Out', 'societypress' );
+                            break;
+                        case 'acq_date':
+                            $cell = sp_library_acq_date_label( $item );
+                            break;
+                        case 'title':
+                            $cell = (string) $item->title;
+                            // Same rule as the catalog: only a warning is worth printing.
+                            if ( ! empty( $item->item_condition ) && $item->item_condition !== 'good' ) {
+                                $cell .= ' (' . sp_localized_status( $item->item_condition, 'condition' ) . ')';
+                            }
+                            break;
+                        default:
+                            $cell = (string) ( $item->{$key} ?? '' );
+                    }
+                    ?>
+                    <td><?php echo esc_html( $cell ?: '—' ); ?></td>
+                <?php endforeach; ?>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+    <script>window.addEventListener('load', function () { window.print(); });</script>
+</body>
+</html>
+    <?php
+    exit;
+}
+
+/**
+ * Hold the public page back while a catalog search is being printed.
+ *
+ * WHY: the catalog block decides who may see what (login required, available
+ *      only), so it does the printing. By the time it runs the theme has
+ *      already written its header; buffering lets that be thrown away.
+ */
+add_action( 'template_redirect', function () {
+    if ( ! empty( $_GET['sp_lib_print'] ) ) {
+        ob_start();
+    }
+}, 99 );
+
+/**
+ * Print the back-end catalog list, before any admin screen is written.
+ */
+add_action( 'admin_init', function () {
+    if ( ( $_GET['page'] ?? '' ) !== 'sp-library-catalog' || empty( $_GET['sp_print'] ) ) {
+        return;
+    }
+    if ( ! current_user_can( 'sp_manage_library' ) ) {
+        wp_die( esc_html__( 'You do not have permission to view this.', 'societypress' ) );
+    }
+
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_library_items';
+    $q     = sp_library_admin_list_query();
+    $total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} li WHERE {$q['where_sql']}" );
+    $items = $wpdb->get_results( "SELECT li.* FROM {$table} li WHERE {$q['where_sql']} ORDER BY {$q['order_sql']} LIMIT " . SP_LIBRARY_PRINT_MAX_STAFF );
+
+    sp_library_print_list(
+        [
+            'title'              => __( 'Title', 'societypress' ),
+            'author'             => __( 'Author', 'societypress' ),
+            'media_type'         => __( 'Type', 'societypress' ),
+            'call_number'        => __( 'Call #', 'societypress' ),
+            'acquisition_number' => __( 'Accession #', 'societypress' ),
+            'shelf_location'     => __( 'Location', 'societypress' ),
+            'pub_year'           => __( 'Year', 'societypress' ),
+            'acq_code'           => __( 'How Acquired', 'societypress' ),
+            'acq_date'           => __( 'Date Acquired', 'societypress' ),
+        ],
+        $items,
+        $total,
+        [
+            __( 'Search', 'societypress' )        => $q['search'],
+            __( 'Type', 'societypress' )          => $q['media'],
+            __( 'Location', 'societypress' )      => $q['shelf'],
+            __( 'How Acquired', 'societypress' )  => $q['acq'],
+            __( 'Year acquired', 'societypress' ) => $q['year'],
+        ],
+        true
+    );
+} );
+
+/**
+ * Render: Library Catalog Admin Page
+ *
+ * WHY: WP_List_Table-style list showing all library items with search,
+ *      category filtering, and links to the item edit page.
+ */
+function sp_render_library_catalog_page(): void {
+    global $wpdb;
+    $prefix = $wpdb->prefix . 'sp_';
+
+    // This exact list — search, filters, page — so editing or deleting a book
+    // brings the volunteer back to it instead of to an empty catalog.
+    $list_url = remove_query_arg( 'sp_lib_msg', admin_url( 'admin.php' ) . '?' . ( $_SERVER['QUERY_STRING'] ?? '' ) );
+
+    if ( ( $_GET['sp_lib_msg'] ?? '' ) === 'saved' ) {
+        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Book saved.', 'societypress' ) . '</p></div>';
+    }
+
+    // Handle delete
+    if ( ( $_POST['action'] ?? '' ) === 'delete' && ! empty( $_POST['item_id'] ) ) {
+        $item_id = absint( $_POST['item_id'] );
+        check_admin_referer( 'sp_delete_library_item_' . $item_id );
+        $wpdb->delete( $prefix . 'library_items', [ 'id' => $item_id ] );
+        sp_library_delete_orphan_issues();
+        // WHY: The catalog stats widget caches item counts and subject breakdowns.
+        //      Any add/edit/delete/import must bust that cache or the frontend shows stale numbers.
+        delete_transient( 'sp_library_catalog_stats' );
+        echo '<div class="notice notice-success"><p>' . esc_html__( 'Item deleted.', 'societypress' ) . '</p></div>';
+    }
+
+    // Search, filters and sort, shared with the printed list.
+    [
+        'search'    => $search,
+        'media'     => $media_filter,
+        'shelf'     => $shelf_filter,
+        'acq'       => $acq_filter,
+        'year'      => $year_filter,
+        'where_sql' => $where_sql,
+        'orderby'   => $orderby,
+        'order'     => $order,
+        'order_sql' => $order_sql,
+    ] = sp_library_admin_list_query();
+
     // Handle bulk delete
     // WHY here, after the filters and before anything is counted: "every
     //      matching item" must mean exactly the list the librarian is looking
@@ -85095,31 +85376,6 @@ function sp_render_library_catalog_page(): void {
     $acq_codes       = $wpdb->get_col( "SELECT DISTINCT acq_code FROM {$prefix}library_items WHERE acq_code IS NOT NULL AND acq_code != '' ORDER BY acq_code ASC" );
     // Newest first: "what came in this year" is the question a librarian asks.
     $acq_years       = $wpdb->get_col( "SELECT DISTINCT acq_year FROM {$prefix}library_items WHERE acq_year > 0 ORDER BY acq_year DESC" );
-
-    // Sorting
-    $allowed_orderby = [ 'title', 'author', 'media_type', 'shelf_location', 'call_number', 'acquisition_number', 'pub_year', 'acq_code', 'acq_date' ];
-    $orderby = isset( $_GET['orderby'] ) && in_array( $_GET['orderby'], $allowed_orderby, true )
-             ? 'li.' . $_GET['orderby']
-             : 'li.title';
-    $order = isset( $_GET['order'] ) && strtoupper( $_GET['order'] ) === 'DESC' ? 'DESC' : 'ASC';
-    $order_sql = "{$orderby} {$order}";
-    if ( $orderby === 'li.acq_date' ) {
-        // WHY three columns: the acquisition date is stored as year, month and
-        //      day so a donation remembered only as "1987" can still be entered.
-        //      Undated items sink to the bottom in both directions, so sorting
-        //      newest-first shows the newest additions rather than blanks.
-        $order_sql = "( li.acq_year IS NULL OR li.acq_year = 0 ) ASC, li.acq_year {$order}, li.acq_month {$order}, li.acq_day {$order}";
-    }
-    if ( $orderby === 'li.acquisition_number' ) {
-        // WHY not a plain text sort: that puts 10 before 9. Sorting shorter
-        //      before longer, then alphabetically, puts 9 before 10 and EB9
-        //      before EB12 — without REGEXP_REPLACE, which older MySQL lacks.
-        //      Blank numbers sink to the bottom either way.
-        //      Plain numbers come first so "EB9" doesn't land among the 100s.
-        $order_sql = "( li.acquisition_number IS NULL OR li.acquisition_number = '' ) ASC, "
-            . "( li.acquisition_number REGEXP '^[0-9]+$' ) DESC, "
-            . "CHAR_LENGTH( li.acquisition_number ) {$order}, li.acquisition_number {$order}";
-    }
 
     // Read per-page from settings (same setting the directory uses)
     $settings = sp_settings();
@@ -85293,6 +85549,9 @@ function sp_render_library_catalog_page(): void {
         <a href="<?php echo esc_url( $export_url ); ?>" class="page-title-action"><?php esc_html_e( 'Export CSV', 'societypress' ); ?></a>
         <?php if ( class_exists( 'ZipArchive' ) ) : ?>
             <a href="<?php echo esc_url( add_query_arg( 'format', 'xlsx', $export_url ) ); ?>" class="page-title-action"><?php esc_html_e( 'Export .xlsx', 'societypress' ); ?></a>
+        <?php endif; ?>
+        <?php if ( $items ) : ?>
+            <a href="<?php echo esc_url( add_query_arg( 'sp_print', 1, remove_query_arg( [ 'paged', 'sp_lib_msg' ] ) ) ); ?>" class="page-title-action" target="_blank" rel="noopener"><?php esc_html_e( 'Print / PDF', 'societypress' ); ?></a>
         <?php endif; ?>
         <hr class="wp-header-end">
 

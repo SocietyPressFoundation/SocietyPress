@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.225] — 2026-12-15
+
+**Just the publication year for library items.** Adding a book now asks for its Publication Year and no longer shows month and day boxes, which tempted catalogers to make up a date. An item that already has a month or day still shows all three so it can be corrected. Issues of a periodical still take a full date.
+
 ## [1.5.224] — 2026-12-15
 
 **No more System ID in the public catalog.** When a visitor opened a book's details, the last line showed a "System ID". That is the record number from a society's previous catalog software and means nothing to a reader, so it is gone from the public page. The numbers are still stored, still in Export CSV, and still used to avoid duplicates when you import from the old catalog again.

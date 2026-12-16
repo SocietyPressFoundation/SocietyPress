@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.227
+ * Version:     1.5.228
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.227' );
+define( 'SOCIETYPRESS_VERSION', '1.5.228' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -25516,12 +25516,12 @@ class SP_Members_List_Table extends WP_List_Table {
      */
     protected function column_email( $item ): string {
         // user_email is projected by prepare_items' JOIN on wp_users.
-        $email = $item->user_email ?? '';
+        $email = sp_real_email( $item->user_email ?? '' );
         if ( $email ) {
             return '<a href="mailto:' . esc_attr( $email ) . '">'
                  . esc_html( $email ) . '</a>';
         }
-        return '—';
+        return '<span class="description">' . esc_html__( 'No email', 'societypress' ) . '</span>';
     }
 
     /**
@@ -26725,7 +26725,7 @@ add_action( 'admin_init', function () {
                         <td><?php echo esc_html( $m->tier_name ?: '—' ); ?></td>
                         <td><?php echo esc_html( $statuses[ $m->status ] ?? sp_localized_status( $m->status ) ); ?></td>
                         <td><?php echo esc_html( $exp ); ?></td>
-                        <td><?php echo esc_html( $m->user_email ?: '—' ); ?></td>
+                        <td><?php echo esc_html( sp_real_email( $m->user_email ) ?: __( 'No email', 'societypress' ) ); ?></td>
                         <td><?php echo esc_html( $phone ? sp_format_phone( $phone ) : '—' ); ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -26818,7 +26818,7 @@ add_action( 'admin_init', function () {
         // Email — only if the member allows their email in the directory.
         $email = '';
         if ( ! empty( $m->dir_show_email ) ) {
-            $email = $m->user_email ?: ( $m->alt_email ?? '' );
+            $email = sp_real_email( $m->user_email ) ?: ( $m->alt_email ?? '' );
         }
 
         $entries[] = [
@@ -27390,6 +27390,14 @@ add_action( 'admin_init', function () {
     }
     $organization_name  = sanitize_text_field( wp_unslash( $_POST['organization_name'] ?? '' ) );
     $email          = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+    // Someone with no email stays that way when the box is left blank, rather
+    // than the rest of their record being impossible to save.
+    if ( $email === '' && ! empty( $_POST['user_id'] ) ) {
+        $on_file = get_userdata( absint( $_POST['user_id'] ) )->user_email ?? '';
+        if ( sp_real_email( $on_file ) === '' ) {
+            $email = $on_file;
+        }
+    }
     $first_name     = sanitize_text_field( wp_unslash( $_POST['first_name'] ?? '' ) );
     $last_name      = sanitize_text_field( wp_unslash( $_POST['last_name'] ?? '' ) );
     $preferred_name = sanitize_text_field( wp_unslash( $_POST['preferred_name'] ?? '' ) );
@@ -29348,10 +29356,15 @@ function sp_render_member_edit_page(): void {
                         <?php endif; ?>
 
                         <div class="sp-field">
-                            <label for="sp-email"><?php esc_html_e( 'Email Address', 'societypress' ); ?> <span class="sp-member-edit-required" aria-hidden="true">*</span></label>
-                            <input type="email" name="email" id="sp-email" required
-                                   value="<?php echo esc_attr( $wp_user->user_email ?? '' ); ?>">
-                            <p class="description"><?php esc_html_e( 'This is also the email they use to log in.', 'societypress' ); ?></p>
+                            <?php $no_email = ! empty( $wp_user->user_email ) && sp_real_email( $wp_user->user_email ) === ''; ?>
+                            <label for="sp-email"><?php esc_html_e( 'Email Address', 'societypress' ); ?><?php if ( ! $no_email ) : ?> <span class="sp-member-edit-required" aria-hidden="true">*</span><?php endif; ?></label>
+                            <input type="email" name="email" id="sp-email" <?php echo $no_email ? '' : 'required'; ?>
+                                   value="<?php echo esc_attr( sp_real_email( $wp_user->user_email ?? '' ) ); ?>">
+                            <p class="description"><?php
+                                echo $no_email
+                                    ? esc_html__( 'No email on file. Add one if you get it, or leave this blank.', 'societypress' )
+                                    : esc_html__( 'This is also the email they use to log in.', 'societypress' );
+                            ?></p>
                         </div>
 
                         <div class="sp-field">
@@ -33663,7 +33676,7 @@ function sp_get_export_columns(): array {
         // ---- Contact ----
         'email'          => [
             'label' => __( 'Email', 'societypress' ),
-            'value' => fn( $m ) => $m->email ?? '',
+            'value' => fn( $m ) => sp_real_email( $m->email ),
         ],
         'phone'          => [
             'label' => __( 'Phone', 'societypress' ),
@@ -39710,7 +39723,7 @@ function sp_ajax_admin_member_search(): void {
 
     $results = [];
     foreach ( (array) $rows as $r ) {
-        $email     = $r->user_email ? ' (' . $r->user_email . ')' : '';
+        $email     = sp_real_email( $r->user_email ) ? ' (' . $r->user_email . ')' : '';
         $results[] = [
             'id'    => (int) $r->user_id,
             'label' => $r->display_name . $email,
@@ -40523,7 +40536,7 @@ function sp_render_group_edit_page(): void {
                                         <span class="sp-group-lapsed-flag"><?php echo esc_html( sp_localized_status( $gm->member_status ) ); ?></span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?php echo esc_html( $gm->user_email ); ?></td>
+                                <td><?php echo esc_html( sp_real_email( $gm->user_email ) ?: __( 'No email', 'societypress' ) ); ?></td>
                                 <td><?php echo esc_html( wp_date( 'M j, Y', strtotime( $gm->joined_at ) ) ); ?></td>
                                 <td><label><input type="checkbox" name="remove_members[]" value="<?php echo esc_attr( $gm->user_id ); ?>"> <?php esc_html_e( 'Remove', 'societypress' ); ?></label></td>
                             </tr>
@@ -43321,7 +43334,7 @@ function sp_ajax_export_payments(): void {
         return [
             $p->date,
             $p->member_name ?? '',
-            $p->member_email ?? '',
+            sp_real_email( $p->member_email ?? '' ),
             $p->amount,
             sp_localized_status( (string) $p->type, 'payment_type' ),
             $p->method ? sp_localized_status( (string) $p->method, 'payment_type' ) : '',
@@ -44767,7 +44780,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.227',
+            'version'     => '1.5.228',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44775,7 +44788,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.227',
+            'version'     => '1.5.228',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44783,7 +44796,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.227',
+            'version'     => '1.5.228',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44791,7 +44804,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.227',
+            'version'     => '1.5.228',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44799,7 +44812,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.227',
+            'version'     => '1.5.228',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -50938,7 +50951,7 @@ function sp_render_directory( array $settings ): void {
                     <?php if ( $show_email ) : ?>
                         <td class="sp-col-email" data-label="<?php echo esc_attr__( 'Email', 'societypress' ); ?>">
                             <?php
-                            if ( ! empty( $m->dir_show_email ) && $m->user_email ) {
+                            if ( ! empty( $m->dir_show_email ) && sp_real_email( $m->user_email ) ) {
                                 // JS-based obfuscation: email is split and base64-encoded
                                 // in data attributes, assembled into a real mailto: link
                                 // by the spAssembleEmails() script in the footer. Bots
@@ -51655,7 +51668,7 @@ function sp_ajax_member_detail(): void {
     // WHY obfuscated: The AJAX endpoint returns JSON. Even though it requires
     // authentication, we split and base64-encode the email so it never appears
     // as a plain address in any network response. The frontend JS decodes it.
-    if ( ! empty( $settings['dir_show_email'] ) && ! empty( $member->dir_show_email ) && $member->user_email ) {
+    if ( ! empty( $settings['dir_show_email'] ) && ! empty( $member->dir_show_email ) && sp_real_email( $member->user_email ) ) {
         $parts = explode( '@', $member->user_email, 2 );
         $data['email_u'] = base64_encode( $parts[0] );
         $data['email_d'] = base64_encode( $parts[1] ?? '' );
@@ -68094,7 +68107,7 @@ function sp_render_event_registrations_section( object $event ): void {
                             : esc_html( $reg->guest_name ?: __( 'Guest', 'societypress' ) );
                         // Display email: from wp_users for members, guest_email for guests
                         $display_email = $reg->user_id
-                            ? esc_html( $reg->wp_email ?? '' )
+                            ? esc_html( sp_real_email( $reg->wp_email ?? '' ) )
                             : esc_html( $reg->guest_email ?? '' );
                         // Status badge colors. WHY darkened from the original
                         // brand greens/reds: badges render as opaque pills with
@@ -68718,7 +68731,7 @@ function sp_ajax_export_registrations(): void {
     foreach ( $registrations as $reg ) {
         /* translators: %d: WordPress user ID */
         $name  = $reg->user_id ? ( $reg->wp_name ?: sprintf( __( 'Member #%d', 'societypress' ), (int) $reg->user_id ) ) : ( $reg->guest_name ?: __( 'Guest', 'societypress' ) );
-        $email = $reg->user_id ? ( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
+        $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
         $phone = $reg->guest_phone ?? '';
         $type  = $reg->user_id ? __( 'Member', 'societypress' ) : __( 'Guest', 'societypress' );
 
@@ -72227,6 +72240,23 @@ function sp_member_setup_link( WP_User $user ): string {
 }
 
 /**
+ * A member's email address, or '' when they have none.
+ *
+ * WHY: every member needs a WordPress account and the import gives people
+ *      without an email a made-up address ending in placeholder.invalid. It
+ *      can never receive mail, and to a volunteer it looks like a mistake, so
+ *      anything that shows or uses an address goes through here.
+ */
+function sp_real_email( ?string $email ): string {
+    $email = (string) $email;
+    return str_ends_with( strtolower( $email ), '@placeholder.invalid' ) ? '' : $email;
+}
+
+// The same test for a query that joins wp_users as u. Written without a
+// percent sign so it is safe inside $wpdb->prepare().
+const SP_REAL_EMAIL_SQL = "u.user_email IS NOT NULL AND u.user_email != '' AND SUBSTRING_INDEX( u.user_email, '@', -1 ) <> 'placeholder.invalid'";
+
+/**
  * Email a member their one-time setup link.
  *
  * Pulls the (admin-editable) subject and body, fills the placeholders, renders
@@ -72244,7 +72274,7 @@ function sp_send_member_setup_email( $user ): bool {
         return false;
     }
     // Placeholder accounts (imported members with no email) can't be reached.
-    if ( str_ends_with( strtolower( $user->user_email ), '@placeholder.invalid' ) ) {
+    if ( sp_real_email( $user->user_email ) === '' ) {
         return false;
     }
 
@@ -72393,7 +72423,7 @@ function sp_send_member_reset_invite( $user ): bool {
         return false;
     }
     // Placeholder accounts (imported members with no real email) can't be reached.
-    if ( str_ends_with( strtolower( $user->user_email ), '@placeholder.invalid' ) ) {
+    if ( sp_real_email( $user->user_email ) === '' ) {
         return false;
     }
 
@@ -72738,7 +72768,7 @@ function sp_send_waitlist_promotion_email( object $event, int $registration_id )
         return;
     }
 
-    $email = $reg->user_id ? ( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
+    $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
     if ( empty( $email ) ) {
         return;
     }
@@ -72825,7 +72855,7 @@ function sp_send_event_cancellation_emails( int $event_id, string $event_title )
         if ( $reg->user_id && ! sp_member_wants_email( $reg, 'pref_email_events' ) ) {
             continue;
         }
-        $email = $reg->user_id ? ( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
+        $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
         if ( ! empty( $email ) ) {
             wp_mail( $email, $subject, $html );
         }
@@ -72899,7 +72929,7 @@ function sp_send_event_update_emails( object $event, array $changed_fields ): vo
         if ( $reg->user_id && ! sp_member_wants_email( $reg, 'pref_email_events' ) ) {
             continue;
         }
-        $email = $reg->user_id ? ( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
+        $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
         if ( ! empty( $email ) ) {
             wp_mail( $email, $subject, $html );
         }
@@ -73076,7 +73106,7 @@ function sp_send_event_reminders(): void {
                     continue;
                 }
 
-                $email = $reg->user_id ? ( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
+                $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
                 if ( empty( $email ) ) {
                     continue;
                 }
@@ -94053,7 +94083,7 @@ function sp_process_renewal_reminders(): void {
                  ON rr.user_id = m.user_id AND rr.reminder_type = %s
              WHERE m.expiration_date = %s
                AND m.status = 'active'
-               AND u.user_email IS NOT NULL AND u.user_email != ''
+               AND " . SP_REAL_EMAIL_SQL . "
                AND rr.id IS NULL",
             $reminder_key,
             $target_date
@@ -94205,7 +94235,7 @@ function sp_process_expired_notices(): bool {
              ON rr.user_id = m.user_id AND rr.reminder_type = %s
          WHERE m.expiration_date = %s
            AND m.status = 'active'
-           AND u.user_email IS NOT NULL AND u.user_email != ''
+           AND " . SP_REAL_EMAIL_SQL . "
            AND rr.id IS NULL",
         $reminder_key,
         $yesterday
@@ -96027,7 +96057,7 @@ add_action( 'wp_ajax_sp_email_health_start', function () {
         "SELECT m.first_name, m.last_name, u.user_email AS email
          FROM {$wpdb->prefix}sp_members m
          JOIN {$wpdb->users} u ON m.user_id = u.ID
-         WHERE u.user_email <> '' AND u.user_email IS NOT NULL"
+         WHERE " . SP_REAL_EMAIL_SQL
     );
 
     $by_domain = [];
@@ -96466,7 +96496,7 @@ function sp_render_blast_email_compose_page(): void {
         "SELECT COUNT(*) FROM {$prefix}members m
          JOIN {$wpdb->users} u ON m.user_id = u.ID
          WHERE m.status = 'active' AND m.blast_email_opt_out = 0
-         AND u.user_email != '' AND u.user_email IS NOT NULL"
+         AND " . SP_REAL_EMAIL_SQL
     );
 
     ?>
@@ -97380,7 +97410,7 @@ function sp_blast_picked_ids( ?string $recipient_filter ): array {
  */
 function sp_blast_picked_where( bool $include_optout ): string {
     return ( $include_optout ? '1=1' : 'm.blast_email_opt_out = 0' )
-        . " AND u.user_email != '' AND u.user_email IS NOT NULL";
+        . " AND " . SP_REAL_EMAIL_SQL;
 }
 
 /**
@@ -97406,7 +97436,7 @@ function sp_blast_picked_people( array $ids ): array {
     foreach ( (array) $rows as $r ) {
         $people[] = [
             'id'     => (int) $r->user_id,
-            'label'  => $r->display_name . ( $r->user_email ? ' (' . $r->user_email . ')' : '' ),
+            'label'  => $r->display_name . ' (' . ( sp_real_email( $r->user_email ) ?: __( 'No email', 'societypress' ) ) . ')',
             'optout' => (bool) $r->blast_email_opt_out,
         ];
     }
@@ -97422,7 +97452,7 @@ function sp_blast_count_recipients( string $recipient_type, ?string $recipient_f
     // critical org-wide notices (the unsubscribe link is still sent).
     $optout_clause = $include_optout ? '' : ' AND m.blast_email_opt_out = 0';
     $base_where = "m.status = 'active'{$optout_clause}
-                   AND u.user_email != '' AND u.user_email IS NOT NULL";
+                   AND " . SP_REAL_EMAIL_SQL;
 
     if ( $recipient_type === 'group' && $recipient_filter ) {
         $filter = json_decode( $recipient_filter, true );
@@ -97494,7 +97524,7 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
 
     $optout_clause = $include_optout ? '' : ' AND m.blast_email_opt_out = 0';
     $base_where = "m.status = 'active'{$optout_clause}
-                   AND u.user_email != '' AND u.user_email IS NOT NULL";
+                   AND " . SP_REAL_EMAIL_SQL;
 
     $base_select = "SELECT DISTINCT m.user_id, u.user_email AS email, m.first_name, m.last_name, u.display_name
                     FROM {$prefix}members m
@@ -99202,9 +99232,9 @@ function sp_render_donation_edit_page(): void {
                             <?php foreach ( $members as $m ) : ?>
                                 <option value="<?php echo esc_attr( $m->user_id ); ?>"
                                         data-name="<?php echo esc_attr( trim( $m->first_name . ' ' . $m->last_name ) ); ?>"
-                                        data-email="<?php echo esc_attr( $m->user_email ); ?>"
+                                        data-email="<?php echo esc_attr( sp_real_email( $m->user_email ) ); ?>"
                                         <?php selected( $donation->user_id ?? 0, $m->user_id ); ?>>
-                                    <?php echo esc_html( $m->last_name . ', ' . $m->first_name . ' (' . $m->user_email . ')' ); ?>
+                                    <?php echo esc_html( $m->last_name . ', ' . $m->first_name . ' (' . ( sp_real_email( $m->user_email ) ?: __( 'No email', 'societypress' ) ) . ')' ); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -125360,7 +125390,7 @@ function sp_render_lineage_applications_page(): void {
                         <td><?php echo esc_html( $r->submitted_at ? mysql2date( 'M j, Y', $r->submitted_at ) : '—' ); ?></td>
                         <td>
                             <?php echo esc_html( $r->applicant_name ?: __( '(unknown)', 'societypress' ) ); ?>
-                            <?php if ( $r->applicant_email ) : ?>
+                            <?php if ( sp_real_email( $r->applicant_email ) ) : ?>
                                 <br><span class="sp-text-quiet-sm"><?php echo esc_html( $r->applicant_email ); ?></span>
                             <?php endif; ?>
                         </td>
@@ -125473,7 +125503,7 @@ function sp_render_lineage_application_edit_page(): void {
                                 <th scope="col"><?php esc_html_e( 'Applicant', 'societypress' ); ?></th>
                                 <td>
                                     <?php echo esc_html( $applicant ? $applicant->display_name : __( '(unknown user)', 'societypress' ) ); ?>
-                                    <?php if ( $applicant && $applicant->user_email ) : ?>
+                                    <?php if ( $applicant && sp_real_email( $applicant->user_email ) ) : ?>
                                         <br><a href="mailto:<?php echo esc_attr( $applicant->user_email ); ?>"><?php echo esc_html( $applicant->user_email ); ?></a>
                                     <?php endif; ?>
                                 </td>
@@ -127108,7 +127138,7 @@ function sp_render_picture_wall_pending_page(): void {
                             <p class="sp-pw-card-meta">
                                 <?php esc_html_e( 'Album:', 'societypress' ); ?> <strong><?php echo esc_html( $r->album_title ); ?></strong><br>
                                 <?php esc_html_e( 'By:', 'societypress' ); ?> <?php echo esc_html( $r->submitter_name ?: __( '(unknown)', 'societypress' ) ); ?>
-                                <?php if ( $r->user_email ) : ?>(<?php echo esc_html( $r->user_email ); ?>)<?php endif; ?>
+                                <?php if ( sp_real_email( $r->user_email ) ) : ?>(<?php echo esc_html( $r->user_email ); ?>)<?php endif; ?>
                                 <br>
                                 <?php echo esc_html( mysql2date( 'M j, Y', $r->created_at ) ); ?>
                             </p>
@@ -148174,7 +148204,7 @@ function sp_qn_mailable_members(): array {
     );
     $out = [];
     foreach ( (array) $rows as $r ) {
-        if ( is_email( $r->email ) && sp_member_wants_email( $r, 'pref_email_notices' ) ) {
+        if ( is_email( sp_real_email( $r->email ) ) && sp_member_wants_email( $r, 'pref_email_notices' ) ) {
             $out[ (int) $r->user_id ] = $r;
         }
     }

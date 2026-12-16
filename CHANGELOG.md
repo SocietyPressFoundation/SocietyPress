@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.228] — 2026-12-15
+
+**Members with no email address now say so.** When an import brings in someone without an email, SocietyPress has to give their account a stand-in address. That made-up address used to show on staff screens as if it were real. Now the members list and other staff screens say "No email" or leave it blank, and exports leave it blank. You can also save the rest of their record without typing an address. Email blasts, renewal reminders, newsletters and event emails skip them, so recipient counts only include people who can be reached.
+
 ## [1.5.227] — 2026-12-15
 
 **Choose which columns go in your library exports.** Library → Catalog Options has a new section, What goes in your exports. Untick any column you don't want in the CSV and Excel files. Every column is still included until you change it, and nothing is removed from the catalog itself.

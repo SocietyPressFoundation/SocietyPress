@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.232
+ * Version:     1.5.233
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.232' );
+define( 'SOCIETYPRESS_VERSION', '1.5.233' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -9690,6 +9690,10 @@ function sp_get_menu_capability_map(): array {
         // Chair view — only users who chair at least one active committee
         'sp-chair'                 => 'sp_access_admin',
 
+        // Each person sees only the records they can already edit; somebody
+        // who can edit none of them never gets the menu item.
+        'sp-record-check'          => 'sp_access_admin',
+
         // Members
         'sp-members'               => 'sp_manage_members',
         'sp-shared-addresses'      => 'sp_manage_members',
@@ -15354,7 +15358,7 @@ function sp_default_menu_config(): array {
                            'sp-move-from-ens', 'sp-import-ens-pages', 'sp-import-gallery' ] ],
 
             [ 'id' => 'reports', 'label' => __( 'Reports', 'societypress' ), 'icon' => 'dashicons-chart-bar',
-              'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports' ] ],
+              'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports', 'sp-record-check' ] ],
 
             [ 'id' => 'settings', 'label' => __( 'Settings', 'societypress' ), 'icon' => 'dashicons-admin-generic',
               'items' => [ 'sp-settings-website', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'sp-settings-security', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
@@ -24550,6 +24554,497 @@ add_action( 'in_admin_header', function () {
     </script>
     <?php
 } );
+
+
+// ============================================================================
+// RECORDS TO CHECK
+//
+// WHY: A count can be added up perfectly and still be wrong, because somebody
+//      typed the year in the price box or an import guessed at a date. This
+//      screen lists records that look mistyped, says why in plain words, and
+//      leaves the decision to the person who has the paperwork. It never
+//      changes a record itself.
+//
+// Each person sees only the kinds of record they can already edit.
+// ============================================================================
+
+/**
+ * The limits, and the records somebody has said are fine.
+ *
+ * @return array{payment_limit: float, book_limit: float, ok: array<string,string>}
+ */
+function sp_record_check_options(): array {
+    $saved = get_option( 'sp_record_check', [] );
+    $saved = is_array( $saved ) ? $saved : [];
+    return [
+        'payment_limit' => (float) ( $saved['payment_limit'] ?? 1000 ),
+        'book_limit'    => (float) ( $saved['book_limit'] ?? 500 ),
+        'ok'            => is_array( $saved['ok'] ?? null ) ? $saved['ok'] : [],
+    ];
+}
+
+/**
+ * The kinds of record this person can check: the feature is on and they can
+ * already edit that kind of record.
+ *
+ * @return array<string, array{label: string, find: callable}>
+ */
+function sp_record_check_areas(): array {
+    $areas = [];
+    if ( current_user_can( 'sp_manage_finances' ) ) {
+        $areas['payments'] = [ 'label' => __( 'Payments', 'societypress' ), 'find' => 'sp_record_check_payments' ];
+    }
+    if ( sp_module_enabled( 'library' ) && current_user_can( 'sp_manage_library' ) ) {
+        $areas['books'] = [ 'label' => __( 'Library', 'societypress' ), 'find' => 'sp_record_check_books' ];
+    }
+    if ( current_user_can( 'sp_manage_members' ) ) {
+        $areas['members'] = [ 'label' => __( 'Members', 'societypress' ), 'find' => 'sp_record_check_members' ];
+    }
+    if ( sp_module_enabled( 'governance' ) && current_user_can( 'sp_manage_governance' ) ) {
+        $areas['committees'] = [ 'label' => __( 'Committees', 'societypress' ), 'find' => 'sp_record_check_committees' ];
+    }
+    return $areas;
+}
+
+/**
+ * Payments that are unusually large or have an impossible date.
+ *
+ * Every finder returns rows of:
+ *   key   — which record it is, e.g. "payment-12"
+ *   state — the values that looked wrong. "It's fine" is remembered against
+ *           these, so the record comes back if they change.
+ *   name, why, url — what the person sees, and where to fix it.
+ *   people — optional name => url list, for a group of members.
+ */
+function sp_record_check_payments(): array {
+    global $wpdb;
+    $prefix = $wpdb->prefix . 'sp_';
+    $limit  = sp_record_check_options()['payment_limit'];
+    $today  = current_time( 'Y-m-d' );
+    $found  = [];
+
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT p.id, p.amount, p.type, p.date, u.display_name AS who
+         FROM {$prefix}member_payments p
+         LEFT JOIN {$wpdb->users} u ON u.ID = p.user_id
+         WHERE ( %f > 0 AND p.amount >= %f ) OR p.date < '1990-01-01' OR p.date > %s
+         ORDER BY p.amount DESC",
+        $limit, $limit, $today
+    ) );
+    foreach ( $rows as $row ) {
+        $found[] = [
+            'key'    => 'payment-' . $row->id,
+            'name'   => (string) $row->who,
+            'amount' => (float) $row->amount,
+            'date'   => (string) $row->date,
+            'url'    => add_query_arg( array_filter( [
+                'page' => 'sp-finances',
+                's'    => rawurlencode( (string) $row->who ),
+                'from' => $row->date,
+                'to'   => $row->date,
+            ] ), admin_url( 'admin.php' ) ),
+        ];
+    }
+
+    if ( sp_module_enabled( 'donations' ) ) {
+        $rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, amount, date, donor_name
+             FROM {$prefix}donations
+             WHERE status NOT IN (" . sp_donation_unreceived_statuses() . ")
+               AND ( ( %f > 0 AND amount >= %f ) OR date < '1990-01-01' OR date > %s )
+             ORDER BY amount DESC",
+            $limit, $limit, $today
+        ) );
+        foreach ( $rows as $row ) {
+            $found[] = [
+                'key'    => 'donation-' . $row->id,
+                'name'   => (string) $row->donor_name,
+                'amount' => (float) $row->amount,
+                'date'   => (string) $row->date,
+                'url'    => admin_url( 'admin.php?page=sp-donation-edit&donation_id=' . (int) $row->id ),
+            ];
+        }
+    }
+
+    $out = [];
+    foreach ( $found as $f ) {
+        $amount = sp_format_currency( $f['amount'] );
+        $day    = sp_format_wall_clock( $f['date'], get_option( 'date_format', 'F j, Y' ) );
+        if ( $f['date'] > $today ) {
+            /* translators: 1: amount, 2: date */
+            $why = sprintf( __( 'This payment of %1$s is dated %2$s, which hasn\'t happened yet.', 'societypress' ), $amount, $day );
+        } elseif ( $f['date'] < '1990-01-01' ) {
+            /* translators: 1: amount, 2: date */
+            $why = sprintf( __( 'This payment of %1$s is dated %2$s. Is that the right date?', 'societypress' ), $amount, $day );
+        } else {
+            /* translators: 1: amount, 2: date */
+            $why = sprintf( __( 'This payment is for %1$s, dated %2$s. Is that the right amount?', 'societypress' ), $amount, $day );
+        }
+        $out[] = [
+            'key'   => $f['key'],
+            'state' => $f['amount'] . '|' . $f['date'],
+            'name'  => $f['name'] !== '' ? $f['name'] : __( '(no name)', 'societypress' ),
+            'why'   => $why,
+            'url'   => $f['url'],
+        ];
+    }
+    return $out;
+}
+
+/** Books whose value is really the year, or is unusually high. */
+function sp_record_check_books(): array {
+    global $wpdb;
+    $limit = sp_record_check_options()['book_limit'];
+    $rows  = $wpdb->get_results( $wpdb->prepare(
+        "SELECT id, title, item_value, pub_year
+         FROM {$wpdb->prefix}sp_library_items
+         WHERE ( %f > 0 AND item_value >= %f ) OR ( item_value >= 1000 AND item_value = pub_year )
+         ORDER BY item_value DESC, title ASC",
+        $limit, $limit
+    ) );
+    $out = [];
+    foreach ( $rows as $row ) {
+        $value = sp_format_currency( (float) $row->item_value );
+        $out[] = [
+            'key'   => 'book-' . $row->id,
+            'state' => $row->item_value . '|' . $row->pub_year,
+            'name'  => (string) $row->title,
+            'why'   => (float) $row->item_value === (float) $row->pub_year
+                /* translators: 1: value, 2: year */
+                ? sprintf( __( 'The value is %1$s and it was published in %2$s. Is that a price?', 'societypress' ), $value, $row->pub_year )
+                /* translators: %s: value */
+                : sprintf( __( 'The value is %s. Is that right?', 'societypress' ), $value ),
+            'url'   => admin_url( 'admin.php?page=sp-library-item-edit&item_id=' . (int) $row->id ),
+        ];
+    }
+    return $out;
+}
+
+/** Members marked lapsed who are paid up, and crowds who joined on one day. */
+function sp_record_check_members(): array {
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_members';
+    $edit  = static fn( $id ) => admin_url( 'admin.php?page=sp-member-edit&user_id=' . (int) $id );
+    $name  = static fn( $m ) => trim( (string) $m->organization_name ) !== '' ? $m->organization_name : trim( $m->first_name . ' ' . $m->last_name );
+    $out   = [];
+
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT user_id, first_name, last_name, organization_name, status, expiration_date
+         FROM {$table}
+         WHERE status IN ('expired','lapsed') AND deceased = 0 AND expiration_date >= %s
+         ORDER BY last_name, first_name",
+        current_time( 'Y-m-d' )
+    ) );
+    foreach ( $rows as $row ) {
+        $out[] = [
+            'key'   => 'member-' . $row->user_id,
+            'state' => $row->status . '|' . $row->expiration_date,
+            'name'  => $name( $row ),
+            /* translators: %s: date */
+            'why'   => sprintf( __( 'Marked as lapsed, but paid through %s.', 'societypress' ), sp_format_wall_clock( $row->expiration_date, get_option( 'date_format', 'F j, Y' ) ) ),
+            'url'   => $edit( $row->user_id ),
+        ];
+    }
+
+    // Ten people on one day is far more often a date an import filled in than
+    // a very good membership drive.
+    $days = $wpdb->get_results(
+        "SELECT join_date, COUNT(*) AS n FROM {$table}
+         WHERE join_date IS NOT NULL AND join_date <> '0000-00-00'
+         GROUP BY join_date HAVING n >= 10 ORDER BY join_date DESC"
+    );
+    foreach ( $days as $day ) {
+        $people = [];
+        foreach ( $wpdb->get_results( $wpdb->prepare(
+            "SELECT user_id, first_name, last_name, organization_name FROM {$table} WHERE join_date = %s ORDER BY last_name, first_name",
+            $day->join_date
+        ) ) as $m ) {
+            $people[] = [ 'name' => $name( $m ), 'url' => $edit( $m->user_id ) ];
+        }
+        $out[] = [
+            'key'    => 'joined-' . $day->join_date,
+            'state'  => (string) $day->n,
+            /* translators: %s: number of members */
+            'name'   => sprintf( __( '%s members', 'societypress' ), number_format_i18n( (int) $day->n ) ),
+            /* translators: %s: date */
+            'why'    => sprintf( __( 'They all joined on %s. Was that the day of an import?', 'societypress' ), sp_format_wall_clock( $day->join_date, get_option( 'date_format', 'F j, Y' ) ) ),
+            'url'    => '',
+            'people' => $people,
+        ];
+    }
+    return $out;
+}
+
+/** People filed under a committee that isn't on the Committees screen. */
+function sp_record_check_committees(): array {
+    global $wpdb;
+    $prefix = $wpdb->prefix . 'sp_';
+    $rows   = $wpdb->get_results(
+        "SELECT r.id, r.role_title, r.committee, u.display_name AS who
+         FROM {$prefix}volunteer_roles r
+         LEFT JOIN {$prefix}committees c ON c.name = r.committee
+         LEFT JOIN {$wpdb->users} u ON u.ID = r.user_id
+         WHERE r.role_type = 'committee' AND r.status = 'active' AND r.committee <> '' AND c.id IS NULL
+         ORDER BY r.committee, u.display_name"
+    );
+    $out = [];
+    foreach ( $rows as $row ) {
+        $out[] = [
+            'key'   => 'role-' . $row->id,
+            'state' => (string) $row->committee,
+            'name'  => $row->who ? $row->who : __( 'Vacant', 'societypress' ),
+            /* translators: 1: role, 2: committee name */
+            'why'   => sprintf( __( 'Listed as %1$s of "%2$s", but there is no committee with that name.', 'societypress' ), $row->role_title, $row->committee ),
+            'url'   => admin_url( 'admin.php?page=sp-governance&action=edit&role_id=' . (int) $row->id ),
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Everything this person should look at, sorted into "to check" and "marked
+ * fine", by area.
+ *
+ * @return array{open: array<string, array>, fine: array<string, array>}
+ */
+function sp_record_check_results(): array {
+    $ok  = sp_record_check_options()['ok'];
+    $out = [ 'open' => [], 'fine' => [] ];
+    foreach ( sp_record_check_areas() as $area => $def ) {
+        foreach ( call_user_func( $def['find'] ) as $row ) {
+            $fine = ( $ok[ $row['key'] ] ?? null ) === $row['state'];
+            $out[ $fine ? 'fine' : 'open' ][ $area ][] = $row;
+        }
+    }
+    return $out;
+}
+
+/** How many records this person has left to look at. */
+function sp_record_check_count(): int {
+    return array_sum( array_map( 'count', sp_record_check_results()['open'] ) );
+}
+
+add_action( 'admin_menu', function () {
+    // Nothing on this screen for somebody who can't edit any of these records.
+    if ( ! sp_record_check_areas() ) {
+        return;
+    }
+    sp_add_admin_page(
+        'societypress',
+        __( 'Records to Check — SocietyPress', 'societypress' ),
+        __( 'Records to Check', 'societypress' ),
+        'sp_access_admin',
+        'sp-record-check',
+        'sp_render_record_check_page'
+    );
+}, 20 );
+
+add_filter( 'sp_dashboard_actions', function ( array $actions ): array {
+    $areas = array_keys( sp_record_check_areas() );
+    if ( ! $areas ) {
+        return $actions;
+    }
+    // The counts are saved for everyone together, and this one depends on who
+    // is asking, so each mix of areas gets its own.
+    $actions[ 'record_check_' . implode( '_', $areas ) ] = [
+        'module'     => '',
+        'capability' => 'sp_access_admin',
+        'urgency'    => 'soon',
+        'count'      => 'sp_record_check_count',
+        'line'       => static fn( int $n ) => sprintf(
+            /* translators: %s: number of records */
+            _n( '%s record looks like it might have a mistake in it', '%s records look like they might have a mistake in them', $n, 'societypress' ),
+            number_format_i18n( $n )
+        ),
+        'do'         => __( 'Check them', 'societypress' ),
+        'url'        => static fn() => admin_url( 'admin.php?page=sp-record-check' ),
+    ];
+    return $actions;
+} );
+
+sp_handle_screen_post( 'sp-record-check', function (): void {
+    check_admin_referer( 'sp_record_check' );
+    $areas   = sp_record_check_areas();
+    $options = sp_record_check_options();
+    $done    = '';
+
+    if ( isset( $_POST['sp_fine'] ) || isset( $_POST['sp_put_back'] ) ) {
+        $key = sanitize_text_field( wp_unslash( $_POST['sp_fine'] ?? $_POST['sp_put_back'] ) );
+        // Looked up in this person's own list, so nobody can clear a record
+        // they aren't allowed to edit.
+        $results = sp_record_check_results();
+        foreach ( isset( $_POST['sp_fine'] ) ? $results['open'] : $results['fine'] as $rows ) {
+            foreach ( $rows as $row ) {
+                if ( $row['key'] !== $key ) {
+                    continue;
+                }
+                if ( isset( $_POST['sp_fine'] ) ) {
+                    $options['ok'][ $key ] = $row['state'];
+                    $done = 'fine';
+                } else {
+                    unset( $options['ok'][ $key ] );
+                    $done = 'back';
+                }
+                sp_audit( 'record_check_' . $done, sprintf( 'Records to Check: %s %s', $key, 'fine' === $done ? 'marked as fine' : 'put back on the list' ) );
+            }
+        }
+    } elseif ( isset( $_POST['sp_save_limits'] ) ) {
+        foreach ( [ 'payments' => 'payment_limit', 'books' => 'book_limit' ] as $area => $field ) {
+            if ( isset( $areas[ $area ], $_POST[ $field ] ) ) {
+                $options[ $field ] = max( 0, (float) str_replace( [ ',', '$' ], '', sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) ) );
+            }
+        }
+        $done = 'limits';
+    }
+
+    update_option( 'sp_record_check', $options, false );
+    delete_transient( 'sp_dashboard_action_counts' );
+    wp_safe_redirect( admin_url( 'admin.php?page=sp-record-check&done=' . $done ) );
+    exit;
+} );
+
+/**
+ * Render: Records to Check.
+ */
+function sp_render_record_check_page(): void {
+    $areas = sp_record_check_areas();
+    if ( ! $areas ) {
+        wp_die( esc_html__( 'You do not have permission to view this page.', 'societypress' ) );
+    }
+    $results = sp_record_check_results();
+    $options = sp_record_check_options();
+    $fine    = array_sum( array_map( 'count', $results['fine'] ) );
+    $notices = [
+        'fine'   => __( 'Marked as fine. You won\'t see it here again unless it changes.', 'societypress' ),
+        'back'   => __( 'Put back on the list.', 'societypress' ),
+        'limits' => __( 'Limits saved.', 'societypress' ),
+    ];
+    $notice  = $notices[ sanitize_key( $_GET['done'] ?? '' ) ] ?? '';
+    ?>
+    <style>
+        .sp-rc-table { max-width: 1100px; }
+        .sp-rc-table .sp-rc-name { width: 32%; }
+        .sp-rc-table .sp-rc-do { width: 200px; }
+        .sp-rc-table td { vertical-align: middle; }
+        .sp-rc-people { margin: 8px 0 0; columns: 2; }
+        .sp-rc-fine { margin-top: 32px; }
+        .sp-rc-fine > summary { cursor: pointer; font-weight: 600; }
+        .sp-rc-limit { width: 8em; }
+        @media (max-width: 782px) {
+            .sp-rc-table thead { display: none; }
+            .sp-rc-people { columns: 1; }
+        }
+    </style>
+    <div class="wrap">
+        <h1><?php esc_html_e( 'Records to Check', 'societypress' ); ?></h1>
+        <?php if ( $notice ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
+        <?php endif; ?>
+        <p class="description">
+            <?php esc_html_e( 'These records might have a mistake in them. Nothing has been changed. If one is wrong, open it and correct it. If it\'s right, choose It\'s fine and it comes off the list.', 'societypress' ); ?>
+        </p>
+
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-check' ) ); ?>">
+            <?php wp_nonce_field( 'sp_record_check' ); ?>
+            <?php if ( ! $results['open'] ) : ?>
+                <p><strong><?php esc_html_e( 'Nothing to check. Everything looks right.', 'societypress' ); ?></strong></p>
+            <?php endif; ?>
+            <?php
+            foreach ( $results['open'] as $area => $rows ) {
+                echo '<h2>' . esc_html( $areas[ $area ]['label'] ) . '</h2>';
+                sp_record_check_table( $rows, false );
+            }
+            if ( $fine ) :
+                ?>
+                <details class="sp-rc-fine">
+                    <summary><?php /* translators: %s: number of records */ echo esc_html( sprintf( _n( '%s record marked as fine', '%s records marked as fine', $fine, 'societypress' ), number_format_i18n( $fine ) ) ); ?></summary>
+                    <?php
+                    foreach ( $results['fine'] as $area => $rows ) {
+                        echo '<h2>' . esc_html( $areas[ $area ]['label'] ) . '</h2>';
+                        sp_record_check_table( $rows, true );
+                    }
+                    ?>
+                </details>
+            <?php endif; ?>
+        </form>
+
+        <?php if ( isset( $areas['payments'] ) || isset( $areas['books'] ) ) : ?>
+            <h2><?php esc_html_e( 'What counts as unusually high', 'societypress' ); ?></h2>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-check' ) ); ?>">
+                <?php wp_nonce_field( 'sp_record_check' ); ?>
+                <table class="form-table" role="presentation">
+                    <?php if ( isset( $areas['payments'] ) ) : ?>
+                        <tr>
+                            <th scope="row"><label for="sp-rc-payment"><?php esc_html_e( 'Check payments of this much or more', 'societypress' ); ?></label></th>
+                            <td><input type="number" min="0" step="any" id="sp-rc-payment" name="payment_limit" class="sp-rc-limit" value="<?php echo esc_attr( (string) $options['payment_limit'] ); ?>"></td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php if ( isset( $areas['books'] ) ) : ?>
+                        <tr>
+                            <th scope="row"><label for="sp-rc-book"><?php esc_html_e( 'Check library items worth this much or more', 'societypress' ); ?></label></th>
+                            <td><input type="number" min="0" step="any" id="sp-rc-book" name="book_limit" class="sp-rc-limit" value="<?php echo esc_attr( (string) $options['book_limit'] ); ?>"></td>
+                        </tr>
+                    <?php endif; ?>
+                </table>
+                <p class="description"><?php esc_html_e( 'Enter 0 to stop checking amounts.', 'societypress' ); ?></p>
+                <?php submit_button( __( 'Save Limits', 'societypress' ), 'secondary', 'sp_save_limits' ); ?>
+            </form>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
+/**
+ * One area's records. Must be printed inside the screen's form: the buttons
+ * submit it.
+ */
+function sp_record_check_table( array $rows, bool $fine ): void {
+    // Long lists are cut short so the screen stays quick to load. The rest move
+    // up as these are dealt with.
+    $more = max( 0, count( $rows ) - 100 );
+    ?>
+    <table class="wp-list-table widefat striped sp-rc-table">
+        <thead>
+            <tr>
+                <th scope="col" class="sp-rc-name"><?php esc_html_e( 'Record', 'societypress' ); ?></th>
+                <th scope="col"><?php esc_html_e( 'Why it\'s here', 'societypress' ); ?></th>
+                <th scope="col" class="sp-rc-do"><?php esc_html_e( 'What to do', 'societypress' ); ?></th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ( array_slice( $rows, 0, 100 ) as $row ) : ?>
+                <tr>
+                    <td><strong><?php echo esc_html( $row['name'] ); ?></strong></td>
+                    <td>
+                        <?php echo esc_html( $row['why'] ); ?>
+                        <?php if ( ! empty( $row['people'] ) ) : ?>
+                            <details>
+                                <summary><?php esc_html_e( 'Show who', 'societypress' ); ?></summary>
+                                <ul class="sp-rc-people">
+                                    <?php foreach ( $row['people'] as $person ) : ?>
+                                        <li><a href="<?php echo esc_url( $person['url'] ); ?>"><?php echo esc_html( $person['name'] ); ?></a></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </details>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <?php if ( $row['url'] && ! $fine ) : ?>
+                            <a class="button button-primary" href="<?php echo esc_url( $row['url'] ); ?>" aria-label="<?php /* translators: %s: record name */ echo esc_attr( sprintf( __( 'Fix it: %s', 'societypress' ), $row['name'] ) ); ?>"><?php esc_html_e( 'Fix it', 'societypress' ); ?></a>
+                        <?php endif; ?>
+                        <button type="submit" class="button" name="<?php echo $fine ? 'sp_put_back' : 'sp_fine'; ?>" value="<?php echo esc_attr( $row['key'] ); ?>" aria-label="<?php
+                            /* translators: %s: record name */
+                            echo esc_attr( sprintf( $fine ? __( 'Put back: %s', 'societypress' ) : __( 'It\'s fine: %s', 'societypress' ), $row['name'] ) );
+                        ?>"><?php echo esc_html( $fine ? __( 'Put it back', 'societypress' ) : __( 'It\'s fine', 'societypress' ) ); ?></button>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+    <?php if ( $more ) : ?>
+        <p class="description"><?php /* translators: %s: number of records not shown */ echo esc_html( sprintf( _n( 'And %s more, which will move up as you deal with these.', 'And %s more, which will move up as you deal with these.', $more, 'societypress' ), number_format_i18n( $more ) ) ); ?></p>
+    <?php endif;
+}
 
 
 // ============================================================================
@@ -44844,7 +45339,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.232',
+            'version'     => '1.5.233',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -44852,7 +45347,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.232',
+            'version'     => '1.5.233',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -44860,7 +45355,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.232',
+            'version'     => '1.5.233',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -44868,7 +45363,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.232',
+            'version'     => '1.5.233',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -44876,7 +45371,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.232',
+            'version'     => '1.5.233',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

@@ -49,6 +49,21 @@ Your society's year starts in the month set as **Period Starts** under **Setting
 | Lineage Programs | Applications received |
 | Paid Research | Cases opened |
 
+## Records to Check
+
+**Reports → Records to Check** lists records that might have been typed wrong, and says why each one is there:
+
+- Payments and donations of $1,000 or more, or dated before 1990 or in the future.
+- Library items worth $500 or more, or with a value that matches the year they were published.
+- Members marked lapsed who are paid up, and groups of ten or more who all joined on the same day. That's usually the day of an import.
+- People filed under a committee that isn't on the Committees screen.
+
+Choose **Fix it** to open the record. Choose **It's fine** if it's right, and it comes off the list for everyone. It comes back only if the amount, date or other detail that put it there changes. To undo an **It's fine**, open **records marked as fine** under the list and choose **Put it back**.
+
+A payment in Payment History can't be edited. If one is wrong, delete it there and record it again.
+
+You see only the kinds of record your account can already edit. If you can edit none of them, the screen isn't in your menu. The dollar limits are at the bottom of the screen; enter 0 to stop checking amounts.
+
 ## If something looks wrong
 
 **Active members looks low.** It counts members who signed in during the window. If you also turn on **Log Page Views** under **Settings → Privacy → Activity Logging**, members who stay signed in between visits are counted too. How long those page views are kept is set there as well; a short retention limits how far back the count can see.

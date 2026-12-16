@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.233] — 2026-12-16
+
+**A list of records that might have a mistake in them.** Reports → Records to Check shows things like a $2,003.00 book that was published in 2003, a payment dated 1970, a member marked lapsed who is paid up, a crowd of members who all joined on the same day, or someone filed under a committee that doesn't exist. Each one says why it's there. Open it to correct it, or choose It's fine to take it off the list. If that record changes and looks wrong again, it comes back. SocietyPress never changes a record on its own.
+
+People see only the records they can already edit, so a treasurer sees payments and a librarian sees books. The Dashboard tells you when there's something to check, and you can set how large a payment or book value has to be before it's listed.
+
 ## [1.5.232] — 2026-12-16
 
 **The dates on How We're Doing were a day early.** The date range at the top of the screen could start and end one day before the days it was actually counting. It now shows the right dates.

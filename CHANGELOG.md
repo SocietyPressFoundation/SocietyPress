@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.224] — 2026-12-15
+
+**No more System ID in the public catalog.** When a visitor opened a book's details, the last line showed a "System ID". That is the record number from a society's previous catalog software and means nothing to a reader, so it is gone from the public page. The numbers are still stored, still in Export CSV, and still used to avoid duplicates when you import from the old catalog again.
+
+**Guides for the Help Desk and the AI Assistant.** Both features now have a plain-English guide in the documentation, from setting them up to what to check when something looks wrong.
+
 ## [1.5.223] — 2026-12-15
 
 **Answer help desk tickets from the command line.** Whoever looks after a society's site over SSH could list tickets there but had to open the website to read or answer one. `wp sp-tickets show`, `reply` and `status` now do that. They follow the same rules as the ticket screen, and the person who filed the ticket gets the same email.

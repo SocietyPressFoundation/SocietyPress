@@ -30,11 +30,13 @@ If you just installed SocietyPress and the site is empty:
 - **[Donations](donations.md)** — campaigns, online giving, recurring donations, receipts.
 - **[Records](records.md)** — searchable databases for cemetery transcriptions, census data, etc.
 - **[Help Requests](help-requests.md)** — public Q&A forum. The "duty librarian" model.
+- **[Help Desk](help-desk.md)** — your volunteers report what's broken and ask how to do things; whoever runs the site answers. Not the same as Help Requests, which is for members doing research.
 - **[Research Services](research-services.md)** — paid research-case workflow, opt-in.
 - **[Lineage Programs](lineage-programs.md)** — First Families, Pioneer Settlers, etc. Application + roster + certificate.
 - **[Gallery](gallery.md)** — photo albums for events. Member-submitted Picture Walls.
 - **[Documents](documents.md)** — upload bylaws, policies, minutes. Per-document access control.
 - **[Blast Email](blast-email.md)** — send to all members or specific groups. Delivery tracking.
+- **[AI Assistant](ai-assistant.md)** — a chat box that answers visitors from your own calendar, catalog and pages, plus a help screen for your volunteers. Needs an Anthropic key; you pay Anthropic per question.
 
 ### Cross-cutting
 

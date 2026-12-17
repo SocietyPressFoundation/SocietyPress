@@ -127,7 +127,7 @@ get_header();
             </p>
             <p>
                 <strong>Finance-specific questions:</strong>
-                <a href="mailto:hello@getsocietypress.org">hello@getsocietypress.org</a>
+                <a href="mailto:hello@societypress.net">hello@societypress.net</a>
             </p>
         </footer>
 

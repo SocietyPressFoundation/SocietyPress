@@ -510,7 +510,7 @@ function gsp_get_hosting_migration_deadline_label(): string {
  * button on the site follows.
  */
 function gsp_get_hosting_signup_url(): string {
-    return 'mailto:hello@getsocietypress.org?subject=' . rawurlencode( 'SocietyPress Hosting' );
+    return 'mailto:hello@societypress.net?subject=' . rawurlencode( 'SocietyPress Hosting' );
 }
 
 

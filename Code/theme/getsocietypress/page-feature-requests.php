@@ -22,7 +22,7 @@ $gsp_fr_body    = rawurlencode(
     "WHAT YOU'D LIKE TO SEE:\n(Your proposed solution — rough is fine.)\n\n" .
     "YOUR SOCIETY:\n(Society name, rough member count, and website if SocietyPress is live — helps us understand the context.)"
 );
-$gsp_fr_mailto  = 'mailto:ideas@getsocietypress.org?subject=' . $gsp_fr_subject . '&body=' . $gsp_fr_body;
+$gsp_fr_mailto  = 'mailto:ideas@societypress.net?subject=' . $gsp_fr_subject . '&body=' . $gsp_fr_body;
 ?>
 
 <section class="page-hero">

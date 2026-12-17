@@ -13,7 +13,7 @@ time to exploit the flaw before a fix is released.
 
 Instead, report vulnerabilities privately by one of these methods:
 
-- **Email:** security@societypress.org
+- **Email:** security@societypress.net
 - **GitHub Security Advisories:** use the
   [Report a vulnerability](https://github.com/SocietyPressFoundation/SocietyPress/security/advisories/new)
   form

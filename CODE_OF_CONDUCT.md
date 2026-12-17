@@ -60,7 +60,7 @@ spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the maintainer at
-**conduct@societypress.org**.
+**conduct@societypress.net**.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

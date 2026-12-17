@@ -155,7 +155,7 @@ get_header();
         <p>
             If you have submitted information through a form and would like
             it deleted, or if you want to know what records we hold for you,
-            email <a href="mailto:hello@getsocietypress.org">hello@getsocietypress.org</a>
+            email <a href="mailto:hello@societypress.net">hello@societypress.net</a>
             and we'll sort it out. GDPR and CCPA rights are honored
             regardless of where you live.
         </p>
@@ -171,7 +171,7 @@ get_header();
         <h2>Questions</h2>
 
         <p>
-            <a href="mailto:hello@getsocietypress.org">hello@getsocietypress.org</a>
+            <a href="mailto:hello@societypress.net">hello@societypress.net</a>
         </p>
 
     </div>

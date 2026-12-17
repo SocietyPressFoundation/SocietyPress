@@ -28,7 +28,7 @@ $gsp_bug_body    = rawurlencode(
     "BROWSER AND OS:\n(Example: Firefox 128 on Windows 11)\n\n" .
     "ANYTHING ELSE:\n(Attach screenshots, error messages, and anything else that helps. For PHP errors, include the text from wp-content/debug.log if you have WP_DEBUG enabled.)"
 );
-$gsp_bug_mailto  = 'mailto:bugs@getsocietypress.org?subject=' . $gsp_bug_subject . '&body=' . $gsp_bug_body;
+$gsp_bug_mailto  = 'mailto:bugs@societypress.net?subject=' . $gsp_bug_subject . '&body=' . $gsp_bug_body;
 ?>
 
 <section class="page-hero">

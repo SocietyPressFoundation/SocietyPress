@@ -128,7 +128,7 @@ get_header();
             </p>
             <p>
                 <strong>Questions for the board:</strong>
-                <a href="mailto:hello@getsocietypress.org">hello@getsocietypress.org</a>
+                <a href="mailto:hello@societypress.net">hello@societypress.net</a>
             </p>
         </footer>
 

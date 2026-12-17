@@ -126,7 +126,7 @@ get_header();
         <h2>Questions</h2>
 
         <p>
-            <a href="mailto:hello@getsocietypress.org">hello@getsocietypress.org</a>
+            <a href="mailto:hello@societypress.net">hello@societypress.net</a>
         </p>
 
     </div>

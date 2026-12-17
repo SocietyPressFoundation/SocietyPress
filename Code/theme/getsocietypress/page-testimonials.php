@@ -169,7 +169,7 @@ $gsp_testimonials = array(
         <p>
             If your society is using SocietyPress and you'd like to say
             something about it publicly, email a few sentences to
-            <a href="mailto:testimonials@getsocietypress.org">testimonials@getsocietypress.org</a>.
+            <a href="mailto:testimonials@societypress.net">testimonials@societypress.net</a>.
             Include:
         </p>
 

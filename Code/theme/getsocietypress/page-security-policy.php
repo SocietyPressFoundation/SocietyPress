@@ -39,7 +39,7 @@ get_header();
         <h2>Reporting a vulnerability</h2>
 
         <p>
-            Email <a href="mailto:security@getsocietypress.org">security@getsocietypress.org</a>
+            Email <a href="mailto:security@societypress.net">security@societypress.net</a>
             with details. Please do <strong>not</strong> file security
             issues through the public bug-reports page &mdash; we need time
             to patch before details are public, and a public issue is a

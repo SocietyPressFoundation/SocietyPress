@@ -121,7 +121,7 @@ get_header();
         </p>
 
         <p>
-            Email: <a href="mailto:accessibility@getsocietypress.org">accessibility@getsocietypress.org</a>
+            Email: <a href="mailto:accessibility@societypress.net">accessibility@societypress.net</a>
         </p>
 
         <p>

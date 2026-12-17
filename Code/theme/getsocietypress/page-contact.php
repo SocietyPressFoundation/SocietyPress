@@ -41,8 +41,8 @@ get_header();
                     Questions about the project, partnership inquiries, or
                     just a hello.
                 </p>
-                <a href="mailto:hello@getsocietypress.org" class="contact-card__link">
-                    hello@getsocietypress.org
+                <a href="mailto:hello@societypress.net" class="contact-card__link">
+                    hello@societypress.net
                 </a>
             </div>
 
@@ -80,8 +80,8 @@ get_header();
                     <a href="<?php echo esc_url( home_url( '/.well-known/security.txt' ) ); ?>">security.txt</a>
                     has the disclosure address and expected response time.
                 </p>
-                <a href="mailto:security@getsocietypress.org" class="contact-card__link">
-                    security@getsocietypress.org
+                <a href="mailto:security@societypress.net" class="contact-card__link">
+                    security@societypress.net
                 </a>
             </div>
 
@@ -91,8 +91,8 @@ get_header();
                     Hit a barrier on this site or in the admin? We want to
                     know, and we'll credit you for the fix if you'd like.
                 </p>
-                <a href="mailto:accessibility@getsocietypress.org" class="contact-card__link">
-                    accessibility@getsocietypress.org
+                <a href="mailto:accessibility@societypress.net" class="contact-card__link">
+                    accessibility@societypress.net
                 </a>
             </div>
 
@@ -103,8 +103,8 @@ get_header();
                     platform and want to talk through your specific situation
                     before you start, we're glad to help.
                 </p>
-                <a href="mailto:migrations@getsocietypress.org" class="contact-card__link">
-                    migrations@getsocietypress.org
+                <a href="mailto:migrations@societypress.net" class="contact-card__link">
+                    migrations@societypress.net
                 </a>
             </div>
 
@@ -115,8 +115,8 @@ get_header();
                     a conference or society event? Charles speaks on
                     society technology and the open-source approach.
                 </p>
-                <a href="mailto:press@getsocietypress.org" class="contact-card__link">
-                    press@getsocietypress.org
+                <a href="mailto:press@societypress.net" class="contact-card__link">
+                    press@societypress.net
                 </a>
             </div>
 
@@ -128,8 +128,8 @@ get_header();
                     <a href="<?php echo esc_url( home_url( '/donate/' ) ); ?>">donate page</a>
                     handles one-time and recurring gifts directly.
                 </p>
-                <a href="mailto:hello@getsocietypress.org" class="contact-card__link">
-                    hello@getsocietypress.org
+                <a href="mailto:hello@societypress.net" class="contact-card__link">
+                    hello@societypress.net
                 </a>
             </div>
 

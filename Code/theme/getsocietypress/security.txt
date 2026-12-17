@@ -1,7 +1,7 @@
 # SocietyPress security disclosure policy
 # Per RFC 9116. Also served at /.well-known/security.txt
 
-Contact: mailto:security@getsocietypress.org
+Contact: mailto:security@societypress.net
 Expires: 2027-04-15T00:00:00.000Z
 Preferred-Languages: en
 Canonical: https://societypress.net/.well-known/security.txt

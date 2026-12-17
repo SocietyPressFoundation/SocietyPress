@@ -36,7 +36,7 @@ get_header();
 // top-level "# Title" becomes <h2> and the rest shifts down accordingly.
 $gsp_guide_html = gsp_markdown_file_html( ABSPATH . '../sp-docs-source/ENS-MIGRATION-GUIDE.md', 1 );
 if ( null === $gsp_guide_html ) {
-    $gsp_guide_html = '<p><em>The migration guide file is temporarily unavailable. Please try again, or email <a href="mailto:migrations@getsocietypress.org">migrations@getsocietypress.org</a> for a copy.</em></p>';
+    $gsp_guide_html = '<p><em>The migration guide file is temporarily unavailable. Please try again, or email <a href="mailto:migrations@societypress.net">migrations@societypress.net</a> for a copy.</em></p>';
 }
 ?>
 

@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.237] — 2026-12-17
+
+**Email a newsletter issue in one click.** Each issue on the Newsletter Archive screen, and its edit screen, now has an Email this issue link. It starts an email with a short hello and the issue's cover, contents and a Read this issue link, ready to change and send.
+
 ## [1.5.236] — 2026-12-17
 
 **Put events, newsletters, new books and new members into an email with a few clicks.** Write an Email has a new Add from your site button. Tick what you want and each item drops in finished, with its picture or date, a short description and a link. Click on a section in the email to move it up or down, or take it out, and change any of the wording you like. Committee-only events are never offered, and neither is anyone who keeps their name out of the directory.

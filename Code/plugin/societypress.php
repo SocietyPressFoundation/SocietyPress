@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.236
+ * Version:     1.5.237
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.236' );
+define( 'SOCIETYPRESS_VERSION', '1.5.237' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45393,7 +45393,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.236',
+            'version'     => '1.5.237',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45401,7 +45401,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.236',
+            'version'     => '1.5.237',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45409,7 +45409,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.236',
+            'version'     => '1.5.237',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45417,7 +45417,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.236',
+            'version'     => '1.5.237',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45425,7 +45425,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.236',
+            'version'     => '1.5.237',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -97190,6 +97190,20 @@ function sp_blast_site_row( string $key, string $picture, string $title, string 
     return $html . '</td></tr>';
 }
 
+/**
+ * A whole section for an email: its heading, then the item rows.
+ *
+ * WHY here and not only in the compose script: "Email this issue" builds the
+ * same section on the server, and both must look alike.
+ */
+function sp_blast_site_section( string $kind, string $rows ): string {
+    $color = sanitize_hex_color( sp_settings()['design_color_primary'] ?? '' ) ?: '#2271b1';
+    return '<table data-sp-block="' . esc_attr( $kind ) . '" width="100%" cellspacing="0" cellpadding="0" style="width:100%;margin:20px 0;border-collapse:collapse;"><tbody>'
+        . '<tr><td colspan="2" style="padding:0 0 10px;"><div style="font-size:19px;font-weight:700;color:' . esc_attr( $color ) . ';">'
+        . esc_html( sp_blast_site_kinds()[ $kind ]['heading'] ?? '' ) . '</div></td></tr>'
+        . $rows . '</tbody></table>';
+}
+
 /** A picture sized for the left-hand column of an email item. */
 function sp_blast_site_picture( string $url ): string {
     return $url === '' ? '' : '<img src="' . esc_url( $url ) . '" alt="" width="80" style="width:80px;border-radius:4px;">';
@@ -97205,9 +97219,10 @@ function sp_blast_site_excerpt( ?string $html ): string {
 /**
  * Find the items of one kind, ready to list in the picker and drop in.
  *
+ * @param int $only One newsletter's id, for "Email this issue".
  * @return array<int, array{key:string, title:string, meta:string, html:string}>
  */
-function sp_blast_site_items( string $kind, string $search ): array {
+function sp_blast_site_items( string $kind, string $search, int $only = 0 ): array {
     global $wpdb;
     $p     = $wpdb->prefix . 'sp_';
     $today = current_time( 'Y-m-d' );
@@ -97265,6 +97280,9 @@ function sp_blast_site_items( string $kind, string $search ): array {
         }
     } elseif ( 'newsletters' === $kind ) {
         $match = sp_like_terms_clause( $search, [ 'title', 'toc', 'description' ] );
+        if ( $only ) {
+            $match = $wpdb->prepare( 'id = %d', $only );
+        }
         $rows  = $wpdb->get_results(
             "SELECT * FROM {$p}newsletters" . ( $match ? " WHERE {$match}" : '' ) . ' ORDER BY pub_date DESC, created_at DESC LIMIT 50'
         );
@@ -97437,6 +97455,21 @@ function sp_render_blast_email_compose_page(): void {
             $blast = (object) [
                 'subject' => $event->title,
                 'body'    => implode( "\n", $lines ),
+            ];
+        }
+    }
+
+    // "Email this issue" from the newsletter screens: a short note and the
+    // issue as a finished section, ready to edit, like the event shortcut above.
+    if ( ! $blast_id && $_SERVER['REQUEST_METHOD'] !== 'POST' && ! empty( $_GET['sp_newsletter'] ) ) {
+        $issue = sp_blast_site_items( 'newsletters', '', absint( $_GET['sp_newsletter'] ) )[0] ?? null;
+        if ( $issue ) {
+            $blast = (object) [
+                /* translators: %s: newsletter issue title */
+                'subject' => sprintf( __( 'New issue: %s', 'societypress' ), $issue['title'] ),
+                'body'    => '<p>' . esc_html__( 'Hello {{first_name}},', 'societypress' ) . '</p>'
+                    . '<p>' . esc_html__( 'The new issue of our newsletter is ready to read.', 'societypress' ) . '</p>'
+                    . sp_blast_site_section( 'newsletters', $issue['html'] ),
             ];
         }
     }
@@ -97874,7 +97907,7 @@ function sp_render_blast_email_compose_page(): void {
         // drop them into the email as a finished section.
         (function () {
             var KINDS   = <?php echo wp_json_encode( $site_kinds ); ?>;
-            var COLOR   = <?php echo wp_json_encode( sanitize_hex_color( sp_settings()['design_color_primary'] ?? '' ) ?: '#2271b1' ); ?>;
+            var WRAPS   = <?php echo wp_json_encode( array_map( static fn( $k ) => sp_blast_site_section( $k, '%ROWS%' ), array_combine( array_keys( $site_kinds ), array_keys( $site_kinds ) ) ) ); ?>;
             var URL_    = <?php echo wp_json_encode( admin_url( 'admin-ajax.php?action=sp_blast_site_items&_ajax_nonce=' . wp_create_nonce( 'sp_blast_site_items' ) ) ); ?>;
             var T       = <?php echo wp_json_encode( [
                 'loading'  => __( 'Loading…', 'societypress' ),
@@ -97962,11 +97995,7 @@ function sp_render_blast_email_compose_page(): void {
             }
 
             function section(k, rows) {
-                var h = document.createElement('div');
-                h.textContent = KINDS[k].heading;
-                return '<table data-sp-block="' + k + '" width="100%" cellspacing="0" cellpadding="0" style="width:100%;margin:20px 0;border-collapse:collapse;"><tbody>'
-                    + '<tr><td colspan="2" style="padding:0 0 10px;"><div style="font-size:19px;font-weight:700;color:' + COLOR + ';">' + h.innerHTML + '</div></td></tr>'
-                    + rows + '</tbody></table>';
+                return WRAPS[k].replace('%ROWS%', function () { return rows; });
             }
 
             function insert() {
@@ -104578,6 +104607,9 @@ function sp_render_newsletter_archive_page(): void {
                             <?php endif; ?>
                             <div class="sp-newsletter-archive-actions">
                                 <a href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a> |
+                                <?php if ( sp_module_enabled( 'blast_email' ) ) : ?>
+                                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-blast-email-compose&sp_newsletter=' . (int) $nl->id ) ); ?>"><?php esc_html_e( 'Email this issue', 'societypress' ); ?></a> |
+                                <?php endif; ?>
                                 <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-newsletter-archive' ) ); ?>" class="sp-newsletter-archive-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this newsletter?', 'societypress' ) ); ?>">
                                     <?php wp_nonce_field( 'sp_delete_newsletter_' . $nl->id ); ?>
                                     <input type="hidden" name="action" value="delete">
@@ -104853,6 +104885,9 @@ function sp_render_newsletter_edit_page(): void {
 
             <p class="submit">
                 <input type="submit" name="sp_save_newsletter" class="button button-primary" value="<?php echo esc_attr__( 'Save Newsletter', 'societypress' ); ?>">
+                <?php if ( ! empty( $nl->id ) && sp_module_enabled( 'blast_email' ) ) : ?>
+                    <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-blast-email-compose&sp_newsletter=' . (int) $nl->id ) ); ?>"><?php esc_html_e( 'Email this issue', 'societypress' ); ?></a>
+                <?php endif; ?>
             </p>
         </form>
     </div>

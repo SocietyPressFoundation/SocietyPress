@@ -230,6 +230,7 @@ download gate.
 
 ### Shortcodes / widgets
 
+- "Email this issue" starts a blast email with the issue's cover, contents and link
 - `newsletter_archive` widget — grid of past issues
 
 ---

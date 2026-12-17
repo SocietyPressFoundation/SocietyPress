@@ -80,8 +80,9 @@ Any one of these ends the review. There is no partial pass.
 A fair question, given the line above about themes: SocietyPress does phone
 home, and a theme may not.
 
-Once a day an install tells us the society's name and website address; the
-SocietyPress, WordPress and PHP versions it runs; its active theme; which
+Once a day an install tells us the society's name and website address; its
+city and state, never the street; the SocietyPress, WordPress and PHP versions
+it runs; its active theme; which
 features are switched on; how many active members it has (a number, nothing
 more); and its server's name, so we can tell which web host it uses. Nothing
 about any person — no names, no email addresses, no member records. There is no

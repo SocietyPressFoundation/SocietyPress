@@ -1656,6 +1656,8 @@ function gsp_create_installs_table(): void {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             site_url VARCHAR(255) NOT NULL,
             society VARCHAR(255) NOT NULL DEFAULT '',
+            city VARCHAR(80) NOT NULL DEFAULT '',
+            state VARCHAR(40) NOT NULL DEFAULT '',
             version VARCHAR(32) NOT NULL DEFAULT '',
             wp_version VARCHAR(32) NOT NULL DEFAULT '',
             php_version VARCHAR(32) NOT NULL DEFAULT '',
@@ -1684,9 +1686,9 @@ add_action( 'after_switch_theme', 'gsp_create_installs_table' );
  *      theme stays active across deploys, so new columns would never arrive.
  */
 function gsp_maybe_upgrade_installs_table(): void {
-    if ( '2' !== get_option( 'gsp_installs_schema' ) ) {
+    if ( '3' !== get_option( 'gsp_installs_schema' ) ) {
         gsp_create_installs_table();
-        update_option( 'gsp_installs_schema', '2', false );
+        update_option( 'gsp_installs_schema', '3', false );
     }
 }
 add_action( 'admin_init', 'gsp_maybe_upgrade_installs_table' );
@@ -1799,14 +1801,16 @@ function gsp_receive_install_report( WP_REST_Request $request ) {
 
     $wpdb->query(
         $wpdb->prepare(
-            'INSERT INTO ' . gsp_installs_table() . ' (site_url, society, version, wp_version, php_version, theme, modules, members, server_name, server_ip, host_company, first_seen, last_seen, check_ins)
-             VALUES (%s, %s, %s, %s, %s, %s, %s, %d, %s, %s, %s, %s, %s, 1)
-             ON DUPLICATE KEY UPDATE society = VALUES(society), version = VALUES(version), wp_version = VALUES(wp_version),
+            'INSERT INTO ' . gsp_installs_table() . ' (site_url, society, city, state, version, wp_version, php_version, theme, modules, members, server_name, server_ip, host_company, first_seen, last_seen, check_ins)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %d, %s, %s, %s, %s, %s, 1)
+             ON DUPLICATE KEY UPDATE society = VALUES(society), city = VALUES(city), state = VALUES(state), version = VALUES(version), wp_version = VALUES(wp_version),
                 php_version = VALUES(php_version), theme = VALUES(theme), modules = VALUES(modules), members = VALUES(members),
                 server_name = VALUES(server_name), server_ip = VALUES(server_ip), host_company = VALUES(host_company),
                 last_seen = VALUES(last_seen), check_ins = check_ins + 1',
             mb_substr( $url, 0, 255 ),
             mb_substr( $society, 0, 255 ),
+            $short( 'city', 80 ),
+            $short( 'state', 40 ),
             mb_substr( $version, 0, 32 ),
             $short( 'wp_version', 32 ),
             $short( 'php_version', 32 ),
@@ -2257,7 +2261,7 @@ function gsp_render_installs_page(): void {
     $hosts     = array_count_values( array_filter( wp_list_pluck( $active, 'host_company' ) ) );
     arsort( $hosts );
     $members   = array_sum( array_map( 'intval', wp_list_pluck( $active, 'members' ) ) );
-    $columns   = [ 'Society', 'Website', 'SocietyPress', 'WordPress', 'PHP', 'Theme', 'Features on', 'Members', 'Host', 'Last seen' ];
+    $columns   = [ 'Society', 'Where', 'Website', 'SocietyPress', 'WordPress', 'PHP', 'Theme', 'Features on', 'Members', 'Host', 'Last seen' ];
 
     $table_for = static function ( array $list, string $empty ) use ( $columns ) {
         ?>
@@ -2270,6 +2274,7 @@ function gsp_render_installs_page(): void {
             <?php foreach ( $list as $row ) : ?>
                 <tr>
                     <td><?php echo esc_html( $row->society !== '' ? $row->society : '—' ); ?></td>
+                    <td><?php echo esc_html( implode( ', ', array_filter( [ $row->city, $row->state ] ) ) ?: '—' ); ?></td>
                     <td><a href="<?php echo esc_url( $row->site_url ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( preg_replace( '#^https?://#', '', $row->site_url ) ); ?></a></td>
                     <td><?php echo esc_html( $row->version ); ?></td>
                     <td><?php echo esc_html( $row->wp_version ); ?></td>
@@ -2461,17 +2466,17 @@ function gsp_export_installs(): void {
     check_admin_referer( 'gsp_export_installs' );
 
     global $wpdb;
-    $rows = $wpdb->get_results( 'SELECT society, site_url, version, wp_version, php_version, theme, modules, members, host_company, server_name, first_seen, last_seen, check_ins FROM ' . gsp_installs_table() . ' ORDER BY last_seen DESC' );
+    $rows = $wpdb->get_results( 'SELECT society, city, state, site_url, version, wp_version, php_version, theme, modules, members, host_company, server_name, first_seen, last_seen, check_ins FROM ' . gsp_installs_table() . ' ORDER BY last_seen DESC' );
 
     nocache_headers();
     header( 'Content-Type: text/csv; charset=utf-8' );
     header( 'Content-Disposition: attachment; filename=societypress-installs-' . gmdate( 'Y-m-d' ) . '.csv' );
 
     $out = fopen( 'php://output', 'w' );
-    fputcsv( $out, [ 'Society', 'Website', 'SocietyPress', 'WordPress', 'PHP', 'Theme', 'Features on', 'Active members', 'Host', 'Server name', 'First seen', 'Last seen', 'Check-ins' ], ',', '"', '\\' );
+    fputcsv( $out, [ 'Society', 'City', 'State', 'Website', 'SocietyPress', 'WordPress', 'PHP', 'Theme', 'Features on', 'Active members', 'Host', 'Server name', 'First seen', 'Last seen', 'Check-ins' ], ',', '"', '\\' );
 
     foreach ( (array) $rows as $row ) {
-        fputcsv( $out, [ $row->society, $row->site_url, $row->version, $row->wp_version, $row->php_version, $row->theme, str_replace( ',', ', ', (string) $row->modules ), $row->members, $row->host_company, $row->server_name, $row->first_seen, $row->last_seen, $row->check_ins ], ',', '"', '\\' );
+        fputcsv( $out, [ $row->society, $row->city, $row->state, $row->site_url, $row->version, $row->wp_version, $row->php_version, $row->theme, str_replace( ',', ', ', (string) $row->modules ), $row->members, $row->host_company, $row->server_name, $row->first_seen, $row->last_seen, $row->check_ins ], ',', '"', '\\' );
     }
 
     fclose( $out );

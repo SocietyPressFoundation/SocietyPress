@@ -147,11 +147,13 @@ get_header();
         </p>
 
         <p>
-            Once a week an install tells us three things &mdash; the society's
-            name, its website address, and which version it is running. Nothing
-            else, and nothing about any person. All three are already on the
-            society's own public homepage. There is no setting to turn it off,
-            and the Privacy screen says so in those words.
+            Once a day an install tells us the society's name and website
+            address; its city and state, never the street; the SocietyPress,
+            WordPress and PHP versions it runs; its active theme; which
+            features are switched on; how many active members it has (a number,
+            nothing more); and its server's name, so we can tell which web host
+            it uses. Nothing about any person. There is no setting to turn it
+            off, and the Privacy screen shows exactly what is sent.
         </p>
 
         <p>

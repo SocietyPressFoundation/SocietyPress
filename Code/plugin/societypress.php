@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.234
+ * Version:     1.5.235
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.234' );
+define( 'SOCIETYPRESS_VERSION', '1.5.235' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -22118,7 +22118,8 @@ add_action( 'admin_post_sp_add_page_to_menu', function () {
 //
 // WHAT is sent (widened 2026-11-23, Charles's decision, for diagnostics and
 //      to understand who uses SocietyPress): the society's name and website,
-//      the SocietyPress, WordPress and PHP versions, the active theme, which
+//      its city and state (added 2026-12-16, never the street), the
+//      SocietyPress, WordPress and PHP versions, the active theme, which
 //      features are switched on, how many active members it has (a number
 //      only), and the server's hostname so the web host can be worked out.
 //      The versions say when it is safe to drop support for an old WordPress
@@ -22137,6 +22138,55 @@ add_action( 'admin_post_sp_add_page_to_menu', function () {
 const SP_INSTALL_REGISTER_ENDPOINT = 'https://societypress.net/wp-json/societypress/v1/installs';
 
 /**
+ * The city and state from the society's address, for the check-in.
+ *
+ * WHY only those two: many small societies use an officer's home as their
+ *      address, so the street never leaves this site.
+ * WHY blank when unsure: the address is one free-typed box. A wrong city is
+ *      worse than none, so anything that does not end in a known state or
+ *      province (then perhaps a postal code) is left out.
+ *
+ * @return array{city:string,state:string}
+ */
+function sp_install_report_place( string $address ): array {
+    $states = [
+        'AL' => 'Alabama', 'AK' => 'Alaska', 'AZ' => 'Arizona', 'AR' => 'Arkansas', 'CA' => 'California', 'CO' => 'Colorado',
+        'CT' => 'Connecticut', 'DE' => 'Delaware', 'DC' => 'District of Columbia', 'FL' => 'Florida', 'GA' => 'Georgia',
+        'HI' => 'Hawaii', 'ID' => 'Idaho', 'IL' => 'Illinois', 'IN' => 'Indiana', 'IA' => 'Iowa', 'KS' => 'Kansas',
+        'KY' => 'Kentucky', 'LA' => 'Louisiana', 'ME' => 'Maine', 'MD' => 'Maryland', 'MA' => 'Massachusetts', 'MI' => 'Michigan',
+        'MN' => 'Minnesota', 'MS' => 'Mississippi', 'MO' => 'Missouri', 'MT' => 'Montana', 'NE' => 'Nebraska', 'NV' => 'Nevada',
+        'NH' => 'New Hampshire', 'NJ' => 'New Jersey', 'NM' => 'New Mexico', 'NY' => 'New York', 'NC' => 'North Carolina',
+        'ND' => 'North Dakota', 'OH' => 'Ohio', 'OK' => 'Oklahoma', 'OR' => 'Oregon', 'PA' => 'Pennsylvania', 'RI' => 'Rhode Island',
+        'SC' => 'South Carolina', 'SD' => 'South Dakota', 'TN' => 'Tennessee', 'TX' => 'Texas', 'UT' => 'Utah', 'VT' => 'Vermont',
+        'VA' => 'Virginia', 'WA' => 'Washington', 'WV' => 'West Virginia', 'WI' => 'Wisconsin', 'WY' => 'Wyoming', 'PR' => 'Puerto Rico',
+        'AB' => 'Alberta', 'BC' => 'British Columbia', 'MB' => 'Manitoba', 'NB' => 'New Brunswick', 'NL' => 'Newfoundland and Labrador',
+        'NS' => 'Nova Scotia', 'ON' => 'Ontario', 'PE' => 'Prince Edward Island', 'QC' => 'Quebec', 'SK' => 'Saskatchewan',
+    ];
+    $names = implode( '|', array_merge( array_keys( $states ), array_values( $states ) ) );
+    $found = preg_match(
+        '/(?:^|[,\r\n])[ \t]*(\p{L}[\p{L} .\'\x{2019}-]{1,60}?)[ \t]*,?[ \t\r\n]+(' . $names . ')\.?'
+        . '(?:[ \t,]+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ ]?\d[A-Z]\d))?(?:[\s,]+(?:USA|U\.S\.A\.|United States|Canada))?[\s.]*$/iu',
+        trim( $address ),
+        $m
+    );
+    if ( ! $found ) {
+        return [ 'city' => '', 'state' => '' ];
+    }
+
+    // "Main Street, TX" has no city in it, and a street is never sent.
+    if ( preg_match( '/\b(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|highway|hwy|box)\.?$/i', $m[1] ) ) {
+        return [ 'city' => '', 'state' => '' ];
+    }
+
+    $code = strtoupper( $m[2] );
+    if ( ! isset( $states[ $code ] ) ) {
+        $code = (string) array_search( strtolower( $m[2] ), array_map( 'strtolower', $states ), true );
+    }
+
+    return [ 'city' => trim( $m[1] ), 'state' => $code ];
+}
+
+/**
  * Everything the check-in sends, and nothing else.
  *
  * @return array<string,mixed>
@@ -22144,6 +22194,7 @@ const SP_INSTALL_REGISTER_ENDPOINT = 'https://societypress.net/wp-json/societypr
 function sp_install_report_payload(): array {
     global $wpdb;
     $name    = trim( (string) ( sp_settings()['organization_name'] ?? '' ) );
+    $place   = sp_install_report_place( (string) ( sp_settings()['organization_address'] ?? '' ) );
     $theme   = wp_get_theme();
     $modules = [];
     foreach ( array_keys( sp_get_modules() ) as $slug ) {
@@ -22155,6 +22206,8 @@ function sp_install_report_payload(): array {
     return [
         'society'     => $name !== '' ? $name : (string) get_bloginfo( 'name' ),
         'url'         => (string) home_url(),
+        'city'        => $place['city'],
+        'state'       => $place['state'],
         'version'     => SOCIETYPRESS_VERSION,
         'wp_version'  => (string) get_bloginfo( 'version' ),
         'php_version' => PHP_VERSION,
@@ -22251,6 +22304,7 @@ function sp_render_install_report_disclosure(): void {
             <ul>
                 <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'Your society:', 'societypress' ), esc_html( $payload['society'] ) ); ?></li>
                 <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'Your website:', 'societypress' ), esc_html( $payload['url'] ) ); ?></li>
+                <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'Your city and state (never the street address):', 'societypress' ), esc_html( implode( ', ', array_filter( [ $payload['city'], $payload['state'] ] ) ) ?: __( 'not sent', 'societypress' ) ) ); ?></li>
                 <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'SocietyPress version:', 'societypress' ), esc_html( $payload['version'] ) ); ?></li>
                 <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'WordPress and PHP versions:', 'societypress' ), esc_html( $payload['wp_version'] . ' / ' . $payload['php_version'] ) ); ?></li>
                 <li><?php printf( '<strong>%s</strong> %s', esc_html__( 'Theme:', 'societypress' ), esc_html( $payload['theme'] ) ); ?></li>
@@ -38625,7 +38679,7 @@ function sp_render_setup_wizard(): void {
                     // should hear about it before it starts, not find it later.
                     ?>
                     <p class="hint">
-                        <?php esc_html_e( 'Good to know: once a day SocietyPress lets its makers know your society uses it — your society\'s name, website, versions, theme, the features you have switched on, your number of active members, and your web host. It is for diagnostics and to understand who uses SocietyPress. No names, email addresses or anything about any person is ever sent. Settings → Privacy shows exactly what goes.', 'societypress' ); ?>
+                        <?php esc_html_e( 'Good to know: once a day SocietyPress lets its makers know your society uses it — your society\'s name, website, city and state, versions, theme, the features you have switched on, your number of active members, and your web host. It is for diagnostics and to understand who uses SocietyPress. No names, email addresses or anything about any person is ever sent. Settings → Privacy shows exactly what goes.', 'societypress' ); ?>
                     </p>
 
                     <div class="sp-wizard-actions">
@@ -45339,7 +45393,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.234',
+            'version'     => '1.5.235',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45347,7 +45401,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.234',
+            'version'     => '1.5.235',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45355,7 +45409,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.234',
+            'version'     => '1.5.235',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45363,7 +45417,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.234',
+            'version'     => '1.5.235',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45371,7 +45425,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.234',
+            'version'     => '1.5.235',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

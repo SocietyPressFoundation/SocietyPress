@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.235] — 2026-12-16
+
+**The daily check-in now includes your city and state.** SocietyPress already tells its makers which societies use it. It now adds the city and state from your organization's address, so we can see where they are. The street address is never sent, and if the city can't be read clearly, nothing is. Settings → Privacy shows exactly what your site sends.
+
 ## [1.5.234] — 2026-12-16
 
 **Printed library lists show one date instead of two.** Printing from the Library Catalog screen listed both Date Acquired and Date Added, which were usually the same day. The printout now has Date Added only. Date Acquired is still on the catalog screen and in the CSV export.

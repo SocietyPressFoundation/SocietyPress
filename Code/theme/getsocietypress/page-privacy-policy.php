@@ -33,7 +33,7 @@ get_header();
     <div class="container container--narrow">
 
         <p class="legal-page__updated">
-            <strong>Last updated:</strong> April 15, 2026
+            <strong>Last updated:</strong> December 16, 2026
         </p>
 
         <p class="legal-page__lede">
@@ -93,8 +93,8 @@ get_header();
         <h2>What SocietyPress sends us</h2>
         <p>
             Once a day, every site running SocietyPress tells us: the
-            society's name and website address; the SocietyPress, WordPress
-            and PHP versions it runs; its theme; which features are switched
+            society's name and website address; its city and state, but never
+            its street address; the SocietyPress, WordPress and PHP versions it runs; its theme; which features are switched
             on; how many active members it has (a number only); and its web
             server's name, so we can tell which hosting company it uses.
         </p>

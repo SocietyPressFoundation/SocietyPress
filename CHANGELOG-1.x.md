@@ -1526,7 +1526,7 @@ replacement, so the folder you filed it in survives somebody changing their
 picture, and a photo that is deleted is forgotten rather than left behind as
 a broken thumbnail.
 
-On txsaghs this brought in another 112 files — 93 newsletter covers, 13 event
+On one live site this brought in another 112 files — 93 newsletter covers, 13 event
 images, 5 album covers, 4 member photos — with nothing filed by hand.
 
 ---

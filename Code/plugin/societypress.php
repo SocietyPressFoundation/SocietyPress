@@ -13764,7 +13764,7 @@ add_filter( 'wp_mail_from_name', function ( $name ) {
 });
 
 /**
- * The website's own mail domain: txsaghs.com for www.txsaghs.com.
+ * The website's own mail domain: example.org for www.example.org.
  */
 function sp_mail_site_domain(): string {
     $host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );

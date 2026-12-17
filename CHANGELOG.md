@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.238] — 2026-12-17
+
+**Site search shows resource links again.** Searching the website found matching resource links and said how many there were, but listed none of them. They're listed now.
+
 ## [1.5.237] — 2026-12-17
 
 **Email a newsletter issue in one click.** Each issue on the Newsletter Archive screen, and its edit screen, now has an Email this issue link. It starts an email with a short hello and the issue's cover, contents and a Read this issue link, ready to change and send.

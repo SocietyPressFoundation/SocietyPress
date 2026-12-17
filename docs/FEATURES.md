@@ -92,7 +92,10 @@ groups, and what they're researching.
 
 ### What administrators can do
 
-- Create, edit, and delete member records — individuals or organizations
+- Create and edit member records — individuals or organizations. Members are
+  made inactive rather than deleted, so their history stays on record; an
+  administrator can delete one member at a time who was added by mistake or
+  removed from the society
 - Assign statuses: Active, Expired, Pending, Cancelled, Deceased
 - Configure up to 14 membership tiers with custom pricing and duration
 - Organize members into named groups with bulk assignment

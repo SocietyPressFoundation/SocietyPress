@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.238
+ * Version:     1.5.239
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.238' );
+define( 'SOCIETYPRESS_VERSION', '1.5.239' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -26060,7 +26060,7 @@ class SP_Members_List_Table extends WP_List_Table {
         ] + ( current_user_can( 'sp_manage_communications' ) ? [
             'email_selected'  => __( 'Email selected', 'societypress' ),
         ] : [] ) + [
-            'delete'          => __( 'Delete', 'societypress' ),
+            'make_inactive'   => __( 'Make inactive', 'societypress' ),
         ];
     }
 
@@ -26101,13 +26101,21 @@ class SP_Members_List_Table extends WP_List_Table {
             'edit' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url ), esc_html__( 'Edit', 'societypress' ) ),
         ];
 
-        // Don't show Delete on your own row or any administrator.
-        // WHY: Self-deletion locks you out. Deleting another admin through
-        //      Members is too easy to do accidentally — if you really need to
-        //      remove them, demote their role first (Edit → change Role to
-        //      Subscriber), then delete. That two-step process is intentional.
-        if ( (int) $item->user_id !== get_current_user_id() && ! user_can( (int) $item->user_id, 'manage_options' ) ) {
-            $actions['delete'] = '<a href="#" class="sp-text-danger" onclick="spConfirm(\'' . esc_js( __( 'Delete this member? This removes their account and cannot be undone.', 'societypress' ) ) . '\', function(){var f=document.createElement(\'form\');f.method=\'post\';f.action=\'' . esc_url( admin_url( 'admin.php?page=sp-members' ) ) . '\';var d=[[\'_wpnonce\',\'' . wp_create_nonce( 'sp_delete_member_' . $item->user_id ) . '\'],[\'action\',\'delete\'],[\'member\',\'' . (int) $item->user_id . '\']];d.forEach(function(p){var i=document.createElement(\'input\');i.type=\'hidden\';i.name=p[0];i.value=p[1];f.appendChild(i);});document.body.appendChild(f);f.submit();});return false;">' . esc_html__( 'Delete', 'societypress' ) . '</a>';
+        // WHY Make inactive is offered to everyone and Delete to administrators
+        //      only: a member is normally made inactive, which keeps their dues,
+        //      donations and history and is undone by changing the status back.
+        //      Deleting is for someone added by mistake or removed from the
+        //      society, one at a time. See sp_can_delete_member().
+        if ( sp_can_delete_member( (int) $item->user_id ) ) {
+            $actions['delete'] = '<a href="#" class="sp-text-danger" onclick="spConfirm(\'' . esc_js( __( 'Delete this member for good? Only do this for someone added by mistake or removed from the society. Their record, payments and donations are all erased, and this cannot be undone. To let a membership lapse, use Make inactive instead.', 'societypress' ) ) . '\', function(){var f=document.createElement(\'form\');f.method=\'post\';f.action=\'' . esc_url( admin_url( 'admin.php?page=sp-members' ) ) . '\';var d=[[\'_wpnonce\',\'' . wp_create_nonce( 'sp_delete_member_' . $item->user_id ) . '\'],[\'action\',\'delete\'],[\'member\',\'' . (int) $item->user_id . '\']];d.forEach(function(p){var i=document.createElement(\'input\');i.type=\'hidden\';i.name=p[0];i.value=p[1];f.appendChild(i);});document.body.appendChild(f);f.submit();});return false;">' . esc_html__( 'Delete', 'societypress' ) . '</a>';
+        }
+
+        if ( ( $item->status ?? '' ) !== 'inactive' && (int) $item->user_id !== get_current_user_id() ) {
+            $inactive_url = wp_nonce_url(
+                admin_url( 'admin.php?page=sp-members&action=make_inactive&member[]=' . (int) $item->user_id ),
+                'bulk-members'
+            );
+            $actions['make_inactive'] = sprintf( '<a href="%s">%s</a>', esc_url( $inactive_url ), esc_html__( 'Make inactive', 'societypress' ) );
         }
 
         // Reset password and email a one-time sign-in link. Not on your own row —
@@ -26522,56 +26530,82 @@ class SP_Members_List_Table extends WP_List_Table {
 
 
 /**
- * Cascade-delete all SocietyPress data for a member.
+ * May the current person delete this member?
  *
- * WHY: When a member is deleted, we must clean up ALL related tables — not just the core
- * four (members, surnames, payments, notes). Leaving orphaned rows in registrations,
- * volunteer signups, research areas, donations, orders, etc. wastes space, skews reports,
- * and can cause confusing results in exports and searches. This function is the single
- * source of truth for member data cleanup — all delete paths call it.
- *
- * @param int $user_id The WordPress user ID of the member being deleted.
+ * WHY so narrow: members are normally made inactive. Deleting is kept for two
+ *      cases — someone added by mistake, or someone removed from the society —
+ *      and only an administrator may do it, one member at a time. Never your
+ *      own record, and never another administrator's.
  */
-function sp_cascade_delete_member_data( $user_id ) {
-    global $wpdb;
-    $prefix = $wpdb->prefix . 'sp_';
-    $uid    = (int) $user_id;
-
-    // Core member tables
-    $wpdb->delete( "{$prefix}member_surnames",        [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}member_payments",         [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}member_notes",            [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Research & genealogy
-    $wpdb->delete( "{$prefix}member_research_areas",   [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->query( $wpdb->prepare(
-        "DELETE FROM {$prefix}member_relationships WHERE user_id_a = %d OR user_id_b = %d",
-        $uid, $uid
-    ) );
-
-    // Groups
-    $wpdb->delete( "{$prefix}group_members",           [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Events
-    $wpdb->delete( "{$prefix}event_registrations",     [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Volunteers
-    $wpdb->delete( "{$prefix}volunteer_signups",       [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}volunteer_hours",         [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}volunteer_roles",         [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Communications & approvals
-    $wpdb->delete( "{$prefix}pending_profile_changes", [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}help_requests",           [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}help_responses",          [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Financial
-    $wpdb->delete( "{$prefix}donations",               [ 'user_id' => $uid ], [ '%d' ] );
-    $wpdb->delete( "{$prefix}store_orders",            [ 'user_id' => $uid ], [ '%d' ] );
-
-    // Core member record last — so foreign references are cleaned up first
-    $wpdb->delete( "{$prefix}members",                 [ 'user_id' => $uid ], [ '%d' ] );
+function sp_can_delete_member( int $user_id ): bool {
+    $current = get_current_user_id();
+    return $current > 0
+        && $user_id > 0
+        && $user_id !== $current
+        && current_user_can( 'manage_options' )
+        && ! user_can( $user_id, 'manage_options' );
 }
+
+/**
+ * Remove everything SocietyPress holds about a member who is being deleted.
+ *
+ * WHY everything, payments included: deleting is only for someone added by
+ *      mistake or removed from the society, and the society has chosen that
+ *      such a person leaves no record behind.
+ */
+function sp_cascade_delete_member_data( int $user_id ): void {
+    global $wpdb;
+    $p   = $wpdb->prefix . 'sp_';
+    $uid = $user_id;
+
+    foreach ( [ 'member_surnames', 'member_payments', 'member_notes', 'member_research_areas', 'group_members',
+                'event_registrations', 'volunteer_signups', 'volunteer_hours', 'volunteer_roles',
+                'pending_profile_changes', 'help_requests', 'help_responses', 'donations' ] as $table ) {
+        $wpdb->delete( $p . $table, [ 'user_id' => $uid ], [ '%d' ] );
+    }
+    $wpdb->query( $wpdb->prepare(
+        "DELETE FROM {$p}member_relationships WHERE user_id_a = %d OR user_id_b = %d", $uid, $uid
+    ) );
+    // Store orders live in "orders"; their line items go with them.
+    $wpdb->query( $wpdb->prepare(
+        "DELETE oi FROM {$p}order_items oi JOIN {$p}orders o ON o.id = oi.order_id WHERE o.user_id = %d", $uid
+    ) );
+    $wpdb->delete( $p . 'orders', [ 'user_id' => $uid ], [ '%d' ] );
+
+    // The member record last, so nothing above is left pointing at it.
+    $wpdb->delete( $p . 'members', [ 'user_id' => $uid ], [ '%d' ] );
+}
+
+/**
+ * Lets the Members screen's own delete through the guard below, and nothing else.
+ */
+function sp_deleting_member( ?bool $set = null ): bool {
+    static $on = false;
+    if ( null !== $set ) {
+        $on = $set;
+    }
+    return $on;
+}
+
+/**
+ * A member's WordPress account cannot be deleted from the WordPress Users screen.
+ *
+ * WHY: that would remove the login but leave the member record and everything
+ *      attached to it pointing at nobody. Members are deleted from the Members
+ *      screen, which clears their records first. Accounts with no member record
+ *      behind them are left to WordPress as usual.
+ */
+add_filter( 'map_meta_cap', function ( array $caps, string $cap, int $user_id, array $args ): array {
+    if ( ! in_array( $cap, [ 'delete_user', 'remove_user' ], true ) || empty( $args[0] ) || sp_deleting_member() ) {
+        return $caps;
+    }
+    global $wpdb;
+    $is_member = $wpdb->get_var( $wpdb->prepare(
+        "SELECT 1 FROM {$wpdb->prefix}sp_members WHERE user_id = %d LIMIT 1",
+        (int) $args[0]
+    ) );
+    return $is_member ? [ 'do_not_allow' ] : $caps;
+}, 10, 4 );
 
 
 /**
@@ -26622,7 +26656,7 @@ add_action( 'admin_init', function () {
         return;
     }
 
-    // ---- SELF-DELETE PROTECTION (belt AND suspenders) ----
+    // ---- IDENTITY CHECK before any change to members ----
     //
     // WHY: If get_current_user_id() ever returns 0 (auth cookie hiccup,
     //      session timeout, edge-case race condition), every comparison
@@ -26650,99 +26684,65 @@ add_action( 'admin_init', function () {
     $current_login = $current_user->user_login;
 
 
-    // ---- Single delete (row action) — POST-only to prevent browser prefetch accidents ----
+    // ---- Delete one member (administrators only) ----
+    // POST-only so a browser prefetch can never trigger it.
     if ( isset( $_POST['action'] ) && $_POST['action'] === 'delete' && isset( $_POST['member'] ) ) {
         $user_id = (int) $_POST['member'];
         check_admin_referer( 'sp_delete_member_' . $user_id );
-
-        // Block self-deletion — you can't remove yourself from the system.
-        // WHY: If the admin creates their member record using a different email
-        //      than their WP admin account, the member gets a DIFFERENT user_id.
-        //      A simple "$user_id === get_current_user_id()" check misses that
-        //      case entirely — it sees "639 !== 282" and happily deletes.
-        //      So we check three ways: by ID, by username, and by admin role.
-        //      An admin should never be able to delete any admin-level user
-        //      through the Members interface.
-        if ( $user_id === $current ) {
-            wp_redirect( admin_url( 'admin.php?page=sp-members&sp_error=self_delete' ) );
-            exit;
-        }
-
-        // Also check by username or admin role — demote first, then delete.
-        $target_user = get_userdata( $user_id );
-        if ( $target_user && ( $target_user->user_login === $current_login || user_can( $user_id, 'manage_options' ) ) ) {
-            wp_redirect( admin_url( 'admin.php?page=sp-members&sp_error=self_delete' ) );
-            exit;
+        if ( ! sp_can_delete_member( $user_id ) ) {
+            wp_die( esc_html__( 'Only an administrator can delete a member, and never their own record or another administrator\'s.', 'societypress' ) );
         }
 
         global $wpdb;
-        $prefix = $wpdb->prefix . 'sp_';
-
-        // Grab the member's name before deletion for the audit log
         $del_name = $wpdb->get_var( $wpdb->prepare(
-            "SELECT CONCAT(first_name, ' ', last_name) FROM {$prefix}members WHERE user_id = %d", $user_id
+            "SELECT CONCAT(first_name, ' ', last_name) FROM {$wpdb->prefix}sp_members WHERE user_id = %d", $user_id
         ) );
 
         sp_cascade_delete_member_data( $user_id );
-
         require_once ABSPATH . 'wp-admin/includes/user.php';
+        sp_deleting_member( true );
         wp_delete_user( $user_id );
+        sp_deleting_member( false );
 
-        sp_audit( 'member_deleted', 'Member deleted: ' . ( trim( $del_name ) ?: "User #{$user_id}" ), 'member', $user_id );
+        sp_audit( 'member_deleted', 'Member deleted: ' . ( trim( (string) $del_name ) ?: "User #{$user_id}" ), 'member', $user_id );
 
         wp_redirect( admin_url( 'admin.php?page=sp-members&deleted=1' ) );
         exit;
     }
 
-    // ---- Bulk delete (checkbox + dropdown action) ----
-    // WHY $_REQUEST: the members list table submits via GET, and the bulk action
-    // can come from either the top ("action") or bottom ("action2") dropdown.
-    // Reading only $_POST['action'] meant this block never fired — the selected
-    // IDs arrived in $_GET — so bulk delete silently did nothing. This mirrors the
-    // Assign-to-Group handler just below, which already reads $_REQUEST correctly.
-    if ( ( ( $_REQUEST['action'] ?? '' ) === 'delete' || ( $_REQUEST['action2'] ?? '' ) === 'delete' ) && ! empty( $_REQUEST['member'] ) ) {
+    // ---- Make inactive (row action and bulk action) ----
+    // WHY instead of delete: SocietyPress never deletes a member. An inactive
+    // member keeps every payment, donation and record attached to them and
+    // drops out of mailings and the directory, which is what removing someone
+    // is really for.
+    if ( ( ( $_REQUEST['action'] ?? '' ) === 'make_inactive' || ( $_REQUEST['action2'] ?? '' ) === 'make_inactive' )
+         && ( ! empty( $_REQUEST['member'] ) || ! empty( $_REQUEST['sp_apply_to_all'] ) ) ) {
         check_admin_referer( 'bulk-members' );
 
+        if ( ! current_user_can( 'sp_manage_members' ) ) {
+            wp_die( esc_html__( 'You do not have permission to change members.', 'societypress' ) );
+        }
+
         global $wpdb;
-        $prefix  = $wpdb->prefix . 'sp_';
-        $deleted = 0;
-        $skipped_self = false;
-
-        require_once ABSPATH . 'wp-admin/includes/user.php';
-
-        foreach ( (array) $_REQUEST['member'] as $user_id ) {
-            $user_id = (int) $user_id;
-
-            // Belt: skip by ID
+        $changed = 0;
+        foreach ( sp_bulk_member_ids() as $user_id ) {
+            // Never your own record: an inactive admin could lose their way in.
             if ( $user_id === $current ) {
-                $skipped_self = true;
                 continue;
             }
-
-            // Suspenders: skip by username or admin role — demote first, then delete.
-            $target_user = get_userdata( $user_id );
-            if ( $target_user && ( $target_user->user_login === $current_login || user_can( $user_id, 'manage_options' ) ) ) {
-                $skipped_self = true;
-                continue;
-            }
-
-            // Grab name before deletion for audit trail
-            $del_name = $wpdb->get_var( $wpdb->prepare(
-                "SELECT CONCAT(first_name, ' ', last_name) FROM {$prefix}members WHERE user_id = %d", $user_id
-            ) );
-
-            sp_cascade_delete_member_data( $user_id );
-            wp_delete_user( $user_id );
-
-            sp_audit( 'member_deleted', 'Member deleted (bulk): ' . ( trim( $del_name ) ?: "User #{$user_id}" ), 'member', $user_id );
-            $deleted++;
+            $changed += (int) $wpdb->update(
+                $wpdb->prefix . 'sp_members',
+                [ 'status' => 'inactive' ],
+                [ 'user_id' => $user_id ],
+                [ '%s' ],
+                [ '%d' ]
+            );
+        }
+        if ( $changed ) {
+            sp_audit( 'member_made_inactive', sprintf( '%d member(s) made inactive', $changed ), 'member', 0 );
         }
 
-        $redirect = admin_url( 'admin.php?page=sp-members&deleted=' . $deleted );
-        if ( $skipped_self ) {
-            $redirect = add_query_arg( 'sp_error', 'self_delete', $redirect );
-        }
-        wp_redirect( $redirect );
+        wp_redirect( admin_url( 'admin.php?page=sp-members&made_inactive=' . $changed ) );
         exit;
     }
 
@@ -26885,11 +26885,6 @@ add_action( 'admin_init', function () {
         exit;
     }
 
-    // ---- Delete All Others (nuclear button) ----
-    // WHY: During testing or a botched import, the admin needs to wipe the
-    //      slate clean without locking themselves out. Now handled via AJAX
-    //      batches with a progress bar so the browser doesn't time out on
-    //      large member counts (1,500+ members = 24,000+ DB queries).
 } );
 
 
@@ -27526,7 +27521,6 @@ function sp_render_members_page(): void {
     ?>
     <div class="wrap">
         <style id="sp-members-page-css">
-            .sp-delete-all-reset { cursor: pointer; background: none; }
             .sp-members-empty-notice { padding: 12px 16px; }
             .sp-members-empty-title { margin: 0 0 8px 0; font-size: 14px; }
             .sp-assign-label { font-weight: 600; margin-right: 8px; }
@@ -27539,37 +27533,7 @@ function sp_render_members_page(): void {
             <?php esc_html_e( 'Add Member', 'societypress' ); ?>
         </a>
         <?php
-        // Only show the nuclear button if there are other members to delete.
-        // WHY: No point showing "Delete All Others" if you're the only one.
-        //
-        // The count must exclude members that belong to the current admin,
-        // even if the member's user_id doesn't match get_current_user_id().
-        // This happens when the admin creates their member record with a
-        // different email — a new subscriber WP user is created with a
-        // different ID.
-        global $wpdb;
-        $sp_prefix     = $wpdb->prefix . 'sp_';
-        $current_uid   = get_current_user_id();
-        $current_uobj  = wp_get_current_user();
-        $admin_display = strtolower( trim( $current_uobj->display_name ) );
-
-        // Count members that are NOT the current admin:
-        // Exclude by user_id match AND by name match (belt + suspenders)
-        $others_count = (int) $wpdb->get_var( $wpdb->prepare(
-            "SELECT COUNT(*) FROM {$sp_prefix}members
-             WHERE user_id != %d
-               AND LOWER(TRIM(CONCAT(first_name, ' ', last_name))) != %s",
-            $current_uid,
-            $admin_display
-        ) );
-        if ( $others_count > 0 ) :
         ?>
-            <button type="button" id="sp-delete-all-btn" class="page-title-action sp-btn-danger sp-delete-all-reset">
-                <?php esc_html_e( 'Delete All Others', 'societypress' ); ?>
-            </button>
-            <input type="hidden" id="sp-delete-nonce" value="<?php echo esc_attr( wp_create_nonce( 'sp_delete_all_others' ) ); ?>">
-            <input type="hidden" id="sp-delete-others-count" value="<?php echo esc_attr( $others_count ); ?>">
-        <?php endif; ?>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-import' ) ); ?>" class="page-title-action">
             <?php esc_html_e( 'Import Membership List', 'societypress' ); ?>
         </a>
@@ -27614,32 +27578,29 @@ function sp_render_members_page(): void {
                . '</p></div>';
         }
 
-        // Self-delete warning — shown when someone tries to delete their own record
-        if ( isset( $_GET['sp_error'] ) && $_GET['sp_error'] === 'self_delete' ) {
-            echo '<div class="notice notice-error is-dismissible">'
-               . '<p>' . esc_html__( 'You can\'t delete your own member record. Removing yourself would lock you out of the system.', 'societypress' ) . '</p></div>';
-        }
-
-        // Auth failure — get_current_user_id() returned 0, so we refused to
-        // run any delete operation rather than risk nuking the admin's account.
+        // Auth failure — get_current_user_id() returned 0, so no change to
+        // members was made rather than risk acting on the wrong account.
         if ( isset( $_GET['sp_error'] ) && $_GET['sp_error'] === 'auth_failed' ) {
             echo '<div class="notice notice-error is-dismissible">'
-               . '<p>' . esc_html__( 'Delete cancelled — could not verify your identity. Please log out, log back in, and try again.', 'societypress' ) . '</p></div>';
+               . '<p>' . esc_html__( 'Nothing was changed — could not verify your identity. Please log out, log back in, and try again.', 'societypress' ) . '</p></div>';
         }
 
         // Success notices
         if ( isset( $_GET['deleted'] ) ) {
-            $count = (int) $_GET['deleted'];
-            if ( $count > 0 ) {
-                printf(
-                    '<div class="notice notice-success is-dismissible"><p>%s</p></div>',
-                    esc_html( sprintf(
-                        /* translators: %d: number of members deleted */
-                        _n( '%d member deleted.', '%d members deleted.', $count, 'societypress' ),
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Member deleted.', 'societypress' ) . '</p></div>';
+        }
+        if ( isset( $_GET['made_inactive'] ) ) {
+            $count = (int) $_GET['made_inactive'];
+            printf(
+                '<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+                esc_html( $count > 0
+                    ? sprintf(
+                        /* translators: %d: number of members made inactive */
+                        _n( '%d member made inactive. Change their status back to active at any time.', '%d members made inactive. Change their status back to active at any time.', $count, 'societypress' ),
                         $count
-                    ) )
-                );
-            }
+                    )
+                    : __( 'No one was changed. They may already be inactive.', 'societypress' ) )
+            );
         }
         if ( isset( $_GET['saved'] ) ) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Member saved.', 'societypress' ) . '</p></div>';
@@ -27768,11 +27729,11 @@ function sp_render_members_page(): void {
                 if (planWrap) {
                     planWrap.style.display = sel.value === 'change_plan' ? '' : 'none';
                 }
-                // Only the two actions that honour it may offer "apply to all".
-                // Leaving it on screen for Delete would read as a promise the
+                // Only the actions that honour it may offer "apply to all";
+                // leaving it on screen for others would read as a promise the
                 // server does not keep.
                 if (allWrap) {
-                    var supported = sel.value === 'assign_to_group' || sel.value === 'change_plan';
+                    var supported = ['assign_to_group', 'change_plan', 'make_inactive'].indexOf(sel.value) !== -1;
                     allWrap.hidden = !supported;
                     if (!supported && allBox) {
                         allBox.checked = false;
@@ -27818,135 +27779,6 @@ function sp_render_members_page(): void {
         })();
         </script>
 
-        <!-- Delete All Others: AJAX progress overlay -->
-        <style id="sp-delete-overlay-css">
-            .sp-delete-overlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.92); z-index: 999999; justify-content: center; align-items: center; }
-            .sp-delete-overlay--active { display: flex; }
-            .sp-delete-overlay__inner { text-align: center; padding: 40px; }
-            .sp-delete-overlay__spinner { display: inline-block; width: 40px; height: 40px; border: 4px solid #c3c4c7; border-top-color: #d63638; border-radius: 50%; animation: sp-spin 0.8s linear infinite; }
-            .sp-delete-overlay__title { margin-top: 20px; font-size: 18px; color: #1d2327; }
-            .sp-delete-overlay__bar { width: 100%; max-width: 400px; height: 20px; background: #dcdcde; border-radius: 10px; margin: 20px auto 0; overflow: hidden; }
-            /* WHY width is set inline on the progress fill: it's the only
-             * piece that must update dynamically from JS (per-batch progress).
-             * All other style is static CSS. */
-            .sp-delete-overlay__fill { height: 100%; width: 0; background: #d63638; border-radius: 10px; transition: width 0.3s ease; }
-            .sp-delete-overlay__count, .sp-delete-overlay__msg { margin-top: 12px; font-size: 14px; color: #50575e; }
-            .sp-delete-overlay__msg { margin-top: 8px; }
-        </style>
-        <div id="sp-delete-overlay" class="sp-delete-overlay">
-            <div class="sp-delete-overlay__inner">
-                <div id="sp-delete-spinner" class="sp-delete-overlay__spinner" aria-hidden="true"></div>
-                <h2 id="sp-delete-title" class="sp-delete-overlay__title"><?php esc_html_e( 'Deleting Members...', 'societypress' ); ?></h2>
-                <div class="sp-delete-overlay__bar">
-                    <div id="sp-delete-progress" class="sp-delete-overlay__fill" style="width:0;" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="<?php echo esc_attr__( 'Delete progress', 'societypress' ); ?>"></div>
-                </div>
-                <p id="sp-delete-count" class="sp-delete-overlay__count" role="status" aria-live="polite"></p>
-                <p id="sp-delete-message" class="sp-delete-overlay__msg" role="alert" aria-live="assertive"><?php esc_html_e( 'Please do not close or refresh this page.', 'societypress' ); ?></p>
-            </div>
-        </div>
-
-        <script>
-        (function() {
-            var btn = document.getElementById('sp-delete-all-btn');
-            if (!btn) return;
-
-            var ajaxUrl    = '<?php echo esc_url( admin_url( "admin-ajax.php" ) ); ?>';
-            var nonce      = document.getElementById('sp-delete-nonce').value;
-            var totalCount = parseInt(document.getElementById('sp-delete-others-count').value, 10);
-            var batchSize  = 25;
-
-            btn.addEventListener('click', function() {
-                spConfirm(<?php /* translators: %d: number of other members that will be deleted */ echo wp_json_encode( sprintf( __( "Delete all %d other members and their accounts?\n\nYour own account will NOT be touched.\n\nThis cannot be undone.", "societypress" ), $others_count ) ); ?>, function() {
-                var overlay     = document.getElementById('sp-delete-overlay');
-                var progressBar = document.getElementById('sp-delete-progress');
-                var countEl     = document.getElementById('sp-delete-count');
-                var titleEl     = document.getElementById('sp-delete-title');
-                var messageEl   = document.getElementById('sp-delete-message');
-                var spinnerEl   = document.getElementById('sp-delete-spinner');
-                overlay.style.display = 'flex';
-                btn.disabled = true;
-
-                var totalDeleted = 0;
-                var allIds = [];
-
-                function updateProgress() {
-                    var pct = totalCount > 0 ? Math.min(100, Math.round((totalDeleted / totalCount) * 100)) : 0;
-                    progressBar.style.width = pct + '%';
-                    progressBar.setAttribute('aria-valuenow', pct);
-                    countEl.textContent = totalDeleted + ' <?php echo esc_js( __( "of", "societypress" ) ); ?> ' + totalCount + ' <?php echo esc_js( __( "deleted", "societypress" ) ); ?>';
-                }
-
-                var idData = new FormData();
-                idData.append('action', 'sp_delete_all_others_ids');
-                idData.append('_ajax_nonce', nonce);
-
-                fetch(ajaxUrl, { method: 'POST', body: idData, credentials: 'same-origin' })
-                    .then(function(r) { return r.json(); })
-                    .then(function(resp) {
-                        if (!resp.success) {
-                            titleEl.textContent = '<?php echo esc_js( __( "Error", "societypress" ) ); ?>';
-                            messageEl.textContent = resp.data || '';
-                            spinnerEl.style.display = 'none';
-                            return;
-                        }
-                        allIds = resp.data.ids;
-                        totalCount = allIds.length;
-                        updateProgress();
-                        deleteBatch();
-                    })
-                    .catch(function() {
-                        titleEl.textContent = '<?php echo esc_js( __( "Error", "societypress" ) ); ?>';
-                        messageEl.textContent = '<?php echo esc_js( __( "Network error.", "societypress" ) ); ?>';
-                        spinnerEl.style.display = 'none';
-                    });
-
-                function deleteBatch() {
-                    if (allIds.length === 0) { showDone(); return; }
-                    var batch = allIds.splice(0, batchSize);
-                    var data = new FormData();
-                    data.append('action', 'sp_delete_members_batch');
-                    data.append('_ajax_nonce', nonce);
-                    batch.forEach(function(id) { data.append('ids[]', id); });
-
-                    fetch(ajaxUrl, { method: 'POST', body: data, credentials: 'same-origin' })
-                        .then(function(r) { return r.json(); })
-                        .then(function(resp) {
-                            if (!resp.success) {
-                                titleEl.textContent = '<?php echo esc_js( __( "Error", "societypress" ) ); ?>';
-                                messageEl.textContent = resp.data || '';
-                                spinnerEl.style.display = 'none';
-                                return;
-                            }
-                            totalDeleted += resp.data.deleted;
-                            updateProgress();
-                            deleteBatch();
-                        })
-                        .catch(function() {
-                            titleEl.textContent = '<?php echo esc_js( __( "Error", "societypress" ) ); ?>';
-                            messageEl.textContent = '<?php echo esc_js( __( "Network error.", "societypress" ) ); ?>';
-                            spinnerEl.style.display = 'none';
-                        });
-                }
-
-                function showDone() {
-                    spinnerEl.style.display = 'none';
-                    progressBar.style.width = '100%';
-                    progressBar.setAttribute('aria-valuenow', 100);
-                    titleEl.textContent = '<?php echo esc_js( __( "Deletion Complete", "societypress" ) ); ?>';
-                    messageEl.textContent = totalDeleted + ' <?php echo esc_js( __( "members deleted.", "societypress" ) ); ?>';
-                    var doneBtn = document.createElement('button');
-                    doneBtn.className = 'button button-primary';
-                    doneBtn.textContent = '<?php echo esc_js( __( "Done", "societypress" ) ); ?>';
-                    doneBtn.style.marginTop = '20px';
-                    doneBtn.addEventListener('click', function() {
-                        window.location.href = '<?php echo esc_url( admin_url( "admin.php?page=sp-members" ) ); ?>';
-                    });
-                    spinnerEl.parentNode.appendChild(doneBtn);
-                }
-                });
-            });
-        })();
-        </script>
     </div>
     <?php
 }
@@ -29341,7 +29173,7 @@ function sp_render_member_edit_page(): void {
                 .sp-member-edit-submit-row {
                     margin-top: 20px;
                 }
-                /* Delete-member form — inline so button sits next to Save */
+                /* Delete-member form — inline so the button sits next to Save */
                 .sp-member-edit-delete-form {
                     display: inline;
                 }
@@ -30754,18 +30586,11 @@ function sp_render_member_edit_page(): void {
                     'submit',
                     false
                 ); ?>
-
-                <?php
-                // Show Delete button only when editing someone else's record.
-                // WHY: Deleting yourself nukes your WP user account too, which
-                //      locks you out entirely. The only recovery is phpMyAdmin.
-                // Delete button is in a separate POST form below.
-                ?>
             </p>
 
         </form>
-        <?php if ( $is_edit && (int) $user_id !== get_current_user_id() ) : ?>
-            <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-members' ) ); ?>" class="sp-member-edit-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this member permanently? This cannot be undone.', 'societypress' ) ); ?>">
+        <?php if ( $is_edit && sp_can_delete_member( (int) $user_id ) ) : ?>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-members' ) ); ?>" class="sp-member-edit-delete-form" data-sp-confirm="<?php echo esc_attr( __( 'Delete this member for good? Only do this for someone added by mistake or removed from the society. Their record, payments and donations are all erased, and this cannot be undone. To let a membership lapse, use Make inactive instead.', 'societypress' ) ); ?>">
                 <?php wp_nonce_field( 'sp_delete_member_' . $user_id ); ?>
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="member" value="<?php echo (int) $user_id; ?>">
@@ -32715,91 +32540,6 @@ add_action( 'wp_ajax_sp_import_detect_collisions', function () {
 });
 
 
-/**
- * AJAX: Get list of member user_ids to delete (all non-admin members).
- *
- * WHY: The Delete All Others button now works via AJAX batches. Step 1 collects
- *      the IDs to delete (applying the same admin-protection logic), Step 2
- *      deletes them in batches of 25 with a progress bar.
- */
-add_action( 'wp_ajax_sp_delete_all_others_ids', function () {
-    check_ajax_referer( 'sp_delete_all_others' );
-    if ( ! current_user_can( 'sp_manage_members' ) ) {
-        wp_send_json_error( __( 'Unauthorized.', 'societypress' ) );
-    }
-
-    global $wpdb;
-    $prefix = $wpdb->prefix . 'sp_';
-
-    $admin_ids = array_map( 'intval', get_users( [
-        'role'   => 'administrator',
-        'fields' => 'ID',
-    ] ) );
-
-    $current_uid   = get_current_user_id();
-    $current_user  = wp_get_current_user();
-    $admin_display = strtolower( trim( $current_user->display_name ) );
-
-    $all_members = $wpdb->get_results(
-        "SELECT user_id, first_name, last_name FROM {$prefix}members"
-    );
-
-    $to_delete = [];
-    foreach ( $all_members as $row ) {
-        $uid = (int) $row->user_id;
-        if ( $uid === $current_uid ) continue;
-        if ( in_array( $uid, $admin_ids, true ) ) continue;
-        // No per-row get_userdata() login check: a different user_id cannot
-        // share the current user's login, so the $uid === $current_uid guard
-        // above already covers it — and the lookup was an N+1 per member.
-        $member_name = strtolower( trim( $row->first_name . ' ' . $row->last_name ) );
-        if ( $member_name === $admin_display ) continue;
-        $to_delete[] = $uid;
-    }
-
-    wp_send_json_success( [ 'ids' => $to_delete, 'total' => count( $to_delete ) ] );
-});
-
-
-/**
- * AJAX: Delete a batch of members by user_id.
- *
- * WHY: Deleting 1,500 members in one request takes minutes and times out.
- *      Processing 25 at a time keeps each request fast while the progress
- *      bar shows Harold what's happening.
- */
-add_action( 'wp_ajax_sp_delete_members_batch', function () {
-    check_ajax_referer( 'sp_delete_all_others' );
-    if ( ! current_user_can( 'sp_manage_members' ) ) {
-        wp_send_json_error( __( 'Unauthorized.', 'societypress' ) );
-    }
-
-    $ids = isset( $_POST['ids'] ) && is_array( $_POST['ids'] )
-         ? array_map( 'absint', $_POST['ids'] )
-         : [];
-
-    if ( empty( $ids ) ) {
-        wp_send_json_success( [ 'deleted' => 0 ] );
-    }
-
-    require_once ABSPATH . 'wp-admin/includes/user.php';
-
-    // Safety: never delete administrators regardless of what IDs are sent
-    $admin_ids = array_map( 'intval', get_users( [
-        'role'   => 'administrator',
-        'fields' => 'ID',
-    ] ) );
-
-    $deleted = 0;
-    foreach ( $ids as $uid ) {
-        if ( in_array( $uid, $admin_ids, true ) ) continue;
-        sp_cascade_delete_member_data( $uid );
-        wp_delete_user( $uid );
-        $deleted++;
-    }
-
-    wp_send_json_success( [ 'deleted' => $deleted ] );
-});
 
 
 /**
@@ -45393,7 +45133,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.238',
+            'version'     => '1.5.239',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45401,7 +45141,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.238',
+            'version'     => '1.5.239',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45409,7 +45149,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.238',
+            'version'     => '1.5.239',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45417,7 +45157,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.238',
+            'version'     => '1.5.239',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45425,7 +45165,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.238',
+            'version'     => '1.5.239',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

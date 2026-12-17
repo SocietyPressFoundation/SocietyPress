@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.239] — 2026-12-17
+
+**Members are made inactive instead of deleted.** Each member in the Members list now has a Make inactive link, and it's also in the bulk actions. An inactive member keeps their payments, donations and history, and you can make them active again at any time by changing their status.
+
+**Only administrators can delete a member, one at a time.** Deleting is for someone who was added by mistake or removed from the society. It erases their record, payments, donations and store orders. The bulk Delete action and the Delete All Others button are gone, and a member's login can no longer be deleted from the WordPress Users screen, which used to leave their records behind.
+
 ## [1.5.238] — 2026-12-17
 
 **Site search shows resource links again.** Searching the website found matching resource links and said how many there were, but listed none of them. They're listed now.

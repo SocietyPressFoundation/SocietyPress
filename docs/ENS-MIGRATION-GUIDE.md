@@ -457,12 +457,10 @@ import it again: every member is matched by their ENS Member Record ID and
 updated in place, so nothing is duplicated and nobody is lost. You can do this
 as many times as you need.
 
-### Clear the members and start again
+### Start over from scratch
 
-**Members → Delete All Others** removes every member except you and the site's
-other administrators, so you can import a clean copy. It asks you to confirm,
-and it can't be undone, so take a backup first (below) if there's anything on
-the site you'd want back.
+There is no button that clears out every member at once. To start an import
+over from scratch, restore the export you took before the first import (below).
 
 ### Restore the site
 

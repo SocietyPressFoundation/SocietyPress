@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.235
+ * Version:     1.5.236
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.235' );
+define( 'SOCIETYPRESS_VERSION', '1.5.236' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45393,7 +45393,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.235',
+            'version'     => '1.5.236',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45401,7 +45401,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.235',
+            'version'     => '1.5.236',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45409,7 +45409,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.235',
+            'version'     => '1.5.236',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45417,7 +45417,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.235',
+            'version'     => '1.5.236',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45425,7 +45425,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.235',
+            'version'     => '1.5.236',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -96432,6 +96432,7 @@ function sp_handle_blast_email_actions(): void {
                 'body'             => $src->body,
                 'recipient_type'   => $src->recipient_type,
                 'recipient_filter' => $src->recipient_filter,
+                'attachment_ids'   => $src->attachment_ids ?? null,
                 'from_name_override'  => $src->from_name_override ?? null,
                 'from_email_override' => $src->from_email_override ?? null,
                 'banner_text'         => $src->banner_text ?? null,
@@ -97116,6 +97117,248 @@ function sp_handle_blast_compose_post(): void {
 sp_handle_screen_post( 'sp-blast-email-compose', 'sp_handle_blast_compose_post' );
 
 /**
+ * "Add from your site" — the kinds of things that can be dropped into an email.
+ *
+ * WHY a list built per request: a society that has switched a feature off
+ * should not be offered it here.
+ *
+ * @return array<string, array{tab:string, heading:string, hint:string, empty:string}>
+ */
+function sp_blast_site_kinds(): array {
+    $kinds = [];
+    if ( sp_module_enabled( 'events' ) ) {
+        $kinds['events'] = [
+            'tab'     => __( 'Events', 'societypress' ),
+            'heading' => __( 'Coming up', 'societypress' ),
+            'hint'    => __( 'Upcoming events, soonest first.', 'societypress' ),
+            'empty'   => __( 'No upcoming events found.', 'societypress' ),
+        ];
+    }
+    if ( sp_module_enabled( 'newsletters' ) ) {
+        $kinds['newsletters'] = [
+            'tab'     => __( 'Newsletters', 'societypress' ),
+            'heading' => __( 'From our newsletter', 'societypress' ),
+            'hint'    => __( 'Newest issues first. Members-only issues still ask people to log in before they can read them.', 'societypress' ),
+            'empty'   => __( 'No newsletters found.', 'societypress' ),
+        ];
+    }
+    if ( sp_module_enabled( 'library' ) ) {
+        $kinds['books'] = [
+            'tab'     => __( 'New books', 'societypress' ),
+            'heading' => __( 'New in the library', 'societypress' ),
+            'hint'    => __( 'Added to the library catalog in the last 60 days, newest first.', 'societypress' ),
+            'empty'   => __( 'Nothing added to the catalog in the last 60 days was found.', 'societypress' ),
+        ];
+    }
+    $kinds['people'] = [
+        'tab'     => __( 'New members', 'societypress' ),
+        'heading' => __( 'Please welcome our new members', 'societypress' ),
+        'hint'    => __( 'Joined in the last 30 days. Anyone who keeps their name out of the directory is left off this list.', 'societypress' ),
+        'empty'   => __( 'No new members in the last 30 days were found.', 'societypress' ),
+    ];
+    return $kinds;
+}
+
+/**
+ * One item, laid out as a table row for an email.
+ *
+ * WHY a table with inline styles: Outlook and several webmail programs ignore
+ * stylesheets and modern layout, and a table row is the one way to keep a
+ * picture beside its text in all of them. WHY <div> and not <p> inside: the
+ * editor adds and strips paragraph tags as it saves, which would lose the
+ * spacing.
+ */
+function sp_blast_site_row( string $key, string $picture, string $title, string $meta, string $text, string $url, string $link ): string {
+    $line  = 'border-top:1px solid #e0e0e0;vertical-align:top;';
+    $color = sp_settings()['design_color_primary'] ?? '#2271b1';
+
+    $html = '<tr data-sp-item="' . esc_attr( $key ) . '">';
+    if ( $picture !== '' ) {
+        $html .= '<td width="94" style="' . $line . 'width:94px;padding:14px 14px 14px 0;">' . $picture . '</td>';
+    }
+    $html .= '<td' . ( $picture === '' ? ' colspan="2"' : '' ) . ' style="' . $line . 'padding:14px 0;">'
+        . '<div style="font-size:17px;font-weight:700;">' . esc_html( $title ) . '</div>';
+    if ( $meta !== '' ) {
+        $html .= '<div style="font-size:14px;color:#646970;">' . esc_html( $meta ) . '</div>';
+    }
+    if ( $text !== '' ) {
+        $html .= '<div style="padding-top:4px;">' . esc_html( $text ) . '</div>';
+    }
+    if ( $url !== '' ) {
+        $html .= '<div style="padding-top:6px;"><a href="' . esc_url( $url ) . '" style="color:' . esc_attr( $color ) . ';font-weight:600;">' . esc_html( $link ) . '</a></div>';
+    }
+    return $html . '</td></tr>';
+}
+
+/** A picture sized for the left-hand column of an email item. */
+function sp_blast_site_picture( string $url ): string {
+    return $url === '' ? '' : '<img src="' . esc_url( $url ) . '" alt="" width="80" style="width:80px;border-radius:4px;">';
+}
+
+/** Plain, short text from a stored description that may hold HTML. */
+function sp_blast_site_excerpt( ?string $html ): string {
+    // The added space keeps words in neighboring paragraphs from running together.
+    $text = wp_strip_all_tags( str_replace( '<', ' <', strip_shortcodes( (string) $html ) ), true );
+    return wp_trim_words( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 30 );
+}
+
+/**
+ * Find the items of one kind, ready to list in the picker and drop in.
+ *
+ * @return array<int, array{key:string, title:string, meta:string, html:string}>
+ */
+function sp_blast_site_items( string $kind, string $search ): array {
+    global $wpdb;
+    $p     = $wpdb->prefix . 'sp_';
+    $today = current_time( 'Y-m-d' );
+    $items = [];
+    $add   = static function ( string $key, string $picture, string $title, string $meta, string $text, string $url, string $link, string $note = '' ) use ( &$items ): void {
+        $items[] = [
+            'key'   => $key,
+            'title' => $title,
+            'meta'  => implode( ' · ', array_filter( [ $meta, $note ] ) ),
+            'html'  => sp_blast_site_row( $key, $picture, $title, $meta, $text, $url, $link ),
+        ];
+    };
+
+    if ( 'events' === $kind ) {
+        $match = sp_like_terms_clause( $search, [ 'title', 'location_name' ] );
+        // WHY committee events are never offered, even to an administrator who
+        // can see them: the email goes to people outside that committee.
+        $rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT * FROM {$p}events
+             WHERE event_date >= %s AND status = 'scheduled' AND visibility IN ('public','members_only')"
+             . ( $match ? " AND {$match}" : '' ) . '
+             ORDER BY event_date, start_time LIMIT 50',
+            $today
+        ) );
+        $page  = sp_get_template_page_url( 'sp-events' );
+        $color = sp_settings()['design_color_primary'] ?? '#2271b1';
+        foreach ( $rows as $e ) {
+            $when = sp_format_wall_clock( $e->event_date, 'l, ' . get_option( 'date_format', 'F j, Y' ) );
+            if ( $e->start_time ) {
+                /* translators: 1: date, 2: time */
+                $when = sprintf( __( '%1$s at %2$s', 'societypress' ), $when, sp_format_wall_clock( $e->event_date . ' ' . $e->start_time, get_option( 'time_format', 'g:i a' ) ) );
+            }
+            $where = trim( (string) $e->location_name );
+            if ( $where === '' && $e->is_virtual ) {
+                $where = __( 'Online', 'societypress' );
+            }
+            $url = '';
+            if ( ! empty( $e->external_url ) ) {
+                $url = (string) $e->external_url;
+            } elseif ( ! $e->notice_only && $page && $e->slug ) {
+                $url = add_query_arg( 'sp_event', $e->slug, $page );
+            }
+            $image   = $e->image_id ? (string) wp_get_attachment_image_url( (int) $e->image_id, 'medium' ) : '';
+            $picture = $image !== '' ? sp_blast_site_picture( $image )
+                : '<div style="width:80px;padding:10px 0;background-color:' . esc_attr( $color ) . ';color:#ffffff;text-align:center;border-radius:4px;">'
+                    . '<div style="font-size:14px;">' . esc_html( sp_format_wall_clock( $e->event_date, 'M' ) ) . '</div>'
+                    . '<div style="font-size:26px;font-weight:700;">' . esc_html( sp_format_wall_clock( $e->event_date, 'j' ) ) . '</div></div>';
+            $add(
+                'events-' . (int) $e->id, $picture, (string) $e->title,
+                implode( ', ', array_filter( [ $when, $where ] ) ),
+                sp_blast_site_excerpt( $e->description ), $url,
+                $e->registration_enabled ? __( 'Details and sign-up', 'societypress' ) : __( 'See the details', 'societypress' ),
+                'members_only' === $e->visibility ? __( 'Members only', 'societypress' ) : ''
+            );
+        }
+    } elseif ( 'newsletters' === $kind ) {
+        $match = sp_like_terms_clause( $search, [ 'title', 'toc', 'description' ] );
+        $rows  = $wpdb->get_results(
+            "SELECT * FROM {$p}newsletters" . ( $match ? " WHERE {$match}" : '' ) . ' ORDER BY pub_date DESC, created_at DESC LIMIT 50'
+        );
+        foreach ( $rows as $n ) {
+            $meta = [];
+            if ( $n->volume ) {
+                /* translators: %d: newsletter volume number */
+                $meta[] = sprintf( __( 'Volume %d', 'societypress' ), $n->volume );
+            }
+            if ( $n->issue_number ) {
+                /* translators: %d: newsletter issue number */
+                $meta[] = sprintf( __( 'Number %d', 'societypress' ), $n->issue_number );
+            }
+            // Page numbers mean nothing in an email, so "Society Officers — 2" loses its 2.
+            $contents = array_map( static fn( $t ) => trim( (string) preg_replace( '/[\s.—–-]+\d+\s*$/u', '', $t ) ), preg_split( '/\R/', (string) $n->toc ) );
+            $contents = array_slice( array_filter( $contents ), 0, 5 );
+            $add(
+                'newsletters-' . (int) $n->id,
+                sp_blast_site_picture( $n->cover_image_id ? (string) wp_get_attachment_image_url( (int) $n->cover_image_id, 'medium' ) : '' ),
+                (string) $n->title,
+                implode( ', ', $meta ),
+                $contents
+                    /* translators: %s: a few article titles from the newsletter's table of contents */
+                    ? sprintf( __( 'Inside: %s', 'societypress' ), implode( '; ', $contents ) )
+                    : sp_blast_site_excerpt( $n->description ),
+                $n->file_id ? admin_url( 'admin-ajax.php?action=sp_newsletter_download&newsletter_id=' . (int) $n->id ) : '',
+                __( 'Read this issue', 'societypress' ),
+                'public' === $n->visibility ? '' : __( 'Members only', 'societypress' )
+            );
+        }
+    } elseif ( 'books' === $kind ) {
+        $match = sp_like_terms_clause( $search, [ 'title', 'author' ] );
+        $rows  = $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, title, author, description, cover_url FROM {$p}library_items
+             WHERE created_at >= DATE_SUB( %s, INTERVAL 60 DAY )" . ( $match ? " AND {$match}" : '' ) . '
+             ORDER BY created_at DESC, id DESC LIMIT 50',
+            $today
+        ) );
+        $page = sp_get_template_page_url( 'sp-library-catalog' );
+        foreach ( $rows as $b ) {
+            $add(
+                'books-' . (int) $b->id,
+                sp_blast_site_picture( (string) $b->cover_url ),
+                (string) $b->title, (string) $b->author, sp_blast_site_excerpt( $b->description ),
+                $page ? add_query_arg( [
+                    'sp_lib_field'  => 'title',
+                    'sp_lib_search' => rawurlencode( str_replace( '"', '', (string) $b->title ) ),
+                ], $page ) : '',
+                __( 'See it in the catalog', 'societypress' )
+            );
+        }
+    } elseif ( 'people' === $kind ) {
+        $match = sp_like_terms_clause( $search, [ 'first_name', 'last_name', 'preferred_name', 'organization_name' ] );
+        $rows  = $wpdb->get_results( $wpdb->prepare(
+            "SELECT * FROM {$p}members
+             WHERE status = 'active' AND deceased = 0 AND dir_show_name = 1
+               AND join_date BETWEEN DATE_SUB( %s, INTERVAL 30 DAY ) AND %s" . ( $match ? " AND {$match}" : '' ) . '
+             ORDER BY last_name, first_name LIMIT 100',
+            $today, $today
+        ) );
+        $surnames = [];
+        if ( $rows ) {
+            $ids = implode( ',', array_map( static fn( $m ) => (int) $m->user_id, $rows ) );
+            foreach ( $wpdb->get_results( "SELECT DISTINCT user_id, surname FROM {$p}member_surnames WHERE user_id IN ({$ids}) ORDER BY surname" ) as $row ) {
+                $surnames[ (int) $row->user_id ][] = $row->surname;
+            }
+        }
+        foreach ( $rows as $m ) {
+            $names = array_slice( $surnames[ (int) $m->user_id ] ?? [], 0, 8 );
+            $add(
+                'people-' . (int) $m->user_id, '', sp_directory_display_name( $m, 'first_last' ),
+                /* translators: %s: family names a member is researching */
+                $names ? sprintf( __( 'Researching: %s', 'societypress' ), implode( ', ', $names ) ) : '',
+                '', '', ''
+            );
+        }
+    }
+
+    return $items;
+}
+
+add_action( 'wp_ajax_sp_blast_site_items', function () {
+    check_ajax_referer( 'sp_blast_site_items' );
+    if ( ! current_user_can( 'sp_manage_communications' ) ) {
+        wp_send_json_error( [ 'message' => __( 'You do not have permission to do that.', 'societypress' ) ], 403 );
+    }
+    $kind = sanitize_key( wp_unslash( $_GET['kind'] ?? '' ) );
+    if ( ! isset( sp_blast_site_kinds()[ $kind ] ) ) {
+        wp_send_json_error( [ 'message' => __( 'Something went wrong. Please try again.', 'societypress' ) ], 400 );
+    }
+    wp_send_json_success( sp_blast_site_items( $kind, sanitize_text_field( wp_unslash( $_GET['q'] ?? '' ) ) ) );
+} );
+
+/**
  * Render the Blast Email compose/edit page.
  *
  * WHY: The compose page is where Harold crafts his weekly email. It uses
@@ -97283,6 +97526,20 @@ function sp_render_blast_email_compose_page(): void {
     .sp-blast-test-status.is-error { color: #b32d2e; }
     .sp-blast-test-group          { display: inline-flex; gap: 4px; align-items: center; }
     .sp-blast-test-to             { width: 16em; }
+    .sp-blast-site-row            { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; }
+    .sp-blast-site                { width: min(720px, calc(100vw - 24px)); max-height: 86vh; box-sizing: border-box; padding: 20px; border: 0; border-radius: 6px; color: #1d2327; }
+    .sp-blast-site::backdrop      { background: rgba(0, 0, 0, .6); }
+    .sp-blast-site h2             { margin: 0 0 12px; }
+    .sp-blast-site-tabs           { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .sp-blast-site-tabs .button[aria-pressed="true"] { background: #2271b1; border-color: #2271b1; color: #fff; }
+    .sp-blast-site-search         { width: 100%; margin: 0; min-height: 40px; font-size: 16px; }
+    .sp-blast-site-list           { height: min(360px, 42vh); overflow-y: auto; margin: 10px 0 16px; border: 1px solid #dcdcde; }
+    .sp-blast-site-list label     { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #f0f0f1; font-size: 15px; }
+    .sp-blast-site-list strong,
+    .sp-blast-site-list small     { display: block; }
+    .sp-blast-site-list small     { color: #646970; font-size: 13px; }
+    .sp-blast-site-list p         { padding: 0 14px; }
+    .sp-blast-site-foot           { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
     .sp-blast-preview             { margin-top: 24px; border: 1px solid #dcdcde; background: #f4f4f4; padding: 16px; }
     .sp-blast-preview-head        { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
     .sp-blast-preview-head h2     { margin: 0; }
@@ -97502,6 +97759,12 @@ function sp_render_blast_email_compose_page(): void {
                             <?php endforeach; ?>
                         </p>
                         <?php
+                        ?>
+                        <div class="sp-blast-site-row">
+                            <button type="button" class="button button-primary" id="sp-blast-site-open"><?php esc_html_e( 'Add from your site', 'societypress' ); ?></button>
+                            <span class="description"><?php esc_html_e( 'Drop in events, newsletters, new books or new members, ready to send. Click on one in the email to move it or take it out.', 'societypress' ); ?></span>
+                        </div>
+                        <?php
                         wp_editor( $blast->body ?? '', 'blast_body', [
                             'textarea_name' => 'blast_body',
                             'textarea_rows' => 20,
@@ -97587,6 +97850,289 @@ function sp_render_blast_email_compose_page(): void {
             </p>
             <p class="sp-blast-test-status" id="sp-blast-test-status" role="status" aria-live="polite"></p>
         </form>
+
+        <?php $site_kinds = sp_blast_site_kinds(); ?>
+        <dialog class="sp-blast-site" id="sp-blast-site" aria-labelledby="sp-blast-site-title">
+            <h2 id="sp-blast-site-title"><?php esc_html_e( 'Add from your site', 'societypress' ); ?></h2>
+            <div class="sp-blast-site-tabs" id="sp-blast-site-tabs">
+                <?php foreach ( $site_kinds as $kind => $info ) : ?>
+                    <button type="button" class="button" data-kind="<?php echo esc_attr( $kind ); ?>" aria-pressed="false"><?php echo esc_html( $info['tab'] ); ?></button>
+                <?php endforeach; ?>
+            </div>
+            <label for="sp-blast-site-search" class="screen-reader-text"><?php esc_html_e( 'Search this list', 'societypress' ); ?></label>
+            <input type="search" class="sp-blast-site-search" id="sp-blast-site-search" placeholder="<?php esc_attr_e( 'Search this list', 'societypress' ); ?>">
+            <p class="description" id="sp-blast-site-hint"></p>
+            <div class="sp-blast-site-list" id="sp-blast-site-list" aria-live="polite"></div>
+            <div class="sp-blast-site-foot">
+                <button type="button" class="button" id="sp-blast-site-cancel"><?php esc_html_e( 'Cancel', 'societypress' ); ?></button>
+                <button type="button" class="button button-primary" id="sp-blast-site-add" disabled><?php esc_html_e( 'Add to email', 'societypress' ); ?></button>
+            </div>
+        </dialog>
+
+        <script>
+        // "Add from your site": pick events, newsletters, books or members and
+        // drop them into the email as a finished section.
+        (function () {
+            var KINDS   = <?php echo wp_json_encode( $site_kinds ); ?>;
+            var COLOR   = <?php echo wp_json_encode( sanitize_hex_color( sp_settings()['design_color_primary'] ?? '' ) ?: '#2271b1' ); ?>;
+            var URL_    = <?php echo wp_json_encode( admin_url( 'admin-ajax.php?action=sp_blast_site_items&_ajax_nonce=' . wp_create_nonce( 'sp_blast_site_items' ) ) ); ?>;
+            var T       = <?php echo wp_json_encode( [
+                'loading'  => __( 'Loading…', 'societypress' ),
+                'failed'   => __( 'Something went wrong. Please try again.', 'societypress' ),
+                'already'  => __( 'Already in this email', 'societypress' ),
+                'add'      => __( 'Add to email', 'societypress' ),
+                /* translators: %d: how many items are ticked */
+                'addCount' => __( 'Add to email (%d)', 'societypress' ),
+                'up'       => __( 'Move up', 'societypress' ),
+                'down'     => __( 'Move down', 'societypress' ),
+                'item'     => __( 'Remove this one', 'societypress' ),
+                'section'  => __( 'Remove whole section', 'societypress' ),
+                'names'    => __( 'This email lists member names, and mailing list subscribers may not be members.', 'societypress' ),
+            ] ); ?>;
+
+            var $        = function (id) { return document.getElementById('sp-blast-site-' + id); };
+            var dialog   = document.getElementById('sp-blast-site');
+            var textarea = document.getElementById('blast_body');
+            var kind     = Object.keys(KINDS)[0];
+            var picked   = new Map();
+            var asked    = 0;
+            var timer    = null;
+            var placed   = false; // has the person put the cursor somewhere yet?
+
+            function editor() {
+                var ed = window.tinymce ? window.tinymce.get('blast_body') : null;
+                return ed && ed.initialized && !ed.isHidden() ? ed : null;
+            }
+            // The editor keeps its own resize handles among the email's contents;
+            // step over those to find the real neighbor.
+            function real(el, step) {
+                while (el && el.hasAttribute('data-mce-bogus')) { el = el[step]; }
+                return el;
+            }
+            function bodyHtml() {
+                var ed = editor();
+                return ed ? ed.getContent() : textarea.value;
+            }
+            function count() {
+                $('add').disabled    = !picked.size;
+                $('add').textContent = picked.size ? T.addCount.replace('%d', picked.size) : T.add;
+            }
+            function message(text) {
+                var p = document.createElement('p');
+                p.textContent = text;
+                $('list').replaceChildren(p);
+            }
+
+            function load() {
+                var mine = ++asked;
+                document.querySelectorAll('#sp-blast-site-tabs button').forEach(function (b) {
+                    b.setAttribute('aria-pressed', b.dataset.kind === kind ? 'true' : 'false');
+                });
+                $('hint').textContent = KINDS[kind].hint;
+                message(T.loading);
+                fetch(URL_ + '&kind=' + kind + '&q=' + encodeURIComponent($('search').value), { credentials: 'same-origin' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (r) {
+                        if (mine !== asked) return; // a newer search has started
+                        if (!r.success) throw new Error();
+                        if (!r.data.length) { message(KINDS[kind].empty); return; }
+                        var html = bodyHtml();
+                        $('list').replaceChildren.apply($('list'), r.data.map(function (item) {
+                            var used  = html.indexOf('data-sp-item="' + item.key + '"') !== -1;
+                            var label = document.createElement('label');
+                            var box   = document.createElement('input');
+                            var text  = document.createElement('span');
+                            var title = document.createElement('strong');
+                            var meta  = document.createElement('small');
+                            box.type         = 'checkbox';
+                            box.checked      = used || picked.has(item.key);
+                            box.disabled     = used;
+                            title.textContent = item.title;
+                            meta.textContent  = used ? T.already : item.meta;
+                            text.append(title, meta);
+                            label.append(box, text);
+                            box.addEventListener('change', function () {
+                                if (box.checked) { picked.set(item.key, item); } else { picked.delete(item.key); }
+                                count();
+                            });
+                            return label;
+                        }));
+                    })
+                    .catch(function () { if (mine === asked) message(T.failed); });
+            }
+
+            function section(k, rows) {
+                var h = document.createElement('div');
+                h.textContent = KINDS[k].heading;
+                return '<table data-sp-block="' + k + '" width="100%" cellspacing="0" cellpadding="0" style="width:100%;margin:20px 0;border-collapse:collapse;"><tbody>'
+                    + '<tr><td colspan="2" style="padding:0 0 10px;"><div style="font-size:19px;font-weight:700;color:' + COLOR + ';">' + h.innerHTML + '</div></td></tr>'
+                    + rows + '</tbody></table>';
+            }
+
+            function insert() {
+                var groups = {};
+                picked.forEach(function (item, key) {
+                    var k = key.split('-')[0];
+                    groups[k] = (groups[k] || '') + item.html;
+                });
+                // Tab order, not the order the boxes were ticked in.
+                var order = Object.keys(KINDS).filter(function (k) { return groups[k]; });
+                var ed    = editor();
+
+                if (!ed) {
+                    var html = order.map(function (k) { return section(k, groups[k]); }).join('\n\n');
+                    var at   = textarea.selectionEnd || textarea.value.length;
+                    // Go in after the line the cursor is on, and never inside
+                    // another section, so no tag is ever cut in half.
+                    var eol = textarea.value.indexOf('\n', at);
+                    at = eol === -1 ? textarea.value.length : eol;
+                    var sections = /<table[^>]*data-sp-block[\s\S]*?<\/table>/g, m;
+                    while ((m = sections.exec(textarea.value))) {
+                        if (at > m.index && at < sections.lastIndex) { at = sections.lastIndex; }
+                    }
+                    textarea.value = textarea.value.slice(0, at) + '\n\n' + html + '\n\n' + textarea.value.slice(at);
+                    return;
+                }
+
+                ed.undoManager.transact(function () {
+                    var body = ed.getBody();
+                    var ref  = placed ? ed.selection.getNode() : null;
+                    while (ref && ref !== body && ref.parentNode !== body) { ref = ref.parentNode; }
+                    if (!ref || ref === body) { ref = real(body.lastElementChild, 'previousElementSibling'); }
+                    var last = null;
+                    order.forEach(function (k) {
+                        var have = body.querySelector('table[data-sp-block="' + k + '"] > tbody');
+                        if (have) {
+                            var rows = ed.dom.createFragment('<table><tbody>' + groups[k] + '</tbody></table>').querySelectorAll('tr');
+                            rows.forEach(function (row) { have.appendChild(row); });
+                            last = have.parentNode;
+                            return;
+                        }
+                        var table = ed.dom.createFragment(section(k, groups[k])).firstChild;
+                        if (ref) { ref.after(table); } else { body.appendChild(table); }
+                        ref = last = table;
+                    });
+                    // Leave somewhere to keep typing below the last section.
+                    if (last === real(body.lastElementChild, 'previousElementSibling')) {
+                        ed.dom.add(body, 'p', {}, '<br data-mce-bogus="1">');
+                    }
+                    ed.selection.setCursorLocation(last.rows[0].cells[0].firstElementChild, 0);
+                    last.scrollIntoView({ block: 'nearest' });
+                });
+                ed.addVisual();
+                ed.nodeChanged();
+                ed.save();
+            }
+
+            // The small toolbar that appears over a section in the email, the same
+            // one WordPress uses for pictures and links.
+            function bind(ed) {
+                if (ed.id !== 'blast_body' || ed.spSiteBound) return;
+                ed.spSiteBound = true;
+                var ready = function () {
+                    ed.on('mousedown keydown', function () { placed = true; });
+                    if (!ed.wp || !ed.wp._createToolbar) return;
+
+                    var here = function (sel) { return ed.dom.getParent(ed.selection.getNode(), sel); };
+                    var change = function (fn) {
+                        return function () {
+                            var table = here('table[data-sp-block]');
+                            if (!table) return;
+                            ed.undoManager.transact(function () { fn(table); });
+                            ed.nodeChanged();
+                        };
+                    };
+                    var keep = function (table) {
+                        ed.selection.setCursorLocation(table.rows[0].cells[0], 0);
+                        table.scrollIntoView({ block: 'nearest' });
+                    };
+                    ed.addButton('sp_site_up', { text: T.up, tooltip: T.up, onclick: change(function (t) {
+                        var other = real(t.previousElementSibling, 'previousElementSibling');
+                        if (other) { other.before(t); }
+                        keep(t);
+                    }) });
+                    ed.addButton('sp_site_down', { text: T.down, tooltip: T.down, onclick: change(function (t) {
+                        var other = real(t.nextElementSibling, 'nextElementSibling');
+                        if (other) { other.after(t); }
+                        keep(t);
+                    }) });
+                    ed.addButton('sp_site_item', { text: T.item, tooltip: T.item, onclick: change(function (t) {
+                        var row = here('tr[data-sp-item]');
+                        if (!row) return;
+                        row.remove();
+                        if (t.querySelector('tr[data-sp-item]')) { keep(t); } else { drop(t); }
+                    }) });
+                    ed.addButton('sp_site_section', { text: T.section, tooltip: T.section, onclick: change(function (t) { drop(t); }) });
+                    function drop(table) {
+                        var next = real(table.nextElementSibling, 'nextElementSibling') || real(table.previousElementSibling, 'previousElementSibling');
+                        table.remove();
+                        if (!next) { next = ed.dom.add(ed.getBody(), 'p', {}, '<br data-mce-bogus="1">'); }
+                        ed.selection.setCursorLocation(next, 0);
+                    }
+
+                    var whole = ed.wp._createToolbar(['sp_site_up', 'sp_site_down', 'sp_site_section']);
+                    var one   = ed.wp._createToolbar(['sp_site_up', 'sp_site_down', 'sp_site_item', 'sp_site_section']);
+                    ed.on('wptoolbar', function (e) {
+                        // A picture or link being edited keeps its own toolbar.
+                        if (e.toolbar || e.element.nodeName === 'IMG') return;
+                        var table = ed.dom.getParent(e.element, 'table[data-sp-block]');
+                        if (!table) return;
+                        var row   = ed.dom.getParent(e.element, 'tr[data-sp-item]');
+                        e.toolbar = row ? one : whole;
+                        e.element = e.selection = row || table.rows[0];
+                    });
+                };
+                if (ed.initialized) { ready(); } else { ed.on('init', ready); }
+            }
+            document.addEventListener('DOMContentLoaded', function () {
+                if (!window.tinymce) return;
+                var ed = window.tinymce.get('blast_body');
+                if (ed) { bind(ed); }
+                window.tinymce.on('AddEditor', function (e) { bind(e.editor); });
+            });
+
+            document.getElementById('sp-blast-site-open').addEventListener('click', function () {
+                picked.clear();
+                count();
+                $('search').value = '';
+                dialog.showModal();
+                load();
+            });
+            $('tabs').addEventListener('click', function (e) {
+                var b = e.target.closest('button');
+                if (!b) return;
+                kind = b.dataset.kind;
+                $('search').value = '';
+                load();
+            });
+            $('search').addEventListener('input', function () {
+                clearTimeout(timer);
+                timer = setTimeout(load, 250);
+            });
+            $('cancel').addEventListener('click', function () { dialog.close(); });
+            $('add').addEventListener('click', function () {
+                dialog.close();
+                insert();
+            });
+
+            // The member directory is private, so say so before names go to
+            // people who may not be members. WHY on focus and press: the question
+            // is read off the button the moment it is clicked.
+            var send = document.querySelector('.sp-blast-send-btn');
+            function warn() {
+                var to  = document.querySelector('input[name="recipient_type"]:checked');
+                var msg = (send.getAttribute('data-sp-confirm') || '').replace(' ' + T.names, '');
+                if (to && to.value === 'mailing_list_subscribers' && bodyHtml().indexOf('data-sp-block="people"') !== -1) {
+                    msg += ' ' + T.names;
+                }
+                send.setAttribute('data-sp-confirm', msg);
+            }
+            if (send) {
+                send.addEventListener('pointerdown', warn);
+                send.addEventListener('focus', warn);
+            }
+        })();
+        </script>
 
         <div class="sp-blast-preview" id="sp-blast-preview" hidden>
             <div class="sp-blast-preview-head">

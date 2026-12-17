@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.236] — 2026-12-17
+
+**Put events, newsletters, new books and new members into an email with a few clicks.** Write an Email has a new Add from your site button. Tick what you want and each item drops in finished, with its picture or date, a short description and a link. Click on a section in the email to move it up or down, or take it out, and change any of the wording you like. Committee-only events are never offered, and neither is anyone who keeps their name out of the directory.
+
+**Copying an old email now brings its files along.** A copied email used to lose the files attached to the original without saying so.
+
 ## [1.5.235] — 2026-12-16
 
 **The daily check-in now includes your city and state.** SocietyPress already tells its makers which societies use it. It now adds the city and state from your organization's address, so we can see where they are. The street address is never sent, and if the city can't be read clearly, nothing is. Settings → Privacy shows exactly what your site sends.

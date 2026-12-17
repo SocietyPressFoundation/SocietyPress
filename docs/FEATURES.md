@@ -347,6 +347,8 @@ opt-out handling.
 
 - Compose and send emails to segments — by group, by tier, or to all
   active members
+- Add from your site: drop upcoming events, newsletter issues, new library
+  items and new members into an email as finished sections
 - Use merge tags for personalization (member name, renewal date, etc.)
 - Queue sends in batches (via WP-Cron) to respect host sending limits
 - Track per-recipient delivery status

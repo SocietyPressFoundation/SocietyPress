@@ -2200,9 +2200,12 @@ function gsp_render_site_tools_page(): void {
             [ 'Installs', admin_url( 'admin.php?page=gsp-installs' ) ],
         ],
         'Hosting' => [
-            [ 'WHM', $host . ':2087/', true ],
+            // WHY Hawk Host's address and not port 2087: their client area signs
+            // straight in to WHM. WHM's own cpsess addresses die with the session.
+            [ 'WHM', 'https://my.hawkhost.com/clientarea.php?action=productdetails&id=292700&dosinglesignon=1', true ],
             [ 'WHMCS', GSP_WHMCS_URL, true ],
-            [ 'cPanel', $host . ':2083/', true ],
+            // The app value is what makes Hawk Host open cPanel instead of WHM.
+            [ 'cPanel', 'https://my.hawkhost.com/clientarea.php?action=productdetails&id=292700&dosinglesignon=1&app=Email_Accounts', true ],
             // cPanel's login honors goto_uri, so this lands in phpMyAdmin
             // after signing in rather than on the cPanel home screen.
             [ 'phpMyAdmin', $host . ':2083/?goto_uri=' . rawurlencode( '/3rdparty/phpMyAdmin/' ), true ],

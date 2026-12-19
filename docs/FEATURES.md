@@ -155,6 +155,8 @@ registered, and checked in.
   monthly nth-day), and multiple time slots per event
 - Categorize events with a custom taxonomy
 - Set capacity limits with automatic waitlist on overflow
+- Hold a seat for about 30 minutes while someone pays by card, and confirm
+  it only when the payment goes through
 - Configure dual pricing (member and non-member rates)
 - Accept online registration with member and non-member flows
 - Mark an event "Preregistration required" so visitors know to sign up first

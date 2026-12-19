@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.242] — 2026-12-19
+
+**Card sign-ups are confirmed only when the payment goes through.** Before, someone who opened the card page for a paid event and left without paying still showed as confirmed, kept the seat, and couldn't sign up again. Now the seat is held for about 30 minutes while they pay. If they back out or run out of time, the seat is released, the waitlist moves up, and they can try again.
+
+**Payments count even if the person never returns to your site.** If they close the browser after paying, the sign-up is still confirmed and their confirmation email still goes out.
+
+**Cancelling a sign-up closes its card page.** If staff cancel someone who is still on the payment page, that person can no longer pay for the cancelled seat.
+
 ## [1.5.241] — 2026-12-19
 
 **Know who everyone in a party is.** When someone signs up more than one person for an event, the form now asks for each person's name and a phone number or email. They can tick "Reach them through me" instead. Names and contact details show on the event's registration list and in the CSV export, and privacy requests cover them.

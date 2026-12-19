@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.241
+ * Version:     1.5.242
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.241' );
+define( 'SOCIETYPRESS_VERSION', '1.5.242' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1359,6 +1359,7 @@ function sp_create_tables(): void {
         checked_in_via  VARCHAR(20)         NULL,
         checked_in_by   BIGINT(20) UNSIGNED NULL,
         kiosk_action_id VARCHAR(36)         NULL,
+        hold_until      DATETIME            NULL,
         notes           TEXT                NULL,
         registered_at   DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -45148,7 +45149,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.241',
+            'version'     => '1.5.242',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45156,7 +45157,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.241',
+            'version'     => '1.5.242',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45164,7 +45165,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.241',
+            'version'     => '1.5.242',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45172,7 +45173,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.241',
+            'version'     => '1.5.242',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45180,7 +45181,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.241',
+            'version'     => '1.5.242',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -57150,11 +57151,26 @@ function sp_slot_get_registration_count( int $slot_id ): int {
 
     $count = $wpdb->get_var( $wpdb->prepare(
         "SELECT COALESCE(SUM(party_size), 0) FROM {$wpdb->prefix}sp_event_registrations
-         WHERE slot_id = %d AND status = 'confirmed'",
+         WHERE slot_id = %d AND " . sp_event_seat_taken_sql(),
         $slot_id
     ) );
 
     return (int) $count;
+}
+
+/**
+ * SQL for "this registration is using a seat": confirmed, or held while the
+ * person is on the card payment page.
+ *
+ * WHY: A card sign-up isn't confirmed until Stripe says it's paid, but the seat
+ *      has to be kept for them meanwhile or two people could pay for the last
+ *      one. The hold lapses by the clock, so a seat comes free even if nothing
+ *      ever tells us the person gave up. hold_until is UTC.
+ *
+ * @param string $alias Table alias with its dot, e.g. 'reg.'.
+ */
+function sp_event_seat_taken_sql( string $alias = '' ): string {
+    return "( {$alias}status = 'confirmed' OR ( {$alias}status = 'pending' AND {$alias}hold_until > UTC_TIMESTAMP() ) )";
 }
 
 /**
@@ -57618,7 +57634,7 @@ function sp_event_choice_remaining( int $choice_id ): ?int {
          FROM {$wpdb->prefix}sp_event_reg_selections sel
          JOIN {$wpdb->prefix}sp_event_reg_attendees att ON sel.attendee_id = att.id
          JOIN {$wpdb->prefix}sp_event_registrations reg ON att.registration_id = reg.id
-         WHERE sel.choice_id = %d AND reg.status = 'confirmed'",
+         WHERE sel.choice_id = %d AND " . sp_event_seat_taken_sql( 'reg.' ),
         $choice_id
     ) );
 
@@ -57656,7 +57672,7 @@ function sp_event_choices_remaining_bulk( array $choice_ids ): array {
          FROM {$wpdb->prefix}sp_event_reg_selections sel
          JOIN {$wpdb->prefix}sp_event_reg_attendees att ON sel.attendee_id = att.id
          JOIN {$wpdb->prefix}sp_event_registrations reg ON att.registration_id = reg.id
-         WHERE sel.choice_id IN ({$placeholders}) AND reg.status = 'confirmed'
+         WHERE sel.choice_id IN ({$placeholders}) AND " . sp_event_seat_taken_sql( 'reg.' ) . "
          GROUP BY sel.choice_id",
         $choice_ids
     ) );
@@ -65446,7 +65462,7 @@ function sp_render_events_listing( array $settings ): void {
             $counts = $wpdb->get_results( $wpdb->prepare(
                 "SELECT event_id, COALESCE(SUM(party_size), 0) as total
                  FROM {$reg_table}
-                 WHERE event_id IN ($placeholders) AND status IN ('confirmed','waitlisted')
+                 WHERE event_id IN ($placeholders) AND ( status = 'waitlisted' OR " . sp_event_seat_taken_sql() . " )
                  GROUP BY event_id",
                 ...$event_ids
             ) );
@@ -65820,7 +65836,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
     if ( $event->registration_enabled ) {
         $reg_count = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table}
-             WHERE event_id = %d AND status = 'confirmed'",
+             WHERE event_id = %d AND " . sp_event_seat_taken_sql(),
             $event->id
         ) );
     }
@@ -67280,9 +67296,9 @@ function sp_events_frontend_scripts(): void {
                         + '<p class="sp-reg-note"><?php echo esc_js( __( "A confirmation email has been sent. You\'ll also get a reminder before the event.", "societypress" ) ); ?></p>'
                         + '</div>';
                 } else if (payStatus === 'cancelled') {
-                    formArea.innerHTML = '<div class="sp-reg-message sp-reg-msg-error sp-block">'
-                        + '<?php echo esc_js( __( "Payment was cancelled. Your registration is still pending — you can try again or choose to pay at the door.", "societypress" ) ); ?>'
-                        + '</div>';
+                    formArea.insertAdjacentHTML('afterbegin', '<div class="sp-reg-message sp-reg-msg-error sp-block">'
+                        + '<?php echo esc_js( __( "You left the payment page, so you’re not registered yet and nothing was charged. You can try again below.", "societypress" ) ); ?>'
+                        + '</div>');
                 }
             }
 
@@ -67290,6 +67306,8 @@ function sp_events_frontend_scripts(): void {
             if (window.history && window.history.replaceState) {
                 params.delete('sp_payment');
                 params.delete('sp_session');
+                params.delete('sp_reg');
+                params.delete('sp_key');
                 var cleanUrl = window.location.pathname;
                 var remaining = params.toString();
                 if (remaining) cleanUrl += '?' + remaining;
@@ -67635,6 +67653,22 @@ function sp_ajax_register_for_event(): void {
         $party_size = count( $parsed_seats );
     }
 
+    // Someone who left the card page and is trying again must not be kept out
+    // by the seat their own first try is still holding.
+    $own_holds = $wpdb->get_results( $is_guest
+        ? $wpdb->prepare( "SELECT * FROM {$reg_table} WHERE event_id = %d AND COALESCE(slot_id, 0) = %d AND user_id IS NULL AND guest_email = %s AND status = 'pending' AND hold_until IS NOT NULL", $event_id, (int) $slot_id, $guest_email )
+        : $wpdb->prepare( "SELECT * FROM {$reg_table} WHERE event_id = %d AND COALESCE(slot_id, 0) = %d AND user_id = %d AND status = 'pending' AND hold_until IS NOT NULL", $event_id, (int) $slot_id, get_current_user_id() )
+    );
+    foreach ( $own_holds as $own_hold ) {
+        $outcome = sp_event_release_hold( $own_hold, false );
+        if ( 'paid' === $outcome ) {
+            wp_send_json_error( __( 'You’ve already paid and are registered for this event.', 'societypress' ) );
+        }
+        if ( 'unknown' === $outcome ) {
+            wp_send_json_error( __( 'We couldn’t check on your earlier payment. Please try again in a few minutes.', 'societypress' ) );
+        }
+    }
+
     // Serialize the capacity check and the insert below for this event. Without
     // it, two simultaneous registrations for the last seat can both read "room
     // available" and both confirm, overshooting capacity. The lock is released
@@ -67668,7 +67702,7 @@ function sp_ajax_register_for_event(): void {
         // Event-level capacity check (no slots)
         $current_count = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table}
-             WHERE event_id = %d AND status = 'confirmed'",
+             WHERE event_id = %d AND " . sp_event_seat_taken_sql(),
             $event_id
         ) );
         if ( $event->registration_limit ) {
@@ -67745,6 +67779,14 @@ function sp_ajax_register_for_event(): void {
         }
     }
 
+    // Card payment: the seat is held while they pay, and confirmed only when
+    // Stripe says the money went through.
+    $hold_until = null;
+    if ( 'online' === $pay_method && $fee_amount > 0 && 'confirmed' === $status ) {
+        $status     = 'pending';
+        $hold_until = gmdate( 'Y-m-d H:i:s', time() + SP_EVENT_HOLD_SECONDS + 2 * MINUTE_IN_SECONDS );
+    }
+
     // Insert the registration record
     $insert_data = [
         'event_id'       => $event_id,
@@ -67759,8 +67801,9 @@ function sp_ajax_register_for_event(): void {
         'payment_status' => $payment_status,
         'payment_method' => $payment_method,
         'registered_at'  => current_time( 'mysql' ),
+        'hold_until'     => $hold_until,
     ];
-    $insert_format = [ '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%f', '%s', '%s', '%s' ];
+    $insert_format = [ '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%f', '%s', '%s', '%s', '%s' ];
 
     $wpdb->insert( $reg_table, $insert_data, $insert_format );
     $registration_id = $wpdb->insert_id;
@@ -67887,6 +67930,10 @@ function sp_ajax_register_for_event(): void {
             wp_send_json_error( $checkout_url->get_error_message() );
         }
 
+        // If they never come back, this settles it either way: confirmed if
+        // they paid, seat released if not.
+        wp_schedule_single_event( time() + SP_EVENT_HOLD_SECONDS + 3 * MINUTE_IN_SECONDS, 'sp_event_settle_hold', [ $registration_id ] );
+
         wp_send_json_success( [
             'checkout_url'   => $checkout_url,
             'registration_id' => $registration_id,
@@ -67914,7 +67961,7 @@ function sp_ajax_register_for_event(): void {
     } elseif ( $event->registration_limit ) {
         $new_count  = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table}
-             WHERE event_id = %d AND status = 'confirmed'",
+             WHERE event_id = %d AND " . sp_event_seat_taken_sql(),
             $event_id
         ) );
         $spots_left = max( 0, (int) $event->registration_limit - $new_count );
@@ -68117,7 +68164,7 @@ function sp_maybe_promote_from_waitlist( int $event_id, ?int $slot_id = null ): 
     // Count current confirmed spots used (event-level, no slot)
     $confirmed_count = (int) $wpdb->get_var( $wpdb->prepare(
         "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table}
-         WHERE event_id = %d AND slot_id IS NULL AND status = 'confirmed'",
+         WHERE event_id = %d AND slot_id IS NULL AND " . sp_event_seat_taken_sql(),
         $event_id
     ) );
 
@@ -69181,6 +69228,20 @@ function sp_ajax_admin_cancel_registration(): void {
     $old_status = $wpdb->get_var( $wpdb->prepare(
         "SELECT status FROM {$reg_table} WHERE id = %d", $registration_id
     ) );
+
+    // Someone may be on the card page for this one right now. Close that page
+    // first, so they can't pay for a sign-up we've cancelled.
+    $hold = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$reg_table} WHERE id = %d AND status = 'pending' AND hold_until IS NOT NULL", $registration_id ) );
+    if ( $hold ) {
+        $outcome = sp_event_release_hold( $hold );
+        if ( 'released' === $outcome ) {
+            wp_send_json_success( [ 'cancelled' => true ] );
+        }
+        wp_send_json_error( 'paid' === $outcome
+            ? __( 'This person has just paid. Reload the page, then refund or cancel.', 'societypress' )
+            : __( 'We couldn’t reach Stripe to check this payment. Please try again in a few minutes.', 'societypress' )
+        );
+    }
 
     $wpdb->update(
         $reg_table,
@@ -77931,6 +77992,76 @@ add_action( 'admin_post_sp_save_backup_settings', function () {
 
 
 /**
+ * How long a seat is held while someone pays by card. Stripe won't close a
+ * payment page sooner than 30 minutes; the extra minute keeps us clear of that.
+ */
+define( 'SP_EVENT_HOLD_SECONDS', 31 * MINUTE_IN_SECONDS );
+
+/**
+ * Proof that a "payment cancelled" link is one we made, so nobody can release
+ * other people's seats by counting through registration numbers.
+ */
+function sp_event_hold_key( int $registration_id ): string {
+    return substr( wp_hash( 'sp_event_hold_' . $registration_id ), 0, 20 );
+}
+
+/**
+ * Give up the seat an unpaid card sign-up is holding, unless it has been paid.
+ *
+ * WHY it goes through Stripe first: the payment page may still be open in
+ *      another tab. Closing it before we cancel means nobody can pay for a
+ *      seat they no longer have.
+ *
+ * @param object $reg     The sp_event_registrations row.
+ * @param bool   $promote Offer the seat to the waitlist. Off when the same
+ *                        person is about to sign up again.
+ * @return string 'released', 'paid', or 'unknown' when Stripe couldn't tell us.
+ */
+function sp_event_release_hold( object $reg, bool $promote = true ): string {
+    global $wpdb;
+    if ( preg_match( '/stripe_session:(cs_[A-Za-z0-9_]+)/', (string) $reg->notes, $m ) ) {
+        $session = sp_stripe_api( 'GET', 'checkout/sessions/' . $m[1] );
+        if ( ! is_wp_error( $session ) && 'open' === ( $session['status'] ?? '' ) ) {
+            $session = sp_stripe_api( 'POST', 'checkout/sessions/' . $m[1] . '/expire' );
+            if ( is_wp_error( $session ) ) {
+                // Most likely they paid between the two calls.
+                $session = sp_stripe_api( 'GET', 'checkout/sessions/' . $m[1] );
+            }
+        }
+        if ( is_wp_error( $session ) ) {
+            return 'unknown';
+        }
+        if ( 'expired' !== ( $session['status'] ?? '' ) ) {
+            return sp_event_confirm_stripe_session( $m[1] ) ? 'paid' : 'unknown';
+        }
+    }
+    $released = $wpdb->query( $wpdb->prepare(
+        "UPDATE {$wpdb->prefix}sp_event_registrations SET status = 'cancelled', hold_until = NULL
+         WHERE id = %d AND status = 'pending' AND payment_status = 'pending'",
+        $reg->id
+    ) );
+    if ( $released && $promote ) {
+        sp_maybe_promote_from_waitlist( (int) $reg->event_id, $reg->slot_id ? (int) $reg->slot_id : null );
+    }
+    return 'released';
+}
+
+/**
+ * Settle a held seat by registration id, if it is still held.
+ */
+add_action( 'sp_event_settle_hold', 'sp_event_settle_hold' );
+function sp_event_settle_hold( $registration_id ): void {
+    global $wpdb;
+    $reg = $wpdb->get_row( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_event_registrations WHERE id = %d AND status = 'pending' AND hold_until IS NOT NULL",
+        (int) $registration_id
+    ) );
+    if ( $reg && 'unknown' === sp_event_release_hold( $reg ) ) {
+        wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'sp_event_settle_hold', [ (int) $registration_id ] );
+    }
+}
+
+/**
  * Create a Stripe Checkout Session for an event registration payment.
  *
  * WHY: Stripe Checkout is a hosted payment page. We tell Stripe "charge $X for
@@ -77983,6 +78114,8 @@ function sp_create_stripe_checkout_session( object $event, int $registration_id,
 
     $cancel_url = add_query_arg( [
         'sp_payment' => 'cancelled',
+        'sp_reg'     => $registration_id,
+        'sp_key'     => sp_event_hold_key( $registration_id ),
     ], $base_url );
 
     // Build the line item description
@@ -78006,6 +78139,8 @@ function sp_create_stripe_checkout_session( object $event, int $registration_id,
             'mode'                    => 'payment',
             'success_url'             => $success_url,
             'cancel_url'              => $cancel_url,
+            // Close the payment page when the seat hold ends.
+            'expires_at'              => time() + SP_EVENT_HOLD_SECONDS,
             'client_reference_id'     => (string) $registration_id,
             'metadata[registration_id]' => (string) $registration_id,
             'metadata[event_id]'        => (string) $event->id,
@@ -78064,6 +78199,14 @@ add_action( 'template_redirect', function () {
     $payment_status = sanitize_text_field( wp_unslash( $_GET['sp_payment'] ?? '' ) );
     $session_id     = sanitize_text_field( wp_unslash( $_GET['sp_session'] ?? '' ) );
 
+    // Backed out of the card page: free the seat now so they can start again.
+    $reg_id = (int) ( $_GET['sp_reg'] ?? 0 );
+    if ( 'cancelled' === $payment_status && $reg_id
+        && hash_equals( sp_event_hold_key( $reg_id ), sanitize_text_field( wp_unslash( $_GET['sp_key'] ?? '' ) ) ) ) {
+        sp_event_settle_hold( $reg_id );
+        return;
+    }
+
     // Only handle successful returns with a session ID. Validate the session
     // ID format before appending it to the Stripe API URL — sanitize_text_field
     // does not strip slashes, so a crafted ?sp_session=../v1/charges/ch_xxx
@@ -78113,26 +78256,27 @@ function sp_event_confirm_stripe_session( string $session_id ): bool {
     global $wpdb;
     $reg_table = $wpdb->prefix . 'sp_event_registrations';
 
-    // Only update if still in pending payment status
-    // WHY: Prevents double-processing if the user refreshes the success page
-    //      or if a webhook fires at the same time (future enhancement).
     $reg = $wpdb->get_row( $wpdb->prepare(
         "SELECT * FROM {$reg_table} WHERE id = %d", $registration_id
     ) );
 
     if ( ! $reg ) return false;
-    if ( $reg->payment_status === 'paid' ) return true;
 
-    $wpdb->update(
-        $reg_table,
-        [
-            'payment_status' => 'paid',
-            'payment_method' => 'stripe',
-            'payment_date'   => current_time( 'mysql' ),
-            'notes'          => 'stripe_session:' . $session_id . '|stripe_pi:' . ( $body['payment_intent'] ?? '' ),
-        ],
-        [ 'id' => $registration_id ]
-    );
+    // Conditioned on 'pending' so that the page return and Stripe's own message
+    // arriving together send one email, and a refunded sign-up whose owner
+    // reloads the page isn't marked paid again.
+    $marked = $wpdb->query( $wpdb->prepare(
+        "UPDATE {$reg_table}
+         SET payment_status = 'paid', payment_method = 'stripe', payment_date = %s, notes = %s,
+             status = IF( status = 'pending', 'confirmed', status ), hold_until = NULL
+         WHERE id = %d AND payment_status = 'pending'",
+        current_time( 'mysql' ),
+        'stripe_session:' . $session_id . '|stripe_pi:' . ( $body['payment_intent'] ?? '' ),
+        $registration_id
+    ) );
+    if ( ! $marked ) {
+        return 'paid' === $wpdb->get_var( $wpdb->prepare( "SELECT payment_status FROM {$reg_table} WHERE id = %d", $registration_id ) );
+    }
 
     // Send confirmation email now that payment is confirmed
     // WHY: For Stripe payments, we hold the confirmation email until payment
@@ -130669,6 +130813,10 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
     $obj  = $event['data']['object'] ?? [];
 
     if ( $type === 'checkout.session.completed' ) {
+        // Event sign-up — confirms the seat even if the payer never returns.
+        if ( ! empty( $obj['metadata']['registration_id'] ) ) {
+            sp_event_confirm_stripe_session( (string) ( $obj['id'] ?? '' ) );
+        }
         $donation_id = (int) ( $obj['metadata']['donation_id'] ?? 0 );
         if ( $donation_id ) {
             sp_donation_mark_paid_from_session( $donation_id, $obj );
@@ -130688,6 +130836,9 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
             );
         }
     } elseif ( $type === 'checkout.session.expired' ) {
+        if ( ! empty( $obj['metadata']['registration_id'] ) ) {
+            sp_event_settle_hold( (int) $obj['metadata']['registration_id'] );
+        }
         // A donor opened the payment page and never finished. Stripe expires
         // the session after about a day and tells us here.
         //
@@ -154260,7 +154411,7 @@ function sp_kiosk_short_name( string $first, string $last ): string {
 function sp_kiosk_event_payload( object $event ): array {
     global $wpdb;
     $confirmed = (int) $wpdb->get_var( $wpdb->prepare(
-        "SELECT COALESCE(SUM(party_size), 0) FROM {$wpdb->prefix}sp_event_registrations WHERE event_id = %d AND status = 'confirmed'",
+        "SELECT COALESCE(SUM(party_size), 0) FROM {$wpdb->prefix}sp_event_registrations WHERE event_id = %d AND " . sp_event_seat_taken_sql(),
         $event->id
     ) );
     $left  = $event->registration_limit ? max( 0, (int) $event->registration_limit - $confirmed ) : null;
@@ -154455,7 +154606,7 @@ function sp_kiosk_rest_register( WP_REST_Request $request ) {
             $status = 'waitlisted';
         }
     } elseif ( $event->registration_limit ) {
-        $taken = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table} WHERE event_id = %d AND status = 'confirmed'", $event->id ) );
+        $taken = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table} WHERE event_id = %d AND " . sp_event_seat_taken_sql(), $event->id ) );
         if ( $taken >= (int) $event->registration_limit ) {
             $status = 'waitlisted';
         }

@@ -206,6 +206,7 @@
         }
         .sp-badge-postponed { background: #dba617; }
         .sp-badge-members { background: #787c82; }
+        .sp-badge-prereg { background: #b32d2e; }
         .sp-badge-external { background: #2271b1; }
         .sp-event-price {
             font-size: 13px;

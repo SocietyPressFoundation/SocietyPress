@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.239
+ * Version:     1.5.240
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.239' );
+define( 'SOCIETYPRESS_VERSION', '1.5.240' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1255,6 +1255,7 @@ function sp_create_tables(): void {
         visibility            VARCHAR(20)         NOT NULL DEFAULT 'public',
         notice_only           TINYINT(1)          NOT NULL DEFAULT 0,
         registration_enabled  TINYINT(1)          NOT NULL DEFAULT 0,
+        registration_required TINYINT(1)          NOT NULL DEFAULT 0,
         registration_limit    INT UNSIGNED        NULL,
         guest_registration    TINYINT(1)          NOT NULL DEFAULT 0,
         one_slot_per_person   TINYINT(1)          NOT NULL DEFAULT 0,
@@ -45133,7 +45134,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.239',
+            'version'     => '1.5.240',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45141,7 +45142,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.239',
+            'version'     => '1.5.240',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45149,7 +45150,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.239',
+            'version'     => '1.5.240',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45157,7 +45158,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.239',
+            'version'     => '1.5.240',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45165,7 +45166,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.239',
+            'version'     => '1.5.240',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -58628,6 +58629,9 @@ add_action( 'admin_init', function () {
                                   ? $_POST['event_visibility'] : 'public',
         'notice_only'          => ! empty( $_POST['event_notice_only'] ) ? 1 : 0,
         'registration_enabled' => ! empty( $_POST['event_registration_enabled'] ) ? 1 : 0,
+        // Only meaningful with online sign-up on. The box stays in the form when
+        // it's hidden, so a leftover tick must not announce a sign-up nobody can do.
+        'registration_required' => ! empty( $_POST['event_registration_enabled'] ) && ! empty( $_POST['event_registration_required'] ) ? 1 : 0,
         'registration_limit'   => ! empty( $_POST['event_registration_limit'] ) ? (int) $_POST['event_registration_limit'] : null,
         'guest_registration'   => ! empty( $_POST['event_guest_registration'] ) ? 1 : 0,
         'one_slot_per_person'  => ! empty( $_POST['event_one_slot_per_person'] ) ? 1 : 0,
@@ -59259,6 +59263,18 @@ function sp_render_event_edit_page(): void {
                 </tr>
 
                 <tbody id="sp-registration-fields" style="<?php echo $val( 'registration_enabled', $default_registration ) ? '' : 'display: none;'; ?>">
+
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Preregistration', 'societypress' ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" id="event_registration_required" name="event_registration_required" value="1"
+                                <?php checked( $val( 'registration_required', 0 ), 1 ); ?>>
+                            <?php esc_html_e( 'Preregistration required', 'societypress' ); ?>
+                        </label>
+                        <p class="description"><?php esc_html_e( 'Visitors will see a "Preregistration required" label on the event. You can still add walk-ins yourself.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
 
                 <tr>
                     <th scope="row"><label for="event_visibility"><?php esc_html_e( 'Visibility', 'societypress' ); ?></label></th>
@@ -63681,6 +63697,7 @@ function sp_process_event_import( string $file_path, array $field_map ): array {
             'virtual_url'          => esc_url_raw( $data['virtual_url'] ?? '' ),
             'visibility'           => $visibility,
             'registration_enabled' => $parse_bool( $data['registration_enabled'] ?? '' ),
+            'registration_required' => $parse_bool( $data['registration_enabled'] ?? '' ) && $parse_bool( $data['registration_required'] ?? '' ) ? 1 : 0,
             'registration_limit'   => ! empty( $data['registration_limit'] ) ? (int) $data['registration_limit'] : null,
             'guest_registration'   => $parse_bool( $data['guest_registration'] ?? '' ),
             'one_slot_per_person'  => $parse_bool( $data['one_slot_per_person'] ?? '' ),
@@ -63916,6 +63933,7 @@ function sp_render_import_events_page(): void {
         'virtual_url'          => __( 'Virtual Meeting URL', 'societypress' ),
         'visibility'           => __( 'Visibility (public/members_only)', 'societypress' ),
         'registration_enabled' => __( 'Registration Enabled (yes/no)', 'societypress' ),
+        'registration_required' => __( 'Preregistration Required (yes/no)', 'societypress' ),
         'registration_limit'   => __( 'Registration Limit', 'societypress' ),
         'guest_registration'   => __( 'Guest Registration (yes/no)', 'societypress' ),
         'one_slot_per_person'  => __( 'One Time Slot Per Person (yes/no)', 'societypress' ),
@@ -64266,6 +64284,7 @@ function sp_render_import_events_page(): void {
                         <tr><td><code>contact_name</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>Martha Colvin</td></tr>
                         <tr><td><code>contact_email</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>programs@yoursociety.org</td></tr>
                         <tr><td><code>registration_enabled</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>1 <em>or</em> yes</td></tr>
+                        <tr><td><code>registration_required</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>1 <em>or</em> yes</td></tr>
                         <tr><td><code>registration_limit</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>25 (blank = unlimited)</td></tr>
                         <tr><td><code>member_price</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>5.00 (0 = free)</td></tr>
                         <tr><td><code>nonmember_price</code></td><td><?php esc_html_e( 'No', 'societypress' ); ?></td><td>10.00</td></tr>
@@ -65523,6 +65542,10 @@ function sp_render_events_listing( array $settings ): void {
                                     <span class="sp-event-reg-info"><?php echo esc_html( $reg_info ); ?></span>
                                 <?php endif; ?>
 
+                                <?php if ( $ev->registration_enabled && ! empty( $ev->registration_required ) && $ev->status === 'scheduled' ) : ?>
+                                    <span class="sp-event-badge sp-badge-prereg"><?php esc_html_e( 'Preregistration required', 'societypress' ); ?></span>
+                                <?php endif; ?>
+
                                 <?php if ( $ev->visibility === 'members_only' ) : ?>
                                     <span class="sp-event-badge sp-badge-members"><?php esc_html_e( 'Members Only', 'societypress' ); ?></span>
                                 <?php endif; ?>
@@ -65933,6 +65956,10 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                     <span class="sp-event-badge" style="background: <?php echo esc_attr( $event->category_color ?: '#2271b1' ); ?>;">
                         <?php echo esc_html( $event->category_name ); ?>
                     </span>
+                <?php endif; ?>
+
+                <?php if ( $event->registration_enabled && ! empty( $event->registration_required ) && $event->status === 'scheduled' ) : ?>
+                    <span class="sp-event-badge sp-badge-prereg"><?php esc_html_e( 'Preregistration required', 'societypress' ); ?></span>
                 <?php endif; ?>
 
                 <?php if ( $event->visibility === 'members_only' ) : ?>
@@ -74291,6 +74318,7 @@ function sp_ajax_regenerate_occurrences(): void {
             'virtual_url'          => $parent->virtual_url,
             'visibility'           => $parent->visibility,
             'registration_enabled' => $parent->registration_enabled,
+            'registration_required' => $parent->registration_required,
             'registration_limit'   => $parent->registration_limit,
             'guest_registration'   => $parent->guest_registration,
             'one_slot_per_person'  => $parent->one_slot_per_person,

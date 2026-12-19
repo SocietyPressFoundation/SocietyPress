@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.240] — 2026-12-19
+
+**Mark a class or workshop "Preregistration required".** When online registration is on for an event, there's now a Preregistration required box beneath it. Tick it and the events list and the event's own page show a Preregistration required label, so people know to sign up before they come. You can still add walk-ins yourself. Existing events don't change, copies and repeating events keep the setting, and the events import accepts it as a column.
+
 ## [1.5.239] — 2026-12-17
 
 **Members are made inactive instead of deleted.** Each member in the Members list now has a Make inactive link, and it's also in the bulk actions. An inactive member keeps their payments, donations and history, and you can make them active again at any time by changing their status.

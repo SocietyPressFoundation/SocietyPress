@@ -157,6 +157,7 @@ registered, and checked in.
 - Set capacity limits with automatic waitlist on overflow
 - Configure dual pricing (member and non-member rates)
 - Accept online registration with member and non-member flows
+- Mark an event "Preregistration required" so visitors know to sign up first
 - Track walk-in attendance with a simple check-in interface
 - Add multiple speakers per event with bios
 - Import events from CSV (supports EasyNetSites format)

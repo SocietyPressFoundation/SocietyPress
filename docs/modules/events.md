@@ -39,6 +39,16 @@ To take an occurrence out of its series completely — the December meeting is a
 
 An event can have several speakers — a panel, or a workshop with co-presenters.
 
+## How instructors get their class lists
+
+When a class takes online registration, SocietyPress emails the instructor the list of people signed up, with phone numbers and email addresses. You don't have to do anything except give the instructor an email address under **Events → Speakers** and assign them to the class.
+
+It goes to anyone whose role on the event is Instructor. It also goes to Speakers at the kinds of events you've marked as needing an instructor under **Events → Categories**. Pick Moderator or Panelist for someone who shouldn't get it.
+
+Each instructor chooses the morning of the class (7 AM), the evening before (6 PM), or both. They change this from a link in the email, with no login. You can change it for them on their profile, under **Class lists**.
+
+If text messages are set up on the Security screen, an instructor can also get a text with the names. Only turn that on for someone who has agreed to it.
+
 ## How to subscribe to other calendars
 
 **Events → External Calendars** takes iCal addresses from elsewhere — a partner society's calendar, the county library's events. SocietyPress checks them on a schedule and adds their events to your calendar. Each feed shows when it last synced and the last error, if any; **Sync now** checks immediately. To edit one imported event on its own, open it and click **Detach from Feed**.

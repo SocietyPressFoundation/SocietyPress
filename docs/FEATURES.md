@@ -164,6 +164,8 @@ registered, and checked in.
 - Reminder when a class or workshop has no instructor
 - Track walk-in attendance with a simple check-in interface
 - Add multiple speakers per event with bios
+- Send instructors their sign-up list by email, or by text with Twilio, the
+  evening before, the morning of, or both; each instructor sets their own choice
 - Import events from CSV (supports EasyNetSites format)
 - Export attendee lists, registration records, and full event rosters
 

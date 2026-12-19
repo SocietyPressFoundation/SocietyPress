@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.242
+ * Version:     1.5.243
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.242' );
+define( 'SOCIETYPRESS_VERSION', '1.5.243' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1307,6 +1307,10 @@ function sp_create_tables(): void {
         website     VARCHAR(500)        NULL,
         photo_id    BIGINT(20) UNSIGNED NULL,
         active      TINYINT(1)          NOT NULL DEFAULT 1,
+        list_email  TINYINT(1)          NOT NULL DEFAULT 1,
+        list_text   TINYINT(1)          NOT NULL DEFAULT 0,
+        list_when   VARCHAR(10)         NOT NULL DEFAULT 'morning',
+        list_token  VARCHAR(32)         NULL,
         created_at  DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at  DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id)
@@ -6050,6 +6054,7 @@ register_deactivation_hook( __FILE__, function () {
     wp_clear_scheduled_hook( 'sp_ical_feed_sync_cron' );
     wp_clear_scheduled_hook( 'sp_backup_cron' );
     wp_clear_scheduled_hook( 'sp_install_report_cron' );
+    wp_clear_scheduled_hook( 'sp_instructor_list_cron' );
 });
 
 // ============================================================================
@@ -45149,7 +45154,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.242',
+            'version'     => '1.5.243',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45157,7 +45162,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.242',
+            'version'     => '1.5.243',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45165,7 +45170,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.242',
+            'version'     => '1.5.243',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45173,7 +45178,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.242',
+            'version'     => '1.5.243',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45181,7 +45186,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.242',
+            'version'     => '1.5.243',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -59702,6 +59707,7 @@ function sp_render_event_edit_page(): void {
                             + <?php esc_html_e( 'New Speaker…', 'societypress' ); ?>
                         </button>
 
+                        <p class="description"><?php esc_html_e( 'When online registration is on, Instructors are sent the sign-up list, with phone numbers and email addresses, before the event. So are Speakers at the kinds of events that need an instructor. Choose Moderator or Panelist for anyone who shouldn’t get it.', 'societypress' ); ?></p>
                         <p class="description sp-event-edit-no-speakers-note" id="sp-no-speakers-note"
                             <?php echo empty( $all_speakers ) ? '' : 'hidden'; ?>>
                             <?php esc_html_e( 'No speakers in the system yet. Use “+ New Speaker” to add one without leaving this page.', 'societypress' ); ?>
@@ -73849,6 +73855,439 @@ function sp_send_event_reminders(): void {
 }
 // END sp_send_event_reminders
 
+// ============================================================================
+// EVENTS — CLASS LISTS FOR INSTRUCTORS
+// ============================================================================
+//
+// WHY: The person teaching needs to know who is coming, and shouldn't have to
+//      log in or ask the office for it. Each instructor is sent the sign-up
+//      list the evening before, the morning of, or both, by email and/or text,
+//      and changes those choices from a private link in the message itself,
+//      because many instructors have no account on the site.
+// ============================================================================
+
+add_action( 'admin_init', function () {
+    if ( ! sp_module_enabled( 'events' ) ) {
+        wp_clear_scheduled_hook( 'sp_instructor_list_cron' );
+        return;
+    }
+    if ( ! wp_next_scheduled( 'sp_instructor_list_cron' ) ) {
+        // On the hour, so "7 AM" goes out at 7 and not at 7:48.
+        wp_schedule_event( (int) ceil( time() / HOUR_IN_SECONDS ) * HOUR_IN_SECONDS, 'hourly', 'sp_instructor_list_cron' );
+    }
+} );
+
+/**
+ * When an event's lists go out, and when it's too late to send one.
+ *
+ * Evening is 6 PM the day before and morning is 7 AM that day, or two hours
+ * ahead of a class that starts by 8, so the list still arrives in time.
+ *
+ * @return array{evening:int, morning:int, end:int} Unix times.
+ */
+function sp_instructor_list_times( object $event ): array {
+    $tz    = wp_timezone();
+    $start = $event->start_time;
+    if ( ! $start ) {
+        $slots = wp_list_pluck( sp_slots_get_by_event( (int) $event->id, true ), 'start_time' );
+        $start = $slots ? min( $slots ) : null;
+    }
+    $day     = new DateTimeImmutable( $event->event_date . ' 00:00:00', $tz );
+    $end     = new DateTimeImmutable( $event->event_date . ' ' . ( $start ?: '17:00:00' ), $tz );
+    $morning = $day->setTime( 7, 0 );
+    if ( $end <= $day->setTime( 8, 0 ) ) {
+        $morning = $end->modify( '-2 hours' );
+    }
+    return [
+        'evening' => $day->modify( '-1 day' )->setTime( 18, 0 )->getTimestamp(),
+        'morning' => $morning->getTimestamp(),
+        'end'     => $end->getTimestamp(),
+    ];
+}
+
+/**
+ * Everyone on an event's list, grouped: confirmed, waiting for a mailed check,
+ * waitlisted. Someone still on the card page isn't listed; they aren't in yet.
+ *
+ * @return array<string, array<int, array{name:string, phone:string, email:string, slot:string, owes:float, party:int, others:string[]}>>
+ */
+function sp_instructor_list_people( int $event_id ): array {
+    global $wpdb;
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT r.*, u.display_name AS wp_name, u.user_email AS wp_email, s.start_time AS slot_start, s.end_time AS slot_end
+         FROM {$wpdb->prefix}sp_event_registrations r
+         LEFT JOIN {$wpdb->users} u ON u.ID = r.user_id
+         LEFT JOIN {$wpdb->prefix}sp_event_slots s ON s.id = r.slot_id
+         WHERE r.event_id = %d
+           AND ( r.status IN ( 'confirmed', 'waitlisted' ) OR ( r.status = 'pending' AND r.hold_until IS NULL ) )
+         ORDER BY s.start_time ASC, r.registered_at ASC",
+        $event_id
+    ) );
+    $seats  = sp_event_attendees_by_registration( $event_id );
+    $groups = [ 'confirmed' => [], 'pending' => [], 'waitlisted' => [] ];
+    foreach ( $rows as $r ) {
+        $name   = trim( (string) ( $r->user_id ? $r->wp_name : $r->guest_name ) );
+        $others = [];
+        foreach ( $seats[ (int) $r->id ] ?? [] as $seat ) {
+            $picks = [];
+            foreach ( $seat['picks'] as $question => $answer ) {
+                $picks[] = $question . ': ' . $answer;
+            }
+            // The first seat is usually the person who signed up, already named.
+            $is_self = 0 === strcasecmp( trim( $seat['name'] ), $name );
+            if ( $is_self && ! $picks ) {
+                continue;
+            }
+            $others[] = implode( ', ', array_filter( array_merge( [ $seat['name'], $is_self ? '' : $seat['contact'] ], $picks ) ) );
+        }
+        $groups[ $r->status ][] = [
+            'name'   => $name ?: __( 'Name not given', 'societypress' ),
+            'phone'  => sp_format_phone( sp_event_registration_phone( $r ) ),
+            'email'  => $r->user_id ? sp_real_email( $r->wp_email ) : (string) $r->guest_email,
+            'slot'   => $r->slot_start ? sp_format_wall_clock( $r->slot_start, 'g:i A' ) . ' – ' . sp_format_wall_clock( $r->slot_end, 'g:i A' ) : '',
+            'owes'   => 'pending' === $r->payment_status && 'waitlisted' !== $r->status ? (float) $r->fee_amount : 0.0,
+            'party'  => max( 1, (int) $r->party_size ),
+            'others' => $others,
+        ];
+    }
+    return $groups;
+}
+
+/**
+ * The sign-up list as HTML for the email. Inline styles because mail programs
+ * drop stylesheets.
+ */
+function sp_instructor_list_html( array $groups ): string {
+    if ( ! array_filter( $groups ) ) {
+        return '<p><strong>' . esc_html__( 'Nobody has signed up.', 'societypress' ) . '</strong></p>';
+    }
+    $labels = [
+        'confirmed'  => __( 'Signed up (%d)', 'societypress' ),
+        'pending'    => __( 'Waiting for their check (%d)', 'societypress' ),
+        'waitlisted' => __( 'Waitlist (%d)', 'societypress' ),
+    ];
+    $html = '';
+    foreach ( $groups as $key => $people ) {
+        if ( ! $people && 'confirmed' !== $key ) {
+            continue;
+        }
+        $html .= '<h3 style="margin:20px 0 4px;font-size:16px;color:#1d2327;">' . esc_html( sprintf( $labels[ $key ], array_sum( array_column( $people, 'party' ) ) ) ) . '</h3>';
+        foreach ( $people as $p ) {
+            $lines = [];
+            if ( $p['slot'] ) {
+                $lines[] = esc_html( $p['slot'] );
+            }
+            $contact = [];
+            if ( $p['phone'] ) {
+                $contact[] = '<a href="tel:' . esc_attr( preg_replace( '/[^\d+]/', '', $p['phone'] ) ) . '">' . esc_html( $p['phone'] ) . '</a>';
+            }
+            if ( $p['email'] ) {
+                $contact[] = '<a href="mailto:' . esc_attr( $p['email'] ) . '">' . esc_html( $p['email'] ) . '</a>';
+            }
+            $lines[] = $contact ? implode( ' &middot; ', $contact ) : esc_html__( 'No phone or email on file', 'societypress' );
+            if ( $p['party'] > 1 ) {
+                /* translators: %d: number of people in the group */
+                $lines[] = esc_html( sprintf( __( 'Party of %d', 'societypress' ), $p['party'] ) );
+            }
+            foreach ( $p['others'] as $other ) {
+                $lines[] = '&ndash; ' . esc_html( $other );
+            }
+            if ( $p['owes'] > 0 ) {
+                /* translators: %s: amount of money */
+                $lines[] = esc_html( sprintf( __( 'Not paid yet: %s', 'societypress' ), '$' . number_format_i18n( $p['owes'], 2 ) ) );
+            }
+            $html .= '<p style="margin:0;padding:10px 0;border-bottom:1px solid #e0e0e0;"><strong>' . esc_html( $p['name'] ) . '</strong><br>' . implode( '<br>', $lines ) . '</p>';
+        }
+    }
+    return $html;
+}
+
+/**
+ * An instructor's private settings link, made the first time it's needed.
+ */
+function sp_instructor_list_link( object $speaker ): string {
+    if ( empty( $speaker->list_token ) ) {
+        global $wpdb;
+        $speaker->list_token = sp_subscriber_token();
+        $wpdb->update( $wpdb->prefix . 'sp_event_speakers', [ 'list_token' => $speaker->list_token ], [ 'id' => $speaker->id ] );
+    }
+    return add_query_arg( 'sp_class_lists', $speaker->list_token, home_url( '/' ) );
+}
+
+/**
+ * Email one instructor the list for one event.
+ */
+function sp_instructor_list_send_email( object $event, object $speaker, array $groups ): bool {
+    $settings = sp_settings();
+    $today    = $event->event_date === current_time( 'Y-m-d' );
+    $plain    = [
+        '{{instructor_name}}'   => $speaker->name,
+        '{{event_title}}'       => $event->title,
+        '{{event_day}}'         => $today ? __( 'today', 'societypress' ) : __( 'tomorrow', 'societypress' ),
+        '{{headcount}}'         => (string) array_sum( array_column( $groups['confirmed'], 'party' ) ),
+        '{{organization_name}}' => trim( $settings['organization_name'] ?? '' ) ?: get_bloginfo( 'name' ),
+        '{{admin_email}}'       => sp_contact_email(),
+    ];
+    $subject = $settings['instructor_list_subject'] ?? sp_get_default_email_subject( 'instructor_list' );
+    $subject = wp_strip_all_tags( strtr( $subject, $plain ) );
+
+    $body = $settings['email_template_instructor_list'] ?? sp_get_default_email_template( 'instructor_list' );
+    // The list is the whole point of this email, so editing the wording can't lose it.
+    if ( ! str_contains( $body, '{{signup_list}}' ) ) {
+        $body .= '{{signup_list}}';
+    }
+    $body = strtr( $body, array_map( 'esc_html', $plain ) + [
+        '{{event_details}}' => sp_email_event_details_block( $event ),
+        '{{signup_list}}'   => sp_instructor_list_html( $groups ),
+    ] );
+    $body .= '<p style="margin-top:24px;font-size:13px;color:#6d7175;">'
+        . esc_html__( 'These names and contact details are for running the class. Please don’t pass them on.', 'societypress' ) . '<br>'
+        . '<a href="' . esc_url( sp_instructor_list_link( $speaker ) ) . '">' . esc_html__( 'Change when and how you get these lists, or stop them', 'societypress' ) . '</a></p>';
+
+    return (bool) wp_mail( $speaker->email, $subject, sp_build_email_html( $subject, $body ), sp_get_email_headers() );
+}
+
+/**
+ * The text-message version: names only. Phone numbers and email addresses stay
+ * in the email, because texts show on a locked phone.
+ */
+function sp_instructor_list_text( object $event, array $groups ): string {
+    $org   = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    $when  = $event->event_date === current_time( 'Y-m-d' ) ? __( 'today', 'societypress' ) : __( 'tomorrow', 'societypress' );
+    $when .= $event->start_time ? ' ' . sp_format_wall_clock( $event->start_time, 'g:i A' ) : '';
+    $count = array_sum( array_column( $groups['confirmed'], 'party' ) );
+    $text  = $org . ': ' . $event->title . ', ' . $when . '. ';
+    if ( ! $count ) {
+        $text .= __( 'Nobody has signed up.', 'societypress' );
+    } else {
+        $names = array_map( static fn( $p ) => $p['name'] . ( $p['party'] > 1 ? ' +' . ( $p['party'] - 1 ) : '' ), $groups['confirmed'] );
+        $shown = array_slice( $names, 0, 20 );
+        /* translators: 1: number of people, 2: their names */
+        $text .= sprintf( __( '%1$d signed up: %2$s', 'societypress' ), $count, implode( ', ', $shown ) );
+        if ( count( $names ) > 20 ) {
+            /* translators: %d: how many more names there are */
+            $text .= ' ' . sprintf( __( 'and %d more', 'societypress' ), count( $names ) - 20 );
+        }
+        $text .= '.';
+    }
+    $waiting = array_sum( array_column( $groups['waitlisted'], 'party' ) );
+    if ( $waiting ) {
+        /* translators: %d: number of people */
+        $text .= ' ' . sprintf( __( 'Waitlist: %d.', 'societypress' ), $waiting );
+    }
+    return $text . ' ' . __( 'Reply STOP to end.', 'societypress' );
+}
+
+/**
+ * Hourly: send every class list that's due and hasn't gone.
+ *
+ * Who counts as the instructor: anyone given the Instructor role, and a
+ * Speaker at the kinds of events that need an instructor (Events → Categories).
+ * A speaker at a general meeting isn't sent members' contact details.
+ */
+add_action( 'sp_instructor_list_cron', 'sp_send_instructor_lists' );
+function sp_send_instructor_lists(): void {
+    if ( ! sp_module_enabled( 'events' ) ) {
+        return;
+    }
+    global $wpdb;
+    $rem_table = $wpdb->prefix . 'sp_event_reminders';
+    $now       = time();
+    $events    = $wpdb->get_results( $wpdb->prepare(
+        "SELECT e.*, COALESCE( c.needs_instructor, 0 ) AS is_class
+         FROM {$wpdb->prefix}sp_events e
+         LEFT JOIN {$wpdb->prefix}sp_event_categories c ON c.id = e.category_id
+         WHERE e.event_date BETWEEN %s AND %s AND e.status = 'scheduled' AND e.registration_enabled = 1",
+        wp_date( 'Y-m-d', $now ),
+        wp_date( 'Y-m-d', $now + DAY_IN_SECONDS )
+    ) );
+
+    foreach ( $events as $event ) {
+        $times = sp_instructor_list_times( $event );
+        $due   = array_filter( [ 'evening', 'morning' ], static fn( $k ) => $now >= $times[ $k ] && $now < $times['end'] );
+        if ( ! $due ) {
+            continue;
+        }
+        $speakers = $wpdb->get_results( $wpdb->prepare(
+            "SELECT s.* FROM {$wpdb->prefix}sp_event_speaker_assignments a
+             JOIN {$wpdb->prefix}sp_event_speakers s ON s.id = a.speaker_id
+             WHERE a.event_id = %d AND ( a.role = 'instructor' OR ( a.role = 'speaker' AND %d = 1 ) )",
+            $event->id,
+            (int) $event->is_class
+        ) );
+        $groups = null;
+        foreach ( $speakers as $speaker ) {
+            $phone    = sp_twofa_normalize_phone( (string) $speaker->phone );
+            $channels = [
+                'email' => $speaker->list_email && is_email( sp_real_email( $speaker->email ) ),
+                'text'  => $speaker->list_text && '' !== $phone && sp_twofa_sms_available(),
+            ];
+            foreach ( array_keys( array_filter( $channels ) ) as $channel ) {
+                if ( 'email' === $channel && sp_mail_rate_remaining() < 1 ) {
+                    continue; // Out of this hour's allowance; the next run sends it.
+                }
+                // Claim each time before sending, so two runs at once can't both
+                // send. Every time that has come round is claimed, wanted or not:
+                // switching from morning to evening after the list has gone must
+                // not send it again. The reminders table keys on a registration;
+                // here that column holds the instructor's id. The date is in the
+                // key so a class moved to another day gets a fresh list.
+                $claimed = [];
+                foreach ( $due as $kind ) {
+                    $type = "inst_{$channel}_{$kind}_{$event->event_date}";
+                    if ( $wpdb->query( $wpdb->prepare(
+                        "INSERT IGNORE INTO {$rem_table} (event_id, registration_id, reminder_type, sent_at) VALUES (%d, %d, %s, %s)",
+                        $event->id, $speaker->id, $type, current_time( 'mysql' )
+                    ) ) ) {
+                        $claimed[ $kind ] = $type;
+                    }
+                }
+                $wanted = 'both' === $speaker->list_when ? $claimed : array_intersect_key( $claimed, [ $speaker->list_when => 1 ] );
+                if ( ! $wanted ) {
+                    continue;
+                }
+                $groups ??= sp_instructor_list_people( (int) $event->id );
+                if ( 'email' === $channel ) {
+                    if ( ! sp_instructor_list_send_email( $event, $speaker, $groups ) ) {
+                        // Give the claim back so the next run tries again.
+                        foreach ( $claimed as $type ) {
+                            $wpdb->delete( $rem_table, [ 'event_id' => $event->id, 'registration_id' => $speaker->id, 'reminder_type' => $type ] );
+                        }
+                    }
+                } else {
+                    $sent = sp_twofa_send_sms( $phone, sp_instructor_list_text( $event, $groups ) );
+                    if ( is_wp_error( $sent ) ) {
+                        sp_audit( 'instructor_text_failed', sprintf( 'Class list text to %s for "%s" failed: %s', $speaker->name, $event->title, $sent->get_error_message() ), 'event', (int) $event->id );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The time choices, in one place for both settings screens.
+ */
+function sp_instructor_list_when_options(): array {
+    return [
+        'morning' => __( 'The morning of the class (7 AM)', 'societypress' ),
+        'evening' => __( 'The evening before (6 PM)', 'societypress' ),
+        'both'    => __( 'Both', 'societypress' ),
+    ];
+}
+
+/**
+ * The instructor's own settings page, opened from the link in their email
+ * (?sp_class_lists=TOKEN). It shows no sign-ups, only their choices, and
+ * nothing changes until they press Save, because mail scanners open links.
+ */
+add_action( 'init', function () {
+    if ( ! isset( $_GET['sp_class_lists'] ) ) {
+        return;
+    }
+    global $wpdb;
+    $table   = $wpdb->prefix . 'sp_event_speakers';
+    $token   = sanitize_text_field( wp_unslash( $_GET['sp_class_lists'] ) );
+    $speaker = preg_match( '/^[a-f0-9]{32}$/', $token )
+        ? $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE list_token = %s", $token ) )
+        : null;
+    if ( ! $speaker ) {
+        sp_subscriber_render_message_page(
+            __( 'Link not recognized', 'societypress' ),
+            __( 'That link doesn’t work any more. Use the one in your latest class list, or ask us to change your settings.', 'societypress' )
+        );
+    }
+
+    $can_text = sp_twofa_sms_available();
+    $error    = '';
+    $saved    = false;
+    if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+        $when = sanitize_key( $_POST['list_when'] ?? '' );
+        $data = [
+            'list_email' => empty( $_POST['list_email'] ) ? 0 : 1,
+            'list_when'  => isset( sp_instructor_list_when_options()[ $when ] ) ? $when : 'morning',
+        ];
+        if ( $can_text ) {
+            $data['list_text'] = empty( $_POST['list_text'] ) ? 0 : 1;
+            $typed             = sanitize_text_field( wp_unslash( $_POST['list_phone'] ?? '' ) );
+            if ( '' !== $typed ) {
+                $data['phone'] = substr( $typed, 0, 50 );
+            }
+            if ( $data['list_text'] && '' === sp_twofa_normalize_phone( (string) ( $data['phone'] ?? $speaker->phone ) ) ) {
+                $error = __( 'Please type a mobile number with its area code, so we can text you.', 'societypress' );
+            }
+        }
+        foreach ( $data as $field => $value ) {
+            $speaker->$field = $value;
+        }
+        if ( ! $error ) {
+            $wpdb->update( $table, $data, [ 'id' => $speaker->id ] );
+            $saved = true;
+        }
+    }
+
+    $org = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    nocache_headers();
+    header( 'Content-Type: text/html; charset=utf-8' );
+    header( 'Referrer-Policy: no-referrer' );
+    ?><!doctype html>
+<html <?php language_attributes(); ?>>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><?php echo esc_html( __( 'Your class lists', 'societypress' ) . ' — ' . $org ); ?></title>
+<style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 520px; margin: 40px auto; padding: 24px; color: #1a1a1a; line-height: 1.5; font-size: 18px; }
+    h1 { margin-top: 0; font-size: 26px; }
+    fieldset { border: 1px solid #c3c4c7; border-radius: 6px; margin: 20px 0; padding: 12px 16px; }
+    legend { font-weight: 600; padding: 0 6px; }
+    label { display: block; padding: 8px 0; }
+    input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; margin-right: 8px; vertical-align: middle; }
+    input[type="tel"] { display: block; width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px; margin-top: 4px; }
+    button { font-size: 18px; padding: 12px 24px; background: #2271b1; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+    .sp-note { padding: 12px 16px; border-radius: 6px; }
+    .sp-note-ok { background: #edfaef; }
+    .sp-note-error { background: #fcf0f1; }
+    .sp-small { font-size: 15px; color: #50575e; margin: 4px 0; }
+</style>
+</head>
+<body>
+    <h1><?php esc_html_e( 'Your class lists', 'societypress' ); ?></h1>
+    <?php if ( $saved ) : ?>
+        <p class="sp-note sp-note-ok" role="status"><?php echo esc_html( $speaker->list_email || ( $can_text && $speaker->list_text ) ? __( 'Saved.', 'societypress' ) : __( 'Saved. You won’t get class lists any more.', 'societypress' ) ); ?></p>
+    <?php elseif ( $error ) : ?>
+        <p class="sp-note sp-note-error" role="alert"><?php echo esc_html( $error ); ?></p>
+    <?php endif; ?>
+    <p><?php
+        /* translators: 1: instructor's name, 2: organization name */
+        echo esc_html( sprintf( __( '%1$s, choose how %2$s sends you the list of people signed up for your classes.', 'societypress' ), $speaker->name, $org ) );
+    ?></p>
+    <form method="post">
+        <fieldset>
+            <legend><?php esc_html_e( 'How', 'societypress' ); ?></legend>
+            <label><input type="checkbox" name="list_email" value="1" <?php checked( (int) $speaker->list_email, 1 ); ?>><?php esc_html_e( 'Email me the list', 'societypress' ); ?></label>
+            <?php if ( $can_text ) : ?>
+                <label><input type="checkbox" name="list_text" value="1" <?php checked( (int) $speaker->list_text, 1 ); ?>><?php esc_html_e( 'Text me the names', 'societypress' ); ?></label>
+                <label><?php esc_html_e( 'Mobile number', 'societypress' ); ?>
+                    <input type="tel" name="list_phone" autocomplete="tel" value="<?php echo esc_attr( (string) $speaker->phone ); ?>"></label>
+                <p class="sp-small"><?php esc_html_e( 'Up to two texts per class. Message and data rates may apply. Reply STOP to any text to end them.', 'societypress' ); ?></p>
+            <?php endif; ?>
+        </fieldset>
+        <fieldset>
+            <legend><?php esc_html_e( 'When', 'societypress' ); ?></legend>
+            <?php foreach ( sp_instructor_list_when_options() as $value => $label ) : ?>
+                <label><input type="radio" name="list_when" value="<?php echo esc_attr( $value ); ?>" <?php checked( $speaker->list_when, $value ); ?>><?php echo esc_html( $label ); ?></label>
+            <?php endforeach; ?>
+        </fieldset>
+        <button type="submit"><?php esc_html_e( 'Save', 'societypress' ); ?></button>
+    </form>
+</body>
+</html><?php
+    exit;
+} );
+
+
 
 // ============================================================================
 // SPEAKERS — ADMIN LIST TABLE
@@ -74068,6 +74507,12 @@ add_action( 'admin_init', function () {
         'photo_id' => ! empty( $_POST['speaker_photo_id'] ) ? (int) $_POST['speaker_photo_id'] : null,
         'active'   => ! empty( $_POST['speaker_active'] ) ? 1 : 0,
     ];
+    $list_when          = sanitize_key( $_POST['speaker_list_when'] ?? '' );
+    $data['list_email'] = empty( $_POST['speaker_list_email'] ) ? 0 : 1;
+    $data['list_when']  = isset( sp_instructor_list_when_options()[ $list_when ] ) ? $list_when : 'morning';
+    if ( sp_twofa_sms_available() ) {
+        $data['list_text'] = empty( $_POST['speaker_list_text'] ) ? 0 : 1;
+    }
 
     if ( empty( $data['name'] ) ) {
         // Can't save without a name — redirect back with error
@@ -74076,6 +74521,11 @@ add_action( 'admin_init', function () {
     }
 
     if ( $speaker_id > 0 ) {
+        // A new address may be a new person; links mailed to the old one stop working.
+        $old_email = (string) $wpdb->get_var( $wpdb->prepare( "SELECT email FROM {$speakers_table} WHERE id = %d", $speaker_id ) );
+        if ( strcasecmp( $old_email, $data['email'] ) !== 0 ) {
+            $data['list_token'] = null;
+        }
         $wpdb->update( $speakers_table, $data, [ 'id' => $speaker_id ] );
     } else {
         $wpdb->insert( $speakers_table, $data );
@@ -74256,6 +74706,25 @@ function sp_render_speaker_edit_page(): void {
                                 style="<?php echo $val( 'photo_id' ) ? '' : 'display: none;'; ?> color: #d63638;">
                             Remove Photo
                         </button>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Class lists', 'societypress' ); ?></th>
+                    <td>
+                        <fieldset>
+                            <legend class="screen-reader-text"><?php esc_html_e( 'Class lists', 'societypress' ); ?></legend>
+                            <label><input type="checkbox" name="speaker_list_email" value="1" <?php checked( (int) $val( 'list_email', 1 ), 1 ); ?>> <?php esc_html_e( 'Email them the list of people signed up', 'societypress' ); ?></label><br>
+                            <?php if ( sp_twofa_sms_available() ) : ?>
+                                <label><input type="checkbox" name="speaker_list_text" value="1" <?php checked( (int) $val( 'list_text', 0 ), 1 ); ?>> <?php esc_html_e( 'Text them the names (only if they have agreed to get texts)', 'societypress' ); ?></label><br>
+                            <?php endif; ?>
+                            <label for="speaker_list_when"><?php esc_html_e( 'Send it:', 'societypress' ); ?></label>
+                            <select id="speaker_list_when" name="speaker_list_when">
+                                <?php foreach ( sp_instructor_list_when_options() as $when_value => $when_label ) : ?>
+                                    <option value="<?php echo esc_attr( $when_value ); ?>" <?php selected( $val( 'list_when', 'morning' ), $when_value ); ?>><?php echo esc_html( $when_label ); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </fieldset>
+                        <p class="description"><?php esc_html_e( 'Goes out for events they teach that take online registration. They can change these themselves from a link in each email.', 'societypress' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -95359,6 +95828,7 @@ function sp_get_default_email_subject( string $type ): string {
         'volunteer_waitlist'      => __( 'You\'re on the waitlist — {{opportunity_title}}', 'societypress' ),
         'volunteer_promoted'      => __( 'A spot opened up — {{opportunity_title}}', 'societypress' ),
         'volunteer_cancelled'     => __( 'Cancelled — {{opportunity_title}}', 'societypress' ),
+        'instructor_list'         => __( '{{event_title}} {{event_day}}: {{headcount}} signed up', 'societypress' ),
     ];
 
     return $subjects[ $type ] ?? '';
@@ -95443,6 +95913,13 @@ function sp_get_default_email_template( string $type ): string {
                  . '<p>' . __( 'Nothing is needed from you. If you have questions, please contact us at {{contact_email}}.', 'societypress' ) . '</p>' . "\n"
                  . '<p>' . __( 'Thank you for being willing to help.', 'societypress' ) . '</p>' . "\n"
                  . '<p>' . __( 'With thanks,', 'societypress' ) . '<br>{{organization_name}}</p>';
+
+        case 'instructor_list':
+            return '<p>' . __( 'Dear {{instructor_name}},', 'societypress' ) . '</p>' . "\n"
+                 . '<p>' . __( 'Here is who has signed up for your class {{event_day}}.', 'societypress' ) . '</p>' . "\n"
+                 . '{{event_details}}' . "\n"
+                 . '{{signup_list}}' . "\n"
+                 . '<p>' . __( 'Thank you for teaching,', 'societypress' ) . '<br>{{organization_name}}</p>';
 
         case 'subscribe_confirm':
             // The confirmation button and the "if you didn\'t request this"
@@ -95586,6 +96063,11 @@ function sp_get_builtin_email_templates(): array {
             'label'       => __( 'Volunteer Opportunity Cancelled', 'societypress' ),
             'subject_key' => 'volunteer_cancelled_subject',
             'description' => __( 'Sent to everyone signed up when you set a volunteer opportunity to Cancelled. Members who turned off email notices do not receive it.', 'societypress' ),
+        ],
+        'instructor_list' => [
+            'label'       => __( 'Class List for Instructors', 'societypress' ),
+            'subject_key' => 'instructor_list_subject',
+            'description' => __( 'Sent to the instructor before a class that takes online registration, with the names and contact details of everyone signed up. Each instructor chooses the evening before, the morning of, or both. The link to change that is added automatically.', 'societypress' ),
         ],
     ];
 }
@@ -95868,6 +96350,17 @@ function sp_render_email_templates_page(): void {
                         '{{organization_name}}'       => __( 'Organization name', 'societypress' ),
                         '{{site_url}}'                => __( 'Website URL', 'societypress' ),
                         '{{admin_email}}'             => $contact_tag_label,
+                    ];
+                } elseif ( 'instructor_list' === $active_tab ) {
+                    $merge_tags = [
+                        '{{instructor_name}}'   => __( 'Instructor’s name', 'societypress' ),
+                        '{{event_title}}'       => __( 'Class title', 'societypress' ),
+                        '{{event_day}}'         => __( '“today” or “tomorrow”', 'societypress' ),
+                        '{{event_details}}'     => __( 'Title, date, time and place as a boxed card', 'societypress' ),
+                        '{{signup_list}}'       => __( 'Everyone signed up, with phone and email', 'societypress' ),
+                        '{{headcount}}'         => __( 'How many people are signed up', 'societypress' ),
+                        '{{organization_name}}' => __( 'Organization name', 'societypress' ),
+                        '{{admin_email}}'       => $contact_tag_label,
                     ];
                 } elseif ( $active_tab === 'donation_acknowledgment' ) {
                     // Donation-specific merge tags — donors aren't always members,
@@ -102162,6 +102655,8 @@ function sp_privacy_erase_speaker_data( string $email_address, int $page = 1 ): 
                 'email'   => '',
                 'phone'   => '',
                 'website' => '',
+                'list_text'  => 0,
+                'list_token' => null,
             ],
             [ 'id' => $speaker->id ]
         );
@@ -122717,6 +123212,7 @@ function sp_rest_health_check(): WP_REST_Response {
         'sp_daily_maintenance',
         'sp_email_log_cleanup_cron',
         'sp_event_reminder_cron',
+        'sp_instructor_list_cron',
         'sp_renewal_reminder_cron',
         'sp_ical_feed_sync_cron',
     ];

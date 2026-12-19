@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.243] — 2026-12-19
+
+**Instructors get their class list automatically.** Before a class that takes online registration, the instructor is emailed everyone signed up, with phone numbers, email addresses, party members, time slots and anything still owed. The waitlist is at the bottom. If nobody signed up, the email says so.
+
+**Each instructor chooses how and when.** The morning of the class at 7, the evening before at 6, or both. A link in every email opens their own settings page, with no login needed. You can change the same choices on the instructor's profile under Events → Speakers.
+
+**Lists by text message, if your site sends texts.** Once Twilio is set up on the Security screen, instructors can also ask for a text with the names. Phone numbers and email addresses are left out of texts.
+
+Lists go to anyone assigned as Instructor, and to Speakers at the kinds of events you've marked as needing an instructor under Events → Categories. Email is on to start with for every instructor who has an address on file. Change the wording under Email Templates → Class List for Instructors.
+
 ## [1.5.242] — 2026-12-19
 
 **Card sign-ups are confirmed only when the payment goes through.** Before, someone who opened the card page for a paid event and left without paying still showed as confirmed, kept the seat, and couldn't sign up again. Now the seat is held for about 30 minutes while they pay. If they back out or run out of time, the seat is released, the waitlist moves up, and they can try again.

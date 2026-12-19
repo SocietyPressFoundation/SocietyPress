@@ -704,6 +704,9 @@
         /* "I don't have a phone number" sits under the phone box, lighter than a field label. */
         .sp-reg-form-row .sp-reg-no-phone { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: normal; font-size: 14px; }
         .sp-reg-form-row .sp-reg-no-phone input { margin: 0; }
+        .sp-seat-block { margin: 0 0 16px; padding-left: 12px; border-left: 3px solid #c3c4c7; }
+        .sp-seat-heading { margin: 0 0 6px; font-weight: 600; font-size: 14px; }
+        .sp-reg-form-row input:disabled { opacity: 0.5; }
         .sp-reg-form-row input[type="text"],
         .sp-reg-form-row input[type="email"],
         .sp-reg-form-row input[type="tel"] {

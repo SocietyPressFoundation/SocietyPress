@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.241] — 2026-12-19
+
+**Know who everyone in a party is.** When someone signs up more than one person for an event, the form now asks for each person's name and a phone number or email. They can tick "Reach them through me" instead. Names and contact details show on the event's registration list and in the CSV export, and privacy requests cover them.
+
+**Adding someone by hand keeps a proper record.** Add Walk-in now lets you pick a member from a list, so the sign-up is tied to their membership record. A guest needs a phone number or an email address, and a party needs everyone's name.
+
+**A reminder when a class has no instructor.** Save a class, workshop or seminar without one and you'll see a reminder with a link to add them. The event still saves. Choose which kinds of events need an instructor under Events → Categories.
+
+**The registration list shows phone numbers.** It only showed email addresses before, and the CSV export left out members' phone numbers.
+
 ## [1.5.240] — 2026-12-19
 
 **Mark a class or workshop "Preregistration required".** When online registration is on for an event, there's now a Preregistration required box beneath it. Tick it and the events list and the event's own page show a Preregistration required label, so people know to sign up before they come. You can still add walk-ins yourself. Existing events don't change, copies and repeating events keep the setting, and the events import accepts it as a column.

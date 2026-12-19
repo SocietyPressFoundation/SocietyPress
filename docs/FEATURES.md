@@ -158,6 +158,8 @@ registered, and checked in.
 - Configure dual pricing (member and non-member rates)
 - Accept online registration with member and non-member flows
 - Mark an event "Preregistration required" so visitors know to sign up first
+- Record a name and a phone or email for everyone in a party
+- Reminder when a class or workshop has no instructor
 - Track walk-in attendance with a simple check-in interface
 - Add multiple speakers per event with bios
 - Import events from CSV (supports EasyNetSites format)

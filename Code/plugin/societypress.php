@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.240
+ * Version:     1.5.241
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.240' );
+define( 'SOCIETYPRESS_VERSION', '1.5.241' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1216,6 +1216,7 @@ function sp_create_tables(): void {
         color       VARCHAR(7)          NOT NULL DEFAULT '#2271b1',
         sort_order  INT                 NOT NULL DEFAULT 0,
         active      TINYINT(1)          NOT NULL DEFAULT 1,
+        needs_instructor TINYINT(1)     NOT NULL DEFAULT 0,
         created_at  DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at  DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -1475,6 +1476,8 @@ function sp_create_tables(): void {
         event_id        BIGINT(20) UNSIGNED NOT NULL,
         seat_no         INT UNSIGNED        NOT NULL DEFAULT 1,
         attendee_name   VARCHAR(200)        NOT NULL,
+        attendee_email  VARCHAR(255)        NULL,
+        attendee_phone  VARCHAR(50)         NULL,
         member_user_id  BIGINT(20) UNSIGNED NULL,
         created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -5300,6 +5303,16 @@ add_action( 'admin_init', function () {
         sp_maybe_remove_wp_starter_widgets();
         sp_maybe_seed_default_tiers();
         sp_maybe_seed_event_categories();
+
+        // Turn on the "needs an instructor" reminder for categories that are
+        // plainly classes. Once only: after this the society's own choice on
+        // the Event Categories screen stands.
+        if ( ! get_option( 'sp_event_cat_instructor_set' ) ) {
+            global $wpdb;
+            $wpdb->query( "UPDATE {$wpdb->prefix}sp_event_categories SET needs_instructor = 1 WHERE name REGEXP 'class|workshop|course|seminar|consult'" );
+            update_option( 'sp_event_cat_instructor_set', 1 );
+        }
+
         sp_maybe_create_newsletter_category();
         sp_maybe_seed_resource_categories();
         sp_maybe_seed_document_categories();
@@ -40046,8 +40059,9 @@ function sp_ajax_admin_member_search(): void {
     if ( ! check_ajax_referer( 'sp_admin_member_search', 'nonce', false ) ) {
         wp_send_json_error( [ 'message' => __( 'Security check failed.', 'societypress' ) ], 403 );
     }
-    // These fields appear on member-management, finance and Send Email pages.
-    if ( ! current_user_can( 'sp_manage_members' ) && ! current_user_can( 'sp_manage_finances' ) && ! current_user_can( 'sp_manage_communications' ) ) {
+    // These fields appear on member-management, finance, Send Email and event
+    // sign-up pages.
+    if ( ! current_user_can( 'sp_manage_members' ) && ! current_user_can( 'sp_manage_events' ) && ! current_user_can( 'sp_manage_finances' ) && ! current_user_can( 'sp_manage_communications' ) ) {
         wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'societypress' ) ], 403 );
     }
 
@@ -45134,7 +45148,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.240',
+            'version'     => '1.5.241',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45142,7 +45156,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.240',
+            'version'     => '1.5.241',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45150,7 +45164,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.240',
+            'version'     => '1.5.241',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45158,7 +45172,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.240',
+            'version'     => '1.5.241',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45166,7 +45180,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.240',
+            'version'     => '1.5.241',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -57791,7 +57805,9 @@ function sp_event_choice_tally( int $event_id ): array {
  *
  * @param int $event_id The event.
  * @return array<int,array> registration_id => ordered list of seats, each:
- *                          [ 'name' => string, 'is_member' => bool,
+ *                          [ 'name' => string, 'contact' => string
+ *                            (blank = reach them through the registrant),
+ *                            'is_member' => bool,
  *                            'picks' => [ question_title => choice_label ] ].
  */
 function sp_event_attendees_by_registration( int $event_id ): array {
@@ -57803,7 +57819,7 @@ function sp_event_attendees_by_registration( int $event_id ): array {
 
     $rows = $wpdb->get_results( $wpdb->prepare(
         "SELECT att.registration_id, att.id AS attendee_id, att.seat_no,
-                att.attendee_name, att.member_user_id,
+                att.attendee_name, att.attendee_email, att.attendee_phone, att.member_user_id,
                 g.title AS group_title, g.sort_order AS g_sort, c.label AS choice_label
          FROM {$att_table} att
          LEFT JOIN {$sel_table} sel ON sel.attendee_id = att.id
@@ -57824,6 +57840,7 @@ function sp_event_attendees_by_registration( int $event_id ): array {
         if ( ! isset( $by_reg[ $rid ][ $aid ] ) ) {
             $by_reg[ $rid ][ $aid ] = [
                 'name'      => $row->attendee_name,
+                'contact'   => implode( ', ', array_filter( [ (string) $row->attendee_email, (string) $row->attendee_phone ] ) ),
                 'is_member' => ! empty( $row->member_user_id ),
                 'picks'     => [],
             ];
@@ -58521,6 +58538,17 @@ function sp_render_events_page(): void {
         if ( isset( $_GET['saved'] ) ) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Event saved.', 'societypress' ) . '</p></div>';
         }
+        if ( ! empty( $_GET['no_instructor'] ) ) {
+            global $wpdb;
+            $ni_id    = (int) $_GET['no_instructor'];
+            $ni_title = $wpdb->get_var( $wpdb->prepare( "SELECT title FROM {$wpdb->prefix}sp_events WHERE id = %d", $ni_id ) );
+            if ( $ni_title ) {
+                echo '<div class="notice notice-warning is-dismissible"><p>'
+                    /* translators: %s: event title */
+                    . esc_html( sprintf( __( '“%s” has no instructor yet.', 'societypress' ), $ni_title ) )
+                    . ' <a href="' . esc_url( admin_url( 'admin.php?page=sp-event-edit&event_id=' . $ni_id ) ) . '">' . esc_html__( 'Add one', 'societypress' ) . '</a></p></div>';
+            }
+        }
         ?>
 
         <form method="get">
@@ -58839,7 +58867,13 @@ add_action( 'admin_init', function () {
     delete_transient( 'sp_ical_feed_public' );
     delete_transient( 'sp_ical_feed_members' );
 
-    wp_redirect( admin_url( 'admin.php?page=sp-events&saved=1' ) );
+    // A reminder rather than a block: dates are often set before the
+    // instructor is.
+    $needs_instructor = 'scheduled' === $data['status'] && ! $data['notice_only'] && $data['category_id']
+        && (int) $wpdb->get_var( $wpdb->prepare( "SELECT needs_instructor FROM {$wpdb->prefix}sp_event_categories WHERE id = %d", $data['category_id'] ) )
+        && ! (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$assign_table} WHERE event_id = %d", $event_id ) );
+
+    wp_redirect( admin_url( 'admin.php?page=sp-events&saved=1' . ( $needs_instructor ? '&no_instructor=' . (int) $event_id : '' ) ) );
     exit;
 });
 
@@ -61299,6 +61333,15 @@ function sp_render_event_categories_page(): void {
                             <p class="description"><?php esc_html_e( 'Lower numbers appear first.', 'societypress' ); ?></p>
                         </td>
                     </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Instructor', 'societypress' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" id="sp-cat-instructor" value="1">
+                                <?php esc_html_e( 'Remind us when one of these events has no instructor', 'societypress' ); ?>
+                            </label>
+                        </td>
+                    </tr>
                 </table>
                 <p class="sp-event-cats-submit-row">
                     <button type="submit" class="button button-primary"><?php esc_html_e( 'Add Category', 'societypress' ); ?></button>
@@ -61316,6 +61359,7 @@ function sp_render_event_categories_page(): void {
                         <th class="sp-event-cats-col-color"><?php esc_html_e( 'Color', 'societypress' ); ?></th>
                         <th class="sp-event-cats-col-sort"><?php esc_html_e( 'Sort', 'societypress' ); ?></th>
                         <th class="sp-event-cats-col-active"><?php esc_html_e( 'Active', 'societypress' ); ?></th>
+                        <th><?php esc_html_e( 'Needs instructor', 'societypress' ); ?></th>
                         <th class="sp-event-cats-col-events"><?php esc_html_e( 'Events', 'societypress' ); ?></th>
                         <th class="sp-event-cats-col-actions"><?php esc_html_e( 'Actions', 'societypress' ); ?></th>
                     </tr>
@@ -61323,7 +61367,7 @@ function sp_render_event_categories_page(): void {
                 <tbody>
                     <?php if ( empty( $categories ) ) : ?>
                         <tr id="sp-no-categories-row">
-                            <td colspan="6" class="sp-event-cats-empty-cell">
+                            <td colspan="7" class="sp-event-cats-empty-cell">
                                 <?php esc_html_e( 'No categories yet. Add one above.', 'societypress' ); ?>
                             </td>
                         </tr>
@@ -61356,6 +61400,12 @@ function sp_render_event_categories_page(): void {
                                 <span class="sp-cat-display-active"><?php echo $cat->active ? '✓' : '—'; ?></span>
                                 <label class="sp-cat-edit-active" style="display: none;">
                                     <input type="checkbox" class="sp-cat-edit-active-cb" <?php checked( $cat->active, 1 ); ?>>
+                                </label>
+                            </td>
+                            <td>
+                                <span class="sp-cat-display-instructor"><?php echo $cat->needs_instructor ? '✓' : '—'; ?></span>
+                                <label class="sp-cat-edit-instructor" style="display: none;">
+                                    <input type="checkbox" class="sp-cat-edit-instructor-cb" aria-label="<?php esc_attr_e( 'Needs instructor', 'societypress' ); ?>" <?php checked( $cat->needs_instructor, 1 ); ?>>
                                 </label>
                             </td>
                             <td class="sp-event-cats-events-cell">
@@ -61422,6 +61472,7 @@ function sp_render_event_categories_page(): void {
             data.append('name', name);
             data.append('color', color);
             data.append('sort_order', sort);
+            data.append('needs_instructor', document.getElementById('sp-cat-instructor').checked ? 1 : 0);
 
             fetch(ajaxUrl, { method: 'POST', body: data })
                 .then(function(r) { return r.json(); })
@@ -61471,6 +61522,7 @@ function sp_render_event_categories_page(): void {
                 row.querySelectorAll('[class*="sp-cat-display"]').forEach(function(el) { el.style.display = ''; });
                 row.querySelectorAll('.sp-cat-edit-name, .sp-cat-edit-color, .sp-cat-edit-sort').forEach(function(el) { el.style.display = 'none'; });
                 row.querySelector('.sp-cat-edit-active').style.display = 'none';
+                row.querySelector('.sp-cat-edit-instructor').style.display = 'none';
                 row.querySelector('.sp-cat-edit-btn').style.display = '';
                 btn.style.display = 'none';
                 row.querySelector('.sp-cat-save-btn').style.display = 'none';
@@ -61484,6 +61536,7 @@ function sp_render_event_categories_page(): void {
                 var color  = row.querySelector('.sp-cat-edit-color').value;
                 var sort   = row.querySelector('.sp-cat-edit-sort').value;
                 var active = row.querySelector('.sp-cat-edit-active-cb').checked ? 1 : 0;
+                var instructor = row.querySelector('.sp-cat-edit-instructor-cb').checked ? 1 : 0;
 
                 if (!name) { spAlert('<?php echo esc_js( __( 'Category name is required.', 'societypress' ) ); ?>'); return; }
 
@@ -61498,6 +61551,7 @@ function sp_render_event_categories_page(): void {
                 data.append('color', color);
                 data.append('sort_order', sort);
                 data.append('active', active);
+                data.append('needs_instructor', instructor);
 
                 fetch(ajaxUrl, { method: 'POST', body: data })
                     .then(function(r) { return r.json(); })
@@ -61508,11 +61562,13 @@ function sp_render_event_categories_page(): void {
                             row.querySelector('.sp-cat-display-color').style.background = color;
                             row.querySelector('.sp-cat-display-sort').textContent = sort;
                             row.querySelector('.sp-cat-display-active').textContent = active ? '✓' : '—';
+                            row.querySelector('.sp-cat-display-instructor').textContent = instructor ? '✓' : '—';
 
                             // Switch back to display mode
                             row.querySelectorAll('[class*="sp-cat-display"]').forEach(function(el) { el.style.display = ''; });
                             row.querySelectorAll('.sp-cat-edit-name, .sp-cat-edit-color, .sp-cat-edit-sort').forEach(function(el) { el.style.display = 'none'; });
                             row.querySelector('.sp-cat-edit-active').style.display = 'none';
+                row.querySelector('.sp-cat-edit-instructor').style.display = 'none';
                             row.querySelector('.sp-cat-edit-btn').style.display = '';
                             row.querySelector('.sp-cat-save-btn').style.display = 'none';
                             row.querySelector('.sp-cat-cancel-btn').style.display = 'none';
@@ -61552,7 +61608,7 @@ function sp_render_event_categories_page(): void {
                             if (!tbody.querySelector('tr[data-cat-id]')) {
                                 var emptyRow = document.createElement('tr');
                                 emptyRow.id = 'sp-no-categories-row';
-                                emptyRow.innerHTML = '<td colspan="6" class="sp-event-cats-empty-cell"><?php echo esc_js( __( 'No categories yet. Add one above.', 'societypress' ) ); ?></td>';
+                                emptyRow.innerHTML = '<td colspan="7" class="sp-event-cats-empty-cell"><?php echo esc_js( __( 'No categories yet. Add one above.', 'societypress' ) ); ?></td>';
                                 tbody.appendChild(emptyRow);
                             }
                         } else {
@@ -61617,9 +61673,10 @@ function sp_ajax_save_event_category(): void {
                 'color'      => $color,
                 'sort_order' => $sort,
                 'active'     => empty( $_POST['active'] ) ? 0 : 1,
+                'needs_instructor' => empty( $_POST['needs_instructor'] ) ? 0 : 1,
             ],
             [ 'id' => $id ],
-            [ '%s', '%s', '%d', '%d' ],
+            [ '%s', '%s', '%d', '%d', '%d' ],
             [ '%d' ]
         );
 
@@ -61647,8 +61704,9 @@ function sp_ajax_save_event_category(): void {
             'color'      => $color,
             'sort_order' => $sort,
             'active'     => 1,
+            'needs_instructor' => empty( $_POST['needs_instructor'] ) ? 0 : 1,
         ],
-        [ '%s', '%s', '%s', '%d', '%d' ]
+        [ '%s', '%s', '%s', '%d', '%d', '%d' ]
     );
 
     if ( ! $inserted ) {
@@ -66317,10 +66375,8 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                         <?php endfor; ?>
                                     </select>
                                 </div>
-                                <?php if ( ! empty( $sp_opt_groups_js ) ) : ?>
-                                    <!-- Per-seat blocks (name + option choices) built by JS from party size -->
-                                    <div class="sp-seat-blocks" id="sp-seat-blocks"></div>
-                                <?php endif; ?>
+                                <!-- One block per person (name, contact, any choices) built by JS from party size -->
+                                <div class="sp-seat-blocks" id="sp-seat-blocks"></div>
                                 <?php
                                 // Show fee info if this event costs money
                                 // WHY: People need to know what they're going to pay BEFORE
@@ -66438,10 +66494,8 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                         <?php endfor; ?>
                                     </select>
                                 </div>
-                                <?php if ( ! empty( $sp_opt_groups_js ) ) : ?>
-                                    <!-- Per-seat blocks (name + option choices) built by JS from party size -->
-                                    <div class="sp-seat-blocks" id="sp-seat-blocks"></div>
-                                <?php endif; ?>
+                                <!-- One block per person (name, contact, any choices) built by JS from party size -->
+                                <div class="sp-seat-blocks" id="sp-seat-blocks"></div>
                                 <?php
                                 // Show fee info for guests (non-member pricing)
                                 $guest_fee = (float) $event->nonmember_price;
@@ -66745,9 +66799,13 @@ function sp_events_frontend_scripts(): void {
         //      value; the running total folds in each choice's price change.
         var spCollectSeats = null;
         (function() {
-            if (typeof spRegData === 'undefined' || !spRegData.hasOptions) { return; }
+            if (typeof spRegData === 'undefined') { return; }
             var seatContainer = document.getElementById('sp-seat-blocks');
             if (!seatContainer) { return; }
+
+            // Without questions to ask, the person signing up has already given
+            // their details above, so only the others need a block.
+            var firstSeat = spRegData.hasOptions ? 0 : 1;
 
             var isMemberForm = !!document.getElementById('sp-reg-party-size');
             var partySel  = document.getElementById(isMemberForm ? 'sp-reg-party-size' : 'sp-guest-party-size');
@@ -66765,6 +66823,11 @@ function sp_events_frontend_scripts(): void {
                 full:     <?php echo wp_json_encode( __( '(full)', 'societypress' ) ); ?>,
                 perPerson:<?php echo wp_json_encode( __( '/person', 'societypress' ) ); ?>,
                 noName:   <?php echo wp_json_encode( __( 'Please enter a name for each attendee.', 'societypress' ) ); ?>,
+                email:    <?php echo wp_json_encode( __( 'Email', 'societypress' ) ); ?>,
+                phone:    <?php echo wp_json_encode( __( 'Phone', 'societypress' ) ); ?>,
+                viaMe:    <?php echo wp_json_encode( __( 'Reach them through me', 'societypress' ) ); ?>,
+                <?php /* translators: %s: attendee name */ ?>
+                noContact:<?php echo wp_json_encode( __( 'Please enter a phone number or email for %s, or tick “Reach them through me.”', 'societypress' ) ); ?>,
                 noPick:   <?php echo wp_json_encode( __( 'Please complete every choice for each attendee.', 'societypress' ) ); ?>
             };
 
@@ -66775,6 +66838,7 @@ function sp_events_frontend_scripts(): void {
             }
 
             function recomputeFee() {
+                if (!spRegData.hasOptions) { return; } // The plain fee display handles itself.
                 var n = parseInt(partySel ? partySel.value : '1', 10) || 1;
                 var total = basePrice * n;
                 seatContainer.querySelectorAll('.sp-seat-choice').forEach(function(s) {
@@ -66805,9 +66869,41 @@ function sp_events_frontend_scripts(): void {
                 nameInput.className = 'sp-seat-name';
                 nameInput.required = true;
                 nameInput.placeholder = i18n.fullName;
+                nameInput.setAttribute('aria-label', i18n.attendee + ' ' + (idx + 1) + ': ' + i18n.fullName);
                 if (idx === 0 && spRegData.memberName) { nameInput.value = spRegData.memberName; }
                 nameRow.appendChild(nameInput);
                 wrap.appendChild(nameRow);
+
+                // Everyone but the person signing up needs a way to be reached.
+                if (idx > 0) {
+                    var contacts = [];
+                    [['email', 'email'], ['phone', 'tel']].forEach(function(f) {
+                        var cRow = document.createElement('div');
+                        cRow.className = 'sp-reg-form-row';
+                        var cInput = document.createElement('input');
+                        cInput.type = f[1];
+                        cInput.className = 'sp-seat-' + f[0];
+                        cInput.placeholder = i18n[f[0]];
+                        cInput.setAttribute('aria-label', i18n.attendee + ' ' + (idx + 1) + ': ' + i18n[f[0]]);
+                        contacts.push(cInput);
+                        cRow.appendChild(cInput);
+                        wrap.appendChild(cRow);
+                    });
+                    var viaRow = document.createElement('div');
+                    viaRow.className = 'sp-reg-form-row';
+                    var viaLabel = document.createElement('label');
+                    viaLabel.className = 'sp-reg-no-phone';
+                    var via = document.createElement('input');
+                    via.type = 'checkbox';
+                    via.className = 'sp-seat-via';
+                    via.addEventListener('change', function() {
+                        contacts.forEach(function(c) { c.disabled = via.checked; if (via.checked) { c.value = ''; } });
+                    });
+                    viaLabel.appendChild(via);
+                    viaLabel.appendChild(document.createTextNode(i18n.viaMe));
+                    viaRow.appendChild(viaLabel);
+                    wrap.appendChild(viaRow);
+                }
 
                 spRegData.optGroups.forEach(function(g) {
                     var row = document.createElement('div');
@@ -66848,20 +66944,31 @@ function sp_events_frontend_scripts(): void {
             function renderSeats() {
                 var n = parseInt(partySel ? partySel.value : '1', 10) || 1;
                 // Preserve what's already entered, by seat index
-                var prev = [];
+                var prev = {};
                 seatContainer.querySelectorAll('.sp-seat-block').forEach(function(b) {
                     var rec = { name: b.querySelector('.sp-seat-name').value, sel: {} };
                     b.querySelectorAll('.sp-seat-choice').forEach(function(s) {
                         rec.sel[s.getAttribute('data-group-id')] = s.value;
                     });
-                    prev.push(rec);
+                    ['email', 'phone'].forEach(function(k) {
+                        var el = b.querySelector('.sp-seat-' + k);
+                        rec[k] = el ? el.value : '';
+                    });
+                    var viaEl = b.querySelector('.sp-seat-via');
+                    rec.via = !!(viaEl && viaEl.checked);
+                    prev[b.getAttribute('data-seat')] = rec;
                 });
                 seatContainer.innerHTML = '';
-                for (var i = 0; i < n; i++) {
+                for (var i = firstSeat; i < n; i++) {
                     var block = buildSeat(i);
                     seatContainer.appendChild(block);
                     if (prev[i]) {
                         block.querySelector('.sp-seat-name').value = prev[i].name || '';
+                        if (i > 0) {
+                            block.querySelector('.sp-seat-email').value = prev[i].email;
+                            block.querySelector('.sp-seat-phone').value = prev[i].phone;
+                            if (prev[i].via) { block.querySelector('.sp-seat-via').click(); }
+                        }
                         block.querySelectorAll('.sp-seat-choice').forEach(function(s) {
                             var v = prev[i].sel[s.getAttribute('data-group-id')];
                             if (v) { s.value = v; }
@@ -66875,12 +66982,18 @@ function sp_events_frontend_scripts(): void {
             renderSeats();
 
             spCollectSeats = function() {
-                var seats = [];
+                // The server fills in the name of the person signing up.
+                var seats = firstSeat ? [{ name: '', selections: {} }] : [];
                 var blocks = seatContainer.querySelectorAll('.sp-seat-block');
                 for (var i = 0; i < blocks.length; i++) {
                     var b = blocks[i];
                     var name = b.querySelector('.sp-seat-name').value.trim();
                     if (!name) { return { error: i18n.noName }; }
+                    var emailEl = b.querySelector('.sp-seat-email');
+                    var email = emailEl ? emailEl.value.trim() : '';
+                    var phone = emailEl ? b.querySelector('.sp-seat-phone').value.trim() : '';
+                    var viaMe = emailEl ? b.querySelector('.sp-seat-via').checked : true;
+                    if (!viaMe && !email && !phone) { return { error: i18n.noContact.replace('%s', name) }; }
                     var selections = {};
                     var choiceEls = b.querySelectorAll('.sp-seat-choice');
                     for (var j = 0; j < choiceEls.length; j++) {
@@ -66888,7 +67001,7 @@ function sp_events_frontend_scripts(): void {
                         if (s.getAttribute('data-required') === '1' && !s.value) { return { error: i18n.noPick }; }
                         if (s.value) { selections[s.getAttribute('data-group-id')] = s.value; }
                     }
-                    seats.push({ name: name, selections: selections });
+                    seats.push({ name: name, email: email, phone: phone, via_me: viaMe ? 1 : 0, selections: selections });
                 }
                 return { seats: seats };
             };
@@ -66928,10 +67041,9 @@ function sp_events_frontend_scripts(): void {
             var payMethod = btn.getAttribute('data-pay-method') || 'none';
             var btnText   = btn.textContent;
 
-            // When the event asks per-seat questions, gather and validate every
-            // seat's name + choices before we touch the button, and let the seat
-            // count be the authoritative party size.
-            if (typeof spRegData !== 'undefined' && spRegData.hasOptions && spCollectSeats) {
+            // Gather and validate everyone in the party before we touch the
+            // button, and let the count be the authoritative party size.
+            if (spCollectSeats) {
                 var collected = spCollectSeats();
                 if (collected.error) { showRegMsg(collected.error, 'error'); return; }
                 extraFields = extraFields || {};
@@ -67430,7 +67542,7 @@ function sp_ajax_register_for_event(): void {
     $parsed_seats  = [];
     $options_fee   = 0.0;
     $choice_demand = []; // choice_id => number of seats that picked it
-    if ( ! empty( $event_groups ) ) {
+    if ( ! empty( $event_groups ) || $party_size > 1 ) {
         $raw_seats = json_decode( wp_unslash( $_POST['seats'] ?? '' ), true );
         if ( ! is_array( $raw_seats ) || count( $raw_seats ) < 1 ) {
             wp_send_json_error( __( 'Please provide details for each attendee.', 'societypress' ) );
@@ -67454,10 +67566,37 @@ function sp_ajax_register_for_event(): void {
             }
         }
 
-        foreach ( $raw_seats as $seat ) {
+        foreach ( array_values( $raw_seats ) as $seat_index => $seat ) {
+            $seat      = is_array( $seat ) ? $seat : [];
             $seat_name = sanitize_text_field( $seat['name'] ?? '' );
+            // With no questions asked, the first seat is the person signing up.
+            if ( 0 === $seat_index && empty( $event_groups ) ) {
+                $seat_name = $is_guest ? $guest_name : wp_get_current_user()->display_name;
+            }
             if ( $seat_name === '' ) {
                 wp_send_json_error( __( 'Please enter a name for each attendee.', 'societypress' ) );
+            }
+
+            // Everyone has a phone or email of their own, or is reached through
+            // the person who signed them up (both left blank).
+            $seat_email = '';
+            $seat_phone = '';
+            if ( $seat_index > 0 && empty( $seat['via_me'] ) ) {
+                $typed_email = trim( (string) ( $seat['email'] ?? '' ) );
+                $seat_email  = sanitize_email( $typed_email );
+                $seat_phone  = mb_substr( sanitize_text_field( $seat['phone'] ?? '' ), 0, 50 );
+                if ( '' !== $typed_email && ! is_email( $seat_email ) ) {
+                    /* translators: %s: attendee name */
+                    wp_send_json_error( sprintf( __( 'Please check the email address for %s.', 'societypress' ), $seat_name ) );
+                }
+                if ( '' !== $seat_phone && strlen( preg_replace( '/\D/', '', $seat_phone ) ) < 7 ) {
+                    /* translators: %s: attendee name */
+                    wp_send_json_error( sprintf( __( 'Please check the phone number for %s.', 'societypress' ), $seat_name ) );
+                }
+                if ( '' === $seat_email && '' === $seat_phone ) {
+                    /* translators: %s: attendee name */
+                    wp_send_json_error( sprintf( __( 'Please enter a phone number or email for %s, or tick “Reach them through me.”', 'societypress' ), $seat_name ) );
+                }
             }
 
             $seat_selections = [];
@@ -67489,7 +67628,7 @@ function sp_ajax_register_for_event(): void {
                 }
             }
 
-            $parsed_seats[] = [ 'name' => $seat_name, 'selections' => $seat_selections ];
+            $parsed_seats[] = [ 'name' => mb_substr( $seat_name, 0, 200 ), 'email' => $seat_email, 'phone' => $seat_phone, 'selections' => $seat_selections ];
         }
 
         // The seat list is the source of truth for how many people are coming.
@@ -67663,10 +67802,12 @@ function sp_ajax_register_for_event(): void {
                     'event_id'        => $event_id,
                     'seat_no'         => $seat_no + 1,
                     'attendee_name'   => $seat['name'],
+                    'attendee_email'  => $seat['email'] ?: null,
+                    'attendee_phone'  => $seat['phone'] ?: null,
                     'member_user_id'  => $seat_member_id,
                     'created_at'      => current_time( 'mysql' ),
                 ],
-                [ '%d', '%d', '%d', '%s', '%d', '%s' ]
+                [ '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%s' ]
             );
             $attendee_id = (int) $wpdb->insert_id;
             foreach ( $seat['selections'] as $gid => $cid ) {
@@ -68039,6 +68180,17 @@ function sp_maybe_promote_from_waitlist( int $event_id, ?int $slot_id = null ): 
 // ============================================================================
 
 /**
+ * The phone number for a sign-up: what was given then, else the member's own.
+ */
+function sp_event_registration_phone( object $reg ): string {
+    if ( ! empty( $reg->guest_phone ) ) {
+        return (string) $reg->guest_phone;
+    }
+    $member = $reg->user_id ? sp_get_member_by_user_id( (int) $reg->user_id ) : null;
+    return $member ? sp_member_primary_phone( $member ) : '';
+}
+
+/**
  * Render the registrations management section on the event edit page.
  *
  * WHY: This is called from sp_render_event_edit_page() when editing an existing
@@ -68403,6 +68555,13 @@ function sp_render_event_registrations_section( object $event ): void {
             <h3><?php esc_html_e( 'Add Walk-in Registration', 'societypress' ); ?></h3>
             <table class="form-table" role="presentation">
                 <tr>
+                    <th scope="row"><label for="sp-walkin-member"><?php esc_html_e( 'Member', 'societypress' ); ?></label></th>
+                    <td>
+                        <?php sp_render_member_autocomplete( 'sp_walkin_user_id', [ 'input_id' => 'sp-walkin-member' ] ); ?>
+                        <p class="description"><?php esc_html_e( 'Type a name and pick the member from the list. For a guest, leave this blank.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+                <tr id="sp-walkin-name-row">
                     <th scope="row"><label for="sp-walkin-name"><?php esc_html_e( 'Name', 'societypress' ); ?></label></th>
                     <td><input type="text" id="sp-walkin-name" class="regular-text" required></td>
                 </tr>
@@ -68412,7 +68571,10 @@ function sp_render_event_registrations_section( object $event ): void {
                 </tr>
                 <tr>
                     <th scope="row"><label for="sp-walkin-phone"><?php esc_html_e( 'Phone', 'societypress' ); ?></label></th>
-                    <td><input type="tel" id="sp-walkin-phone" class="regular-text"></td>
+                    <td>
+                        <input type="tel" id="sp-walkin-phone" class="regular-text">
+                        <p class="description"><?php esc_html_e( 'Enter an email, a phone number, or both. For a member, leave them blank to use what’s on their record.', 'societypress' ); ?></p>
+                    </td>
                 </tr>
                 <?php if ( $event_has_slots ) : ?>
                 <tr>
@@ -68444,6 +68606,13 @@ function sp_render_event_registrations_section( object $event ): void {
                         </select>
                     </td>
                 </tr>
+                <tr id="sp-walkin-others-row" style="display: none;">
+                    <th scope="row"><label for="sp-walkin-others"><?php esc_html_e( 'Who else is coming?', 'societypress' ); ?></label></th>
+                    <td>
+                        <textarea id="sp-walkin-others" class="regular-text" rows="4"></textarea>
+                        <p class="description"><?php esc_html_e( 'One name per line. They’ll be reached through the person above.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
                 <tr>
                     <th scope="row"><label for="sp-walkin-notes"><?php esc_html_e( 'Notes', 'societypress' ); ?></label></th>
                     <td><input type="text" id="sp-walkin-notes" class="regular-text" placeholder="<?php echo esc_attr__( 'e.g., Paid cash at door', 'societypress' ); ?>"></td>
@@ -68464,7 +68633,7 @@ function sp_render_event_registrations_section( object $event ): void {
                 <thead>
                     <tr>
                         <th class="sp-event-reg-col-name"><?php esc_html_e( 'Name', 'societypress' ); ?></th>
-                        <th class="sp-event-reg-col-email"><?php esc_html_e( 'Email', 'societypress' ); ?></th>
+                        <th class="sp-event-reg-col-email"><?php esc_html_e( 'Contact', 'societypress' ); ?></th>
                         <?php if ( $event_has_slots ) : ?>
                             <th class="sp-event-reg-col-slot"><?php esc_html_e( 'Slot', 'societypress' ); ?></th>
                         <?php endif; ?>
@@ -68487,8 +68656,9 @@ function sp_render_event_registrations_section( object $event ): void {
                             : esc_html( $reg->guest_name ?: __( 'Guest', 'societypress' ) );
                         // Display email: from wp_users for members, guest_email for guests
                         $display_email = $reg->user_id
-                            ? esc_html( sp_real_email( $reg->wp_email ?? '' ) )
+                            ? esc_html( sp_real_email( $reg->wp_email ?? '' ) ?: (string) $reg->guest_email )
                             : esc_html( $reg->guest_email ?? '' );
+                        $display_phone = esc_html( sp_event_registration_phone( $reg ) );
                         // Status badge colors. WHY darkened from the original
                         // brand greens/reds: badges render as opaque pills with
                         // white text. The previous "tint background + brand-color
@@ -68515,12 +68685,12 @@ function sp_render_event_registrations_section( object $event ): void {
                                 <?php endif; ?>
                                 <?php
                                 // Per-seat roster: each attendee's name and picks,
-                                // for the check-in list and name badges. Only events
-                                // that ask attendees questions have seats recorded.
+                                // for the check-in list and name badges. Recorded for
+                                // parties, and for events that ask attendees questions.
                                 $reg_seats = $sp_reg_attendees[ (int) $reg->id ] ?? [];
                                 if ( ! empty( $reg_seats ) ) : ?>
                                     <ul class="sp-event-reg-seats">
-                                        <?php foreach ( $reg_seats as $seat ) : ?>
+                                        <?php foreach ( $reg_seats as $seat_i => $seat ) : ?>
                                             <li>
                                                 <?php echo esc_html( $seat['name'] ); ?>
                                                 <?php if ( ! empty( $seat['is_member'] ) ) : ?>
@@ -68534,13 +68704,17 @@ function sp_render_event_registrations_section( object $event ): void {
                                                     }
                                                     echo ' <span class="sp-event-reg-seat-picks">— ' . esc_html( implode( ', ', $pick_parts ) ) . '</span>';
                                                 }
+                                                if ( $seat_i > 0 ) {
+                                                    /* translators: %s: name of the person who signed them up */
+                                                    echo ' <span class="sp-event-reg-seat-picks">— ' . esc_html( $seat['contact'] ?: sprintf( __( 'reach through %s', 'societypress' ), html_entity_decode( $display_name, ENT_QUOTES ) ) ) . '</span>';
+                                                }
                                                 ?>
                                             </li>
                                         <?php endforeach; ?>
                                     </ul>
                                 <?php endif; ?>
                             </td>
-                            <td><?php echo $display_email; ?></td>
+                            <td><?php echo implode( '<br>', array_filter( [ $display_email, $display_phone ] ) ) ?: '—'; ?></td>
                             <?php if ( $event_has_slots ) : ?>
                                 <td>
                                     <?php if ( $reg->slot_start ) : ?>
@@ -68675,6 +68849,21 @@ function sp_render_event_registrations_section( object $event ): void {
             });
         }
 
+        // A picked member already has a name; a party needs everyone's.
+        var walkinMember   = document.querySelector('#sp-walkin-form .sp-member-ac-value');
+        var walkinMemberIn = document.getElementById('sp-walkin-member');
+        var walkinParty    = document.getElementById('sp-walkin-party');
+        function walkinRows() {
+            document.getElementById('sp-walkin-name-row').style.display   = walkinMember.value ? 'none' : '';
+            document.getElementById('sp-walkin-others-row').style.display = walkinParty.value > 1 ? '' : 'none';
+        }
+        if (walkinMember && walkinParty) {
+            walkinMember.addEventListener('change', walkinRows);
+            // The picker clears its value a moment after typing, with no event.
+            walkinMemberIn.addEventListener('input', function() { setTimeout(walkinRows, 250); });
+            walkinParty.addEventListener('change', walkinRows);
+        }
+
         // ---- Walk-in save ----
         var walkinSave = document.getElementById('sp-walkin-save');
         var walkinMsg  = document.getElementById('sp-walkin-message');
@@ -68686,8 +68875,9 @@ function sp_render_event_registrations_section( object $event ): void {
                 var party = document.getElementById('sp-walkin-party').value;
                 var notes = document.getElementById('sp-walkin-notes').value.trim();
 
-                if (!name) {
-                    walkinMsg.textContent = '<?php echo esc_js( __( 'Please enter a name.', 'societypress' ) ); ?>';
+                var memberId = walkinMember ? walkinMember.value : '';
+                if (!memberId && (!name || walkinMemberIn.value.trim())) {
+                    walkinMsg.textContent = '<?php echo esc_js( __( 'Pick a member from the list, or leave Member blank and enter a name.', 'societypress' ) ); ?>';
                     walkinMsg.style.display = 'block';
                     walkinMsg.style.color = '#d63638';
                     return;
@@ -68699,7 +68889,9 @@ function sp_render_event_registrations_section( object $event ): void {
                 var fd = new FormData();
                 fd.append('action', 'sp_admin_add_walkin');
                 fd.append('event_id', eventId);
-                fd.append('guest_name', name);
+                fd.append('user_id', memberId);
+                fd.append('guest_name', memberId ? '' : name);
+                fd.append('others', document.getElementById('sp-walkin-others').value);
                 fd.append('guest_email', email);
                 fd.append('guest_phone', phone);
                 fd.append('party_size', party);
@@ -68868,32 +69060,90 @@ function sp_ajax_admin_add_walkin(): void {
     global $wpdb;
     $reg_table = $wpdb->prefix . 'sp_event_registrations';
 
-    $event_id   = (int) ( $_POST['event_id'] ?? 0 );
-    $guest_name = sanitize_text_field( wp_unslash( $_POST['guest_name'] ?? '' ) );
+    $event_id    = (int) ( $_POST['event_id'] ?? 0 );
+    $user_id     = (int) ( $_POST['user_id'] ?? 0 );
+    $slot_id     = ! empty( $_POST['slot_id'] ) ? (int) $_POST['slot_id'] : null;
+    $party_size  = min( 20, max( 1, (int) ( $_POST['party_size'] ?? 1 ) ) );
+    $guest_name  = sanitize_text_field( wp_unslash( $_POST['guest_name'] ?? '' ) );
+    $typed_email = trim( (string) wp_unslash( $_POST['guest_email'] ?? '' ) );
+    $guest_email = sanitize_email( $typed_email );
+    $guest_phone = sanitize_text_field( wp_unslash( $_POST['guest_phone'] ?? '' ) );
 
-    if ( ! $event_id || ! $guest_name ) {
+    $member = $user_id ? sp_get_member_by_user_id( $user_id ) : null;
+    if ( $user_id && ! $member ) {
+        wp_send_json_error( __( 'That member could not be found.', 'societypress' ) );
+    }
+    if ( ! $event_id || ( ! $member && ! $guest_name ) ) {
         wp_send_json_error( __( 'Event ID and name are required.', 'societypress' ) );
     }
+    if ( '' !== $typed_email && ! is_email( $guest_email ) ) {
+        wp_send_json_error( __( 'Please check the email address.', 'societypress' ) );
+    }
+    if ( '' !== $guest_phone && strlen( preg_replace( '/\D/', '', $guest_phone ) ) < 7 ) {
+        wp_send_json_error( __( 'Please check the phone number.', 'societypress' ) );
+    }
 
-    $slot_id = ! empty( $_POST['slot_id'] ) ? (int) $_POST['slot_id'] : null;
+    if ( $member ) {
+        $user        = get_userdata( $user_id );
+        $person_name = $user ? $user->display_name : trim( $member->first_name . ' ' . $member->last_name );
+        $on_record   = ( $user && sp_real_email( $user->user_email ) ) || '' !== sp_member_primary_phone( $member );
+        if ( ! $on_record && '' === $guest_email && '' === $guest_phone ) {
+            wp_send_json_error( __( 'This member has no phone or email on record. Please enter one.', 'societypress' ) );
+        }
+        $already = (int) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COUNT(*) FROM {$reg_table} WHERE event_id = %d AND user_id = %d AND COALESCE(slot_id, 0) = %d AND status <> 'cancelled'",
+            $event_id, $user_id, (int) $slot_id
+        ) );
+        if ( $already ) {
+            wp_send_json_error( __( 'This member is already signed up.', 'societypress' ) );
+        }
+    } else {
+        $person_name = $guest_name;
+        if ( '' === $guest_email && '' === $guest_phone ) {
+            wp_send_json_error( __( 'Please enter a phone number or an email address.', 'societypress' ) );
+        }
+    }
+
+    $others = array_values( array_filter( array_map( 'trim', explode( "\n", sanitize_textarea_field( wp_unslash( $_POST['others'] ?? '' ) ) ) ) ) );
+    if ( $party_size > 1 && count( $others ) !== $party_size - 1 ) {
+        wp_send_json_error( sprintf(
+            /* translators: %d: how many other people are in the party */
+            _n( 'Please enter the name of the %d other person in the party.', 'Please enter the names of the %d other people in the party, one per line.', $party_size - 1, 'societypress' ),
+            $party_size - 1
+        ) );
+    }
 
     $wpdb->insert( $reg_table, [
         'event_id'       => $event_id,
         'slot_id'        => $slot_id,
-        'user_id'        => null,
-        'guest_name'     => $guest_name,
-        'guest_email'    => sanitize_email( wp_unslash( $_POST['guest_email'] ?? '' ) ),
-        'guest_phone'    => sanitize_text_field( wp_unslash( $_POST['guest_phone'] ?? '' ) ),
+        'user_id'        => $member ? $user_id : null,
+        'guest_name'     => $member ? null : $guest_name,
+        'guest_email'    => $guest_email,
+        'guest_phone'    => $guest_phone,
         'status'         => 'confirmed',
-        'party_size'     => max( 1, (int) ( $_POST['party_size'] ?? 1 ) ),
+        'party_size'     => $party_size,
         'fee_amount'     => 0.00,
         'payment_status' => 'none',
         'notes'          => sanitize_text_field( wp_unslash( $_POST['notes'] ?? '' ) ),
         'registered_at'  => current_time( 'mysql' ),
     ] );
+    $registration_id = (int) $wpdb->insert_id;
 
-    if ( $wpdb->insert_id ) {
-        wp_send_json_success( [ 'registration_id' => $wpdb->insert_id ] );
+    if ( $registration_id && $party_size > 1 ) {
+        foreach ( array_merge( [ $person_name ], $others ) as $seat_i => $seat_name ) {
+            $wpdb->insert( $wpdb->prefix . 'sp_event_reg_attendees', [
+                'registration_id' => $registration_id,
+                'event_id'        => $event_id,
+                'seat_no'         => $seat_i + 1,
+                'attendee_name'   => mb_substr( $seat_name, 0, 200 ),
+                'member_user_id'  => 0 === $seat_i && $member ? $user_id : null,
+                'created_at'      => current_time( 'mysql' ),
+            ] );
+        }
+    }
+
+    if ( $registration_id ) {
+        wp_send_json_success( [ 'registration_id' => $registration_id ] );
     } else {
         wp_send_json_error( __( 'Could not add registration.', 'societypress' ) );
     }
@@ -69075,8 +69325,8 @@ function sp_ajax_export_registrations(): void {
         $event_id
     ) );
 
-    // Per-seat roster keyed by registration. Only events that ask attendees a
-    // question have any, so the extra column below is added only when there's
+    // Per-seat roster keyed by registration. Only parties and events that ask
+    // attendees a question have any, so the extra column below is added only when there's
     // data to fill it — a plain event's CSV keeps its original shape.
     $export_attendees = sp_event_attendees_by_registration( $event_id );
     $has_seat_data    = ! empty( $export_attendees );
@@ -69111,8 +69361,8 @@ function sp_ajax_export_registrations(): void {
     foreach ( $registrations as $reg ) {
         /* translators: %d: WordPress user ID */
         $name  = $reg->user_id ? ( $reg->wp_name ?: sprintf( __( 'Member #%d', 'societypress' ), (int) $reg->user_id ) ) : ( $reg->guest_name ?: __( 'Guest', 'societypress' ) );
-        $email = $reg->user_id ? sp_real_email( $reg->wp_email ?? '' ) : ( $reg->guest_email ?? '' );
-        $phone = $reg->guest_phone ?? '';
+        $email = $reg->user_id ? ( sp_real_email( $reg->wp_email ?? '' ) ?: (string) $reg->guest_email ) : ( $reg->guest_email ?? '' );
+        $phone = sp_event_registration_phone( $reg );
         $type  = $reg->user_id ? __( 'Member', 'societypress' ) : __( 'Guest', 'societypress' );
 
         // Translate attended column: null = blank, 1 = Yes, 0 = No-show
@@ -69141,7 +69391,7 @@ function sp_ajax_export_registrations(): void {
             // rides in a single readable column.
             $seat_strings = [];
             foreach ( ( $export_attendees[ (int) $reg->id ] ?? [] ) as $seat ) {
-                $s = $seat['name'];
+                $s = $seat['name'] . ( $seat['contact'] ? ' [' . $seat['contact'] . ']' : '' );
                 if ( ! empty( $seat['picks'] ) ) {
                     $s .= ' (' . implode( ', ', array_values( $seat['picks'] ) ) . ')';
                 }
@@ -101471,6 +101721,30 @@ function sp_privacy_export_registration_data( string $email_address, int $page =
         ];
     }
 
+    // Sign-ups someone else made that name this person.
+    $seats = $wpdb->get_results( $wpdb->prepare(
+        "SELECT a.id, a.attendee_name, a.attendee_email, a.attendee_phone, e.title, e.event_date
+         FROM {$wpdb->prefix}sp_event_reg_attendees a
+         LEFT JOIN {$evt_table} e ON e.id = a.event_id
+         WHERE a.attendee_email = %s",
+        $email_address
+    ) );
+    foreach ( $seats as $seat ) {
+        $export_items[] = [
+            'group_id'          => 'societypress-registrations',
+            'group_label'       => __( 'Event Registrations', 'societypress' ),
+            'group_description' => __( 'Your event registration history on this site.', 'societypress' ),
+            'item_id'           => 'attendee-' . $seat->id,
+            'data'              => [
+                [ 'name' => __( 'Event', 'societypress' ),      'value' => $seat->title ?: __( '(deleted event)', 'societypress' ) ],
+                [ 'name' => __( 'Event Date', 'societypress' ), 'value' => $seat->event_date ?: __( '(unknown)', 'societypress' ) ],
+                [ 'name' => __( 'Name', 'societypress' ),       'value' => $seat->attendee_name ],
+                [ 'name' => __( 'Email', 'societypress' ),      'value' => $seat->attendee_email ],
+                [ 'name' => __( 'Phone', 'societypress' ),      'value' => (string) $seat->attendee_phone ],
+            ],
+        ];
+    }
+
     return [ 'data' => $export_items, 'done' => true ];
 }
 
@@ -101653,6 +101927,19 @@ function sp_privacy_erase_registration_data( string $email_address, int $page = 
         $email_address
     ) );
 
+    // Their seat on a sign-up, whoever made it. First, while the sign-up still
+    // carries the name and email that identify it.
+    $seat_user      = get_user_by( 'email', $email_address );
+    $items_removed += (int) $wpdb->query( $wpdb->prepare(
+        "UPDATE {$wpdb->prefix}sp_event_reg_attendees a
+         LEFT JOIN {$reg_table} r ON r.id = a.registration_id
+         SET a.attendee_name = 'Deleted User', a.attendee_email = NULL, a.attendee_phone = NULL, a.member_user_id = NULL
+         WHERE a.attendee_email = %s
+            OR ( r.guest_email = %s AND r.user_id IS NULL AND ( a.seat_no = 1 OR a.attendee_name = r.guest_name ) )
+            OR ( %d > 0 AND a.member_user_id = %d )",
+        $email_address, $email_address, $seat_user ? $seat_user->ID : 0, $seat_user ? $seat_user->ID : 0
+    ) );
+
     foreach ( $guest_regs as $reg ) {
         $wpdb->update(
             $reg_table,
@@ -101679,8 +101966,10 @@ function sp_privacy_erase_registration_data( string $email_address, int $page = 
             $wpdb->update(
                 $reg_table,
                 [
-                    'user_id' => null,
-                    'notes'   => '',
+                    'user_id'     => null,
+                    'guest_email' => '',
+                    'guest_phone' => '',
+                    'notes'       => '',
                 ],
                 [ 'id' => $reg->id ]
             );

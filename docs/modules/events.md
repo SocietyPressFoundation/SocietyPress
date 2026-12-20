@@ -19,6 +19,8 @@ Calendar, registration, recurring events, and speaker management. The most-used 
 
 If you want online registration, tick **Enable registration**. Set the member price and the non-member price (0.00 for a free event), and a registration limit if the room only holds so many. Under **How People Can Pay**, check each way you will take payment: by card online, in person when the event begins, or by mailed check. Check only the card box to require payment in advance.
 
+When someone books by phone or turns up at the door, open the event and click **Add a Booking** above the sign-up list. Choose a time slot if the event has them, and whether the person has paid. When someone pays in person later, click **Mark paid** next to their name.
+
 A confirmation email goes out to everyone who registers. Its subject line is under **Settings → Events**.
 
 ## How to make an event recurring

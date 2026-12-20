@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.251] — 2026-12-19
+
+**Adding a booking by hand does more.** "Add Walk-in" on an event is now "Add a Booking", for people who phone, write or turn up at the door.
+
+- Events with time slots require a time, so the website stops offering that place.
+- You get a warning when a time or the event is full, and can add the person anyway.
+- The booking records the price, and whether they have paid, will pay at the event, or owe nothing.
+
+**Mark in-person payments as paid.** The sign-up list has a "Mark paid" button next to anyone who still owes at the door.
+
 ## [1.5.250] — 2026-12-19
 
 **Log every attempt to reach a member.** Each member record has a Contact Log: how you contacted them, the date, the result and who did it. The Members list shows how many times someone has been contacted and when you last tried.

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.250
+ * Version:     1.5.251
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.250' );
+define( 'SOCIETYPRESS_VERSION', '1.5.251' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45539,7 +45539,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.250',
+            'version'     => '1.5.251',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45547,7 +45547,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.250',
+            'version'     => '1.5.251',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45555,7 +45555,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.250',
+            'version'     => '1.5.251',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45563,7 +45563,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.250',
+            'version'     => '1.5.251',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45571,7 +45571,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.250',
+            'version'     => '1.5.251',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -59744,7 +59744,7 @@ function sp_render_event_edit_page(): void {
                                 <?php checked( $val( 'registration_required', 0 ), 1 ); ?>>
                             <?php esc_html_e( 'Preregistration required', 'societypress' ); ?>
                         </label>
-                        <p class="description"><?php esc_html_e( 'Visitors will see a "Preregistration required" label on the event. You can still add walk-ins yourself.', 'societypress' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'Visitors will see a "Preregistration required" label on the event. You can still add bookings yourself.', 'societypress' ); ?></p>
                     </td>
                 </tr>
 
@@ -69030,7 +69030,7 @@ function sp_render_event_registrations_section( object $event ): void {
         <!-- Action buttons row -->
         <div class="sp-event-reg-actions">
             <button type="button" class="button" id="sp-add-walkin-toggle">
-                <?php esc_html_e( '+ Add Walk-in', 'societypress' ); ?>
+                <?php esc_html_e( '+ Add a Booking', 'societypress' ); ?>
             </button>
             <?php if ( count( $registrations ) > 0 ) : ?>
                 <a href="<?php echo esc_url( admin_url( 'admin-ajax.php?action=sp_export_registrations&event_id=' . $event->id . '&nonce=' . wp_create_nonce( 'sp_export_registrations' ) ) ); ?>"
@@ -69050,7 +69050,7 @@ function sp_render_event_registrations_section( object $event ): void {
         <!--      them quickly so they show up on the registration list, and the     -->
         <!--      treasurer can reconcile who paid at the door.                      -->
         <div id="sp-walkin-form" class="sp-event-reg-walkin-panel" style="display: none;">
-            <h3><?php esc_html_e( 'Add Walk-in Registration', 'societypress' ); ?></h3>
+            <h3><?php esc_html_e( 'Add a Booking', 'societypress' ); ?></h3>
             <table class="form-table" role="presentation">
                 <tr>
                     <th scope="row"><label for="sp-walkin-member"><?php esc_html_e( 'Member', 'societypress' ); ?></label></th>
@@ -69079,7 +69079,7 @@ function sp_render_event_registrations_section( object $event ): void {
                     <th scope="row"><label for="sp-walkin-slot"><?php esc_html_e( 'Time Slot', 'societypress' ); ?></label></th>
                     <td>
                         <select id="sp-walkin-slot">
-                            <option value=""><?php esc_html_e( '— No slot —', 'societypress' ); ?></option>
+                            <option value=""><?php esc_html_e( '— Choose a time —', 'societypress' ); ?></option>
                             <?php
                             $walkin_slots = sp_slots_get_by_event( (int) $event->id, true );
                             foreach ( $walkin_slots as $ws ) :
@@ -69088,6 +69088,7 @@ function sp_render_event_registrations_section( object $event ): void {
                                 <option value="<?php echo esc_attr( $ws->id ); ?>">
                                     <?php echo esc_html( $ws_time ); ?>
                                     <?php if ( $ws->description ) echo ' — ' . esc_html( $ws->description ); ?>
+                                    <?php if ( 0 === sp_slot_get_remaining_capacity( (int) $ws->id ) ) echo ' ' . esc_html__( '(full)', 'societypress' ); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -69111,13 +69112,29 @@ function sp_render_event_registrations_section( object $event ): void {
                         <p class="description"><?php esc_html_e( 'One name per line. They’ll be reached through the person above.', 'societypress' ); ?></p>
                     </td>
                 </tr>
+                <?php if ( (float) $event->member_price > 0 || (float) $event->nonmember_price > 0 ) : ?>
+                <tr>
+                    <th scope="row"><label for="sp-walkin-payment"><?php esc_html_e( 'Payment', 'societypress' ); ?></label></th>
+                    <td>
+                        <select id="sp-walkin-payment">
+                            <option value="at_door"><?php esc_html_e( 'Will pay at the event', 'societypress' ); ?></option>
+                            <option value="paid"><?php esc_html_e( 'Already paid (cash or check)', 'societypress' ); ?></option>
+                            <option value="free"><?php esc_html_e( 'No charge', 'societypress' ); ?></option>
+                        </select>
+                        <p class="description"><?php
+                            /* translators: 1: member price, 2: non-member price */
+                            echo esc_html( sprintf( __( 'Per person: %1$s for active members, %2$s for everyone else.', 'societypress' ), sp_format_currency( (float) $event->member_price ), sp_format_currency( (float) $event->nonmember_price ) ) );
+                        ?></p>
+                    </td>
+                </tr>
+                <?php endif; ?>
                 <tr>
                     <th scope="row"><label for="sp-walkin-notes"><?php esc_html_e( 'Notes', 'societypress' ); ?></label></th>
-                    <td><input type="text" id="sp-walkin-notes" class="regular-text" placeholder="<?php echo esc_attr__( 'e.g., Paid cash at door', 'societypress' ); ?>"></td>
+                    <td><input type="text" id="sp-walkin-notes" class="regular-text" placeholder="<?php echo esc_attr__( 'e.g., Called on Tuesday', 'societypress' ); ?>"></td>
                 </tr>
             </table>
             <div class="sp-event-reg-walkin-btns">
-                <button type="button" class="button button-primary" id="sp-walkin-save"><?php esc_html_e( 'Add Registration', 'societypress' ); ?></button>
+                <button type="button" class="button button-primary" id="sp-walkin-save"><?php esc_html_e( 'Add Booking', 'societypress' ); ?></button>
                 <button type="button" class="button" id="sp-walkin-cancel"><?php esc_html_e( 'Cancel', 'societypress' ); ?></button>
             </div>
             <div id="sp-walkin-message" class="sp-event-reg-walkin-msg" style="display: none;"></div>
@@ -69277,6 +69294,11 @@ function sp_render_event_registrations_section( object $event ): void {
                                             (at door)
                                         <?php endif; ?>
                                     </span>
+                                    <?php if ( 'at_door' === $reg->payment_method && 'pending' === $reg->payment_status && 'cancelled' !== $reg->status ) : ?>
+                                        <button type="button" class="button-link sp-admin-mark-paid" data-reg-id="<?php echo esc_attr( $reg->id ); ?>">
+                                            <?php esc_html_e( 'Mark paid', 'societypress' ); ?>
+                                        </button>
+                                    <?php endif; ?>
                                     <?php
                                     // Show refund button for Stripe payments that are marked as paid
                                     // WHY: One-click refund right in the table. Harold shouldn't
@@ -69366,7 +69388,7 @@ function sp_render_event_registrations_section( object $event ): void {
         var walkinSave = document.getElementById('sp-walkin-save');
         var walkinMsg  = document.getElementById('sp-walkin-message');
         if (walkinSave) {
-            walkinSave.addEventListener('click', function() {
+            var saveBooking = function(evenIfFull) {
                 var name  = document.getElementById('sp-walkin-name').value.trim();
                 var email = document.getElementById('sp-walkin-email').value.trim();
                 var phone = document.getElementById('sp-walkin-phone').value.trim();
@@ -69397,18 +69419,25 @@ function sp_render_event_registrations_section( object $event ): void {
                 fd.append('nonce', nonce);
                 var wSlotEl = document.getElementById('sp-walkin-slot');
                 if (wSlotEl && wSlotEl.value) { fd.append('slot_id', wSlotEl.value); }
+                var payEl = document.getElementById('sp-walkin-payment');
+                if (payEl) { fd.append('payment', payEl.value); }
+                if (evenIfFull === true) { fd.append('even_if_full', '1'); }
 
                 fetch(ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
                     .then(function(r) { return r.json(); })
                     .then(function(data) {
                         if (data.success) {
                             location.reload();
+                        } else if (data.data && data.data.full) {
+                            walkinSave.disabled = false;
+                            walkinSave.textContent = '<?php echo esc_js( __( 'Add Booking', 'societypress' ) ); ?>';
+                            spConfirm(data.data.full, function() { saveBooking(true); }, { confirmText: '<?php echo esc_js( __( 'Add Anyway', 'societypress' ) ); ?>', type: 'primary' });
                         } else {
                             walkinMsg.textContent = data.data || '<?php echo esc_js( __( 'Could not add registration.', 'societypress' ) ); ?>';
                             walkinMsg.style.display = 'block';
                             walkinMsg.style.color = '#d63638';
                             walkinSave.disabled = false;
-                            walkinSave.textContent = '<?php echo esc_js( __( 'Add Registration', 'societypress' ) ); ?>';
+                            walkinSave.textContent = '<?php echo esc_js( __( 'Add Booking', 'societypress' ) ); ?>';
                         }
                     })
                     .catch(function() {
@@ -69416,10 +69445,33 @@ function sp_render_event_registrations_section( object $event ): void {
                         walkinMsg.style.display = 'block';
                         walkinMsg.style.color = '#d63638';
                         walkinSave.disabled = false;
-                        walkinSave.textContent = '<?php echo esc_js( __( 'Add Registration', 'societypress' ) ); ?>';
+                        walkinSave.textContent = '<?php echo esc_js( __( 'Add Booking', 'societypress' ) ); ?>';
+                    });
+            };
+            walkinSave.addEventListener('click', function() { saveBooking(false); });
+        }
+
+        // ---- Mark an in-person payment as received ----
+        document.querySelectorAll('.sp-admin-mark-paid').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                btn.disabled = true;
+                var fd = new FormData();
+                fd.append('action', 'sp_admin_mark_registration_paid');
+                fd.append('registration_id', btn.getAttribute('data-reg-id'));
+                fd.append('nonce', nonce);
+                fetch(ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+                    .then(function(r) { return r.json(); })
+                    .then(function(data) {
+                        if (data.success) { location.reload(); return; }
+                        btn.disabled = false;
+                        spAlert(data.data);
+                    })
+                    .catch(function() {
+                        btn.disabled = false;
+                        spAlert('<?php echo esc_js( __( 'Something went wrong. Please try again.', 'societypress' ) ); ?>');
                     });
             });
-        }
+        });
 
         // ---- Admin cancel registration ----
         document.querySelectorAll('.sp-admin-cancel-reg').forEach(function(btn) {
@@ -69547,6 +69599,9 @@ function sp_render_event_registrations_section( object $event ): void {
 }
 // END sp_render_event_registrations_section
 add_action( 'wp_ajax_sp_admin_add_walkin', 'sp_ajax_admin_add_walkin' );
+/**
+ * AJAX: add a booking taken by phone, by mail or at the door.
+ */
 function sp_ajax_admin_add_walkin(): void {
     if ( ! wp_verify_nonce( $_POST['nonce'] ?? '', 'sp_admin_registration' ) ) {
         wp_send_json_error( __( 'Security check failed.', 'societypress' ) );
@@ -69602,6 +69657,18 @@ function sp_ajax_admin_add_walkin(): void {
         }
     }
 
+    $event = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_events WHERE id = %d", $event_id ) );
+    if ( ! $event ) {
+        wp_send_json_error( __( 'Event not found.', 'societypress' ) );
+    }
+
+    // Without a time, the booking takes nobody's place and the website goes on
+    // offering the hour this person was promised.
+    $slot = $slot_id ? sp_slot_get( $slot_id ) : null;
+    if ( sp_slots_get_by_event( $event_id, true ) && ( ! $slot || (int) $slot->event_id !== $event_id ) ) {
+        wp_send_json_error( __( 'Please choose a time slot.', 'societypress' ) );
+    }
+
     $others = array_values( array_filter( array_map( 'trim', explode( "\n", sanitize_textarea_field( wp_unslash( $_POST['others'] ?? '' ) ) ) ) ) );
     if ( $party_size > 1 && count( $others ) !== $party_size - 1 ) {
         wp_send_json_error( sprintf(
@@ -69609,6 +69676,31 @@ function sp_ajax_admin_add_walkin(): void {
             _n( 'Please enter the name of the %d other person in the party.', 'Please enter the names of the %d other people in the party, one per line.', $party_size - 1, 'societypress' ),
             $party_size - 1
         ) );
+    }
+
+    // A warning, not a refusal: the organizer may have squeezed in a chair.
+    if ( empty( $_POST['even_if_full'] ) ) {
+        if ( $slot_id ) {
+            $left = sp_slot_get_remaining_capacity( $slot_id );
+        } else {
+            $left = $event->registration_limit ? max( 0, (int) $event->registration_limit - (int) $wpdb->get_var( $wpdb->prepare(
+                "SELECT COALESCE(SUM(party_size), 0) FROM {$reg_table} WHERE event_id = %d AND " . sp_event_seat_taken_sql(), $event_id
+            ) ) ) : null;
+        }
+        if ( null !== $left && $left < $party_size ) {
+            wp_send_json_error( [ 'full' => 0 === $left
+                ? ( $slot_id ? __( 'That time is already full. Add this booking anyway?', 'societypress' ) : __( 'This event is already full. Add this booking anyway?', 'societypress' ) )
+                /* translators: %d: places left */
+                : sprintf( _n( 'Only %d place is left. Add this booking anyway?', 'Only %d places are left. Add this booking anyway?', $left, 'societypress' ), $left )
+            ] );
+        }
+    }
+
+    // The same price the person would have been charged on the website.
+    $payment = sanitize_key( $_POST['payment'] ?? 'at_door' );
+    $fee     = $party_size * (float) ( $member && 'active' === $member->status ? $event->member_price : $event->nonmember_price );
+    if ( 'free' === $payment ) {
+        $fee = 0.0;
     }
 
     $wpdb->insert( $reg_table, [
@@ -69620,8 +69712,9 @@ function sp_ajax_admin_add_walkin(): void {
         'guest_phone'    => $guest_phone,
         'status'         => 'confirmed',
         'party_size'     => $party_size,
-        'fee_amount'     => 0.00,
-        'payment_status' => 'none',
+        'fee_amount'     => $fee,
+        'payment_status' => $fee > 0 ? ( 'paid' === $payment ? 'paid' : 'pending' ) : 'none',
+        'payment_method' => $fee > 0 ? 'at_door' : null,
         'notes'          => sanitize_text_field( wp_unslash( $_POST['notes'] ?? '' ) ),
         'registered_at'  => current_time( 'mysql' ),
     ] );
@@ -69647,6 +69740,32 @@ function sp_ajax_admin_add_walkin(): void {
     }
 }
 
+
+/**
+ * AJAX: the money for an in-person payment has been handed over.
+ */
+add_action( 'wp_ajax_sp_admin_mark_registration_paid', function (): void {
+    if ( ! wp_verify_nonce( $_POST['nonce'] ?? '', 'sp_admin_registration' ) ) {
+        wp_send_json_error( __( 'Security check failed.', 'societypress' ) );
+    }
+    if ( ! current_user_can( 'sp_manage_events' ) ) {
+        wp_send_json_error( __( 'Unauthorized.', 'societypress' ) );
+    }
+    global $wpdb;
+    $id = (int) ( $_POST['registration_id'] ?? 0 );
+    // Only ever an in-person payment. Cards are settled by Stripe, and mailed
+    // checks under Checks in the Mail, which also confirms the seat.
+    $done = $wpdb->update(
+        $wpdb->prefix . 'sp_event_registrations',
+        [ 'payment_status' => 'paid' ],
+        [ 'id' => $id, 'payment_method' => 'at_door', 'payment_status' => 'pending' ]
+    );
+    if ( ! $done ) {
+        wp_send_json_error( __( 'That payment could not be marked as paid. Please reload the page.', 'societypress' ) );
+    }
+    sp_audit( 'event_payment_received', sprintf( 'In-person payment received for registration #%d', $id ), 'event', $id );
+    wp_send_json_success();
+} );
 
 /**
  * AJAX: Admin cancel a registration.

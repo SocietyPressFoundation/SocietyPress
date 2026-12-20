@@ -107,6 +107,8 @@ groups, and what they're researching.
 - Find member records that need attention (missing dates, unreachable members,
   possible duplicates and more), with the reason shown for each
 - List non-active members by how many months ago they expired
+- Log each attempt to contact a member, one at a time or for a whole mailing,
+  and list non-active members by how often you have tried
 - Show only members without an email address (active, non-active or all), combined with
   the plan, group and type filters, then print the list
 - Export any filtered view to CSV with live-count confirmation

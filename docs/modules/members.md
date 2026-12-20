@@ -46,6 +46,22 @@ There's no button to send one member a reminder on demand. To nudge someone, ema
 
 **Print / PDF** prints the same list, for a mailing or phone calls.
 
+## How to log a contact attempt
+
+For one member:
+
+1. Go to **Members**, point at the name and click **Log a contact**.
+2. Choose how you contacted them, the date and the result.
+3. Save the member.
+
+For many members, such as a renewal mailing:
+
+1. Go to **Members** and check the names.
+2. Under **Bulk actions**, choose **Log a contact**, then pick how, when and the result.
+3. Click **Apply**.
+
+To see who still needs a call, use the **Not Active, by Contact Attempts** choices in the first menu.
+
 ## How to find records that need attention
 
 1. Go to **Members**.

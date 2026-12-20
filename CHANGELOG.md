@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.250] — 2026-12-19
+
+**Log every attempt to reach a member.** Each member record has a Contact Log: how you contacted them, the date, the result and who did it. The Members list shows how many times someone has been contacted and when you last tried.
+
+**Log a whole mailing at once.** Check the members you wrote to, choose "Log a contact" under Bulk actions, and every one of them gets the entry.
+
+**List non-active members by how often you have tried.** The Members list's first menu can show those not contacted since they expired, contacted once or twice, or contacted three or more times.
+
 ## [1.5.249] — 2026-12-19
 
 **A Needs Attention list for member records.** The Members list's first menu can now show records with something missing or wrong: no expiration date, not active but not yet expired, deceased but still active, a malformed email address, no email address or phone number, or the same name as another member. "Needs Attention (any reason)" lists them all and says what is wrong with each. The dashboard tells you when there are any.

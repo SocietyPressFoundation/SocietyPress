@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.249
+ * Version:     1.5.250
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.249' );
+define( 'SOCIETYPRESS_VERSION', '1.5.250' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1148,6 +1148,25 @@ function sp_create_tables(): void {
         PRIMARY KEY (id),
         KEY user_id (user_id),
         KEY author_id (author_id)
+    ) {$charset_collate};" );
+
+    // ========================================================================
+    // sp_member_contacts — Attempts to reach a member (many per member)
+    //
+    // WHY apart from notes: a society has to be able to say how often, and how
+    //      lately, it tried someone, and free text can't be counted.
+    // ========================================================================
+    dbDelta( "CREATE TABLE {$prefix}member_contacts (
+        id           BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id      BIGINT(20) UNSIGNED NOT NULL,
+        contact_date DATE                NOT NULL,
+        method       VARCHAR(20)         NOT NULL,
+        result       VARCHAR(20)         NOT NULL,
+        note         VARCHAR(255)        NOT NULL DEFAULT '',
+        author_id    BIGINT(20) UNSIGNED NOT NULL,
+        created_at   DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY user_date (user_id, contact_date)
     ) {$charset_collate};" );
 
     // ========================================================================
@@ -10433,6 +10452,11 @@ function sp_member_list_views(): array {
             'view_gone_24_36' => __( 'Expired 24 to 35 months ago', 'societypress' ),
             'view_gone_36'    => __( 'Expired 36 or more months ago', 'societypress' ),
         ],
+        __( 'Not Active, by Contact Attempts', 'societypress' ) => [
+            'view_tried_0' => __( 'Not contacted since expiring', 'societypress' ),
+            'view_tried_1' => __( 'Contacted 1 or 2 times', 'societypress' ),
+            'view_tried_3' => __( 'Contacted 3 or more times', 'societypress' ),
+        ],
         __( 'Needs Attention', 'societypress' ) => array_merge(
             [ 'view_attention' => __( 'Needs Attention (any reason)', 'societypress' ) ],
             sp_member_attention_reasons()
@@ -10460,6 +10484,55 @@ function sp_member_list_views(): array {
             'view_birthdays' => sprintf( __( 'Birthdays in %s', 'societypress' ), $this_month ),
         ],
     ];
+}
+
+/** How someone was contacted. @return array<string, string> */
+function sp_contact_methods(): array {
+    return [
+        'phone'     => __( 'Phone call', 'societypress' ),
+        'email'     => __( 'Email', 'societypress' ),
+        'letter'    => __( 'Letter', 'societypress' ),
+        'text'      => __( 'Text message', 'societypress' ),
+        'in_person' => __( 'In person', 'societypress' ),
+    ];
+}
+
+/** What came of it. @return array<string, string> */
+function sp_contact_results(): array {
+    return [
+        'no_answer' => __( 'No answer yet', 'societypress' ),
+        'message'   => __( 'Left a message', 'societypress' ),
+        'reached'   => __( 'Reached them', 'societypress' ),
+        'renewing'  => __( 'Plans to renew', 'societypress' ),
+        'declined'  => __( 'Not renewing', 'societypress' ),
+        'bad'       => __( 'Wrong number, bounced or returned', 'societypress' ),
+    ];
+}
+
+/**
+ * Record one attempt to reach a member.
+ *
+ * @param string $date Y-m-d. Anything unreadable or in the future becomes today.
+ * @return bool False when the method isn't one we know.
+ */
+function sp_member_log_contact( int $user_id, string $date, string $method, string $result, string $note = '' ): bool {
+    global $wpdb;
+    if ( $user_id < 1 || ! isset( sp_contact_methods()[ $method ] ) ) {
+        return false;
+    }
+    $today = current_time( 'Y-m-d' );
+    $day   = DateTime::createFromFormat( '!Y-m-d', $date );
+    if ( ! $day || $day->format( 'Y-m-d' ) !== $date || $date > $today ) {
+        $date = $today;
+    }
+    return (bool) $wpdb->insert( $wpdb->prefix . 'sp_member_contacts', [
+        'user_id'      => $user_id,
+        'contact_date' => $date,
+        'method'       => $method,
+        'result'       => isset( sp_contact_results()[ $result ] ) ? $result : 'no_answer',
+        'note'         => mb_substr( sanitize_text_field( $note ), 0, 255 ),
+        'author_id'    => get_current_user_id(),
+    ] );
 }
 
 /**
@@ -10528,6 +10601,15 @@ function sp_member_list_view_where( string $view ): ?string {
     }
 
     switch ( $view ) {
+        case 'view_tried_0':
+        case 'view_tried_1':
+        case 'view_tried_3':
+            // Only tries since the membership ran out: a chat about last year's
+            // renewal says nothing about this one.
+            return "m.status NOT IN ('active','grace','pending') AND {$living} AND (
+                        SELECT COUNT(*) FROM {$wpdb->prefix}sp_member_contacts c
+                        WHERE c.user_id = m.user_id AND ( m.expiration_date IS NULL OR c.contact_date >= m.expiration_date )
+                    ) " . [ 'view_tried_0' => '= 0', 'view_tried_1' => 'BETWEEN 1 AND 2', 'view_tried_3' => '>= 3' ][ $view ];
         case 'view_attention':
             return '( ( ' . implode( ' ) OR ( ', array_map( 'sp_member_list_view_where', array_keys( sp_member_attention_reasons() ) ) ) . ' ) )';
         case 'view_attn_no_date':
@@ -19390,7 +19472,7 @@ function sp_get_dashboard_actions(): array {
             'module'     => '',
             'capability' => 'sp_manage_members',
             'urgency'    => 'soon',
-            'count'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members m WHERE " . sp_member_list_view_where( 'expired' ) ),
+            'count'      => static fn() => $count( "SELECT COUNT(*) FROM {$prefix}members m WHERE " . sp_member_list_view_where( 'expired' ) . ' AND ' . sp_member_list_view_where( 'view_tried_0' ) ),
             'line'       => static fn( int $n ) => sprintf(
                 /* translators: %s: number of lapsed memberships */
                 _n( '%s membership has lapsed and nobody has been asked back',
@@ -26184,6 +26266,7 @@ class SP_Members_List_Table extends WP_List_Table {
         return [
             'assign_to_group' => __( 'Assign to Group', 'societypress' ),
             'change_plan'     => __( 'Change Plan', 'societypress' ),
+            'log_contact'     => __( 'Log a contact', 'societypress' ),
         ] + ( current_user_can( 'sp_manage_communications' ) ? [
             'email_selected'  => __( 'Email selected', 'societypress' ),
         ] : [] ) + [
@@ -26225,11 +26308,21 @@ class SP_Members_List_Table extends WP_List_Table {
             $name .= '<br><span class="sp-text-danger sp-text-sm">' . esc_html( implode( ', ', $item->attention ) ) . '</span>';
         }
 
+        if ( ! empty( $item->contact_count ) ) {
+            $name .= '<br><span class="sp-text-muted sp-text-sm">' . esc_html( sprintf(
+                /* translators: 1: number of contact attempts, 2: date of the latest one */
+                _n( 'Contacted %1$d time, on %2$s', 'Contacted %1$d times, last on %2$s', (int) $item->contact_count, 'societypress' ),
+                (int) $item->contact_count,
+                sp_format_wall_clock( $item->last_contact, 'M j, Y' )
+            ) ) . '</span>';
+        }
+
         // Row actions: Edit and Delete links that appear on hover
         $edit_url = admin_url( 'admin.php?page=sp-member-edit&user_id=' . $item->user_id );
 
         $actions = [
             'edit' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url ), esc_html__( 'Edit', 'societypress' ) ),
+            'log_contact' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url . '#sp-contact-log' ), esc_html__( 'Log a contact', 'societypress' ) ),
         ];
 
         // WHY Make inactive is offered to everyone and Delete to administrators
@@ -26623,6 +26716,19 @@ class SP_Members_List_Table extends WP_List_Table {
         // Decrypt sensitive contact/address fields that are encrypted at rest
         $this->items  = sp_member_decrypt_rows( $this->items );
 
+        // How often each person on this page has been contacted, in one query.
+        if ( $this->items ) {
+            $tries = $wpdb->get_results(
+                "SELECT user_id, COUNT(*) AS n, MAX(contact_date) AS latest FROM {$wpdb->prefix}sp_member_contacts
+                 WHERE user_id IN (" . implode( ',', array_map( static fn( $m ) => (int) $m->user_id, $this->items ) ) . ') GROUP BY user_id',
+                OBJECT_K
+            );
+            foreach ( $this->items as $m ) {
+                $m->contact_count = (int) ( $tries[ $m->user_id ]->n ?? 0 );
+                $m->last_contact  = $tries[ $m->user_id ]->latest ?? '';
+            }
+        }
+
         // On the mixed list, say what is wrong with each person.
         if ( $this->items && 'view_attention' === ( $_GET['member_status'] ?? '' ) ) {
             $ids = implode( ',', array_map( static fn( $m ) => (int) $m->user_id, $this->items ) );
@@ -26706,7 +26812,7 @@ function sp_cascade_delete_member_data( int $user_id ): void {
     $p   = $wpdb->prefix . 'sp_';
     $uid = $user_id;
 
-    foreach ( [ 'member_surnames', 'member_payments', 'member_notes', 'member_research_areas', 'group_members',
+    foreach ( [ 'member_surnames', 'member_payments', 'member_notes', 'member_contacts', 'member_research_areas', 'group_members',
                 'event_registrations', 'volunteer_signups', 'volunteer_hours', 'volunteer_roles',
                 'pending_profile_changes', 'help_requests', 'help_responses', 'donations' ] as $table ) {
         $wpdb->delete( $p . $table, [ 'user_id' => $uid ], [ '%d' ] );
@@ -26891,6 +26997,44 @@ add_action( 'admin_init', function () {
         }
 
         wp_redirect( admin_url( 'admin.php?page=sp-members&made_inactive=' . $changed ) );
+        exit;
+    }
+
+    // ---- Bulk Log a contact ----
+    // WHY: a renewal letter goes to everyone who lapsed at once, and nobody
+    //      will open ninety records to write it down.
+    if ( ( ( $_REQUEST['action'] ?? '' ) === 'log_contact' || ( $_REQUEST['action2'] ?? '' ) === 'log_contact' )
+         && ( ! empty( $_REQUEST['member'] ) || ! empty( $_REQUEST['sp_apply_to_all'] ) ) ) {
+        check_admin_referer( 'bulk-members' );
+
+        if ( ! current_user_can( 'sp_manage_members' ) ) {
+            wp_die( esc_html__( 'You do not have permission to change members.', 'societypress' ) );
+        }
+
+        $logged = 0;
+        foreach ( sp_bulk_member_ids() as $user_id ) {
+            $logged += (int) sp_member_log_contact(
+                $user_id,
+                sanitize_text_field( wp_unslash( $_REQUEST['sp_contact_date'] ?? '' ) ),
+                sanitize_key( $_REQUEST['sp_contact_method'] ?? '' ),
+                sanitize_key( $_REQUEST['sp_contact_result'] ?? '' )
+            );
+        }
+        if ( $logged ) {
+            sp_audit( 'member_contact_logged', sprintf( 'Contact logged for %d member(s)', $logged ), 'member', 0 );
+        }
+
+        // Back to the same filtered list, to carry on with the next batch.
+        $back = [ 'page' => 'sp-members', 'contact_logged' => $logged ];
+        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'show_individual', 'show_organization' ] as $key ) {
+            if ( isset( $_REQUEST[ $key ] ) && '' !== $_REQUEST[ $key ] ) {
+                $back[ $key ] = rawurlencode( sanitize_text_field( wp_unslash( $_REQUEST[ $key ] ) ) );
+            }
+        }
+        if ( isset( $back['show_individual'] ) || isset( $back['show_organization'] ) ) {
+            $back['filter_action'] = 'Filter';
+        }
+        wp_safe_redirect( add_query_arg( $back, admin_url( 'admin.php' ) ) );
         exit;
     }
 
@@ -27774,6 +27918,17 @@ function sp_render_members_page(): void {
                 ) )
             );
         }
+        if ( isset( $_GET['contact_logged'] ) ) {
+            $count = (int) $_GET['contact_logged'];
+            printf(
+                '<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+                esc_html( sprintf(
+                    /* translators: %d: number of members the contact was recorded for */
+                    _n( 'Contact logged for %d member.', 'Contact logged for %d members.', $count, 'societypress' ),
+                    $count
+                ) )
+            );
+        }
         if ( isset( $_GET['plan_changed'] ) ) {
             $count = (int) $_GET['plan_changed'];
             printf(
@@ -27819,6 +27974,23 @@ function sp_render_members_page(): void {
                     <option value=""><?php echo esc_html( '— ' . __( 'Select Plan', 'societypress' ) . ' —' ); ?></option>
                     <?php foreach ( $assign_tiers as $at ) : ?>
                         <option value="<?php echo esc_attr( $at->id ); ?>"><?php echo esc_html( $at->name ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div id="sp-contact-log-wrap" class="sp-group-assign-wrap" style="display:none;">
+                <label for="sp-contact-method" class="sp-assign-label"><?php esc_html_e( 'Contacted by:', 'societypress' ); ?></label>
+                <select name="sp_contact_method" id="sp-contact-method">
+                    <?php foreach ( sp_contact_methods() as $key => $label ) : ?>
+                        <option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <label for="sp-contact-date" class="sp-assign-label"><?php esc_html_e( 'On:', 'societypress' ); ?></label>
+                <input type="date" name="sp_contact_date" id="sp-contact-date" value="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" max="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>">
+                <label for="sp-contact-result" class="sp-assign-label"><?php esc_html_e( 'Result:', 'societypress' ); ?></label>
+                <select name="sp_contact_result" id="sp-contact-result">
+                    <?php foreach ( sp_contact_results() as $key => $label ) : ?>
+                        <option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -27877,11 +28049,15 @@ function sp_render_members_page(): void {
                 if (planWrap) {
                     planWrap.style.display = sel.value === 'change_plan' ? '' : 'none';
                 }
+                var contactWrap = document.getElementById('sp-contact-log-wrap');
+                if (contactWrap) {
+                    contactWrap.style.display = sel.value === 'log_contact' ? '' : 'none';
+                }
                 // Only the actions that honour it may offer "apply to all";
                 // leaving it on screen for others would read as a promise the
                 // server does not keep.
                 if (allWrap) {
-                    var supported = ['assign_to_group', 'change_plan', 'make_inactive'].indexOf(sel.value) !== -1;
+                    var supported = ['assign_to_group', 'change_plan', 'log_contact', 'make_inactive'].indexOf(sel.value) !== -1;
                     allWrap.hidden = !supported;
                     if (!supported && allBox) {
                         allBox.checked = false;
@@ -27917,7 +28093,7 @@ function sp_render_members_page(): void {
                 var top    = form.querySelector('select[name="action"]');
                 var bottom = form.querySelector('select[name="action2"]');
                 var act    = (top && top.value !== '-1') ? top.value : (bottom ? bottom.value : '-1');
-                if (act !== 'change_plan' && act !== 'assign_to_group') return;
+                if (act !== 'change_plan' && act !== 'assign_to_group' && act !== 'log_contact') return;
                 e.preventDefault();
                 spConfirm(SP_APPLY_ALL_MSG.replace('%s', <?php echo (int) $sp_total_matches; ?>), function () {
                     form.dataset.spApplyAllConfirmed = '1';
@@ -28370,6 +28546,20 @@ add_action( 'admin_init', function () {
     sp_member_choices_save( (int) $user_id, wp_unslash( $_POST ) );
 
     // ================================================================
+    // CONTACT LOG — remove ticked entries, add one if a method was chosen
+    // ================================================================
+    foreach ( array_map( 'intval', (array) ( $_POST['contact_remove'] ?? [] ) ) as $contact_id ) {
+        $wpdb->delete( $prefix . 'member_contacts', [ 'id' => $contact_id, 'user_id' => $user_id ], [ '%d', '%d' ] );
+    }
+    sp_member_log_contact(
+        (int) $user_id,
+        sanitize_text_field( wp_unslash( $_POST['contact_date'] ?? '' ) ),
+        sanitize_key( $_POST['contact_method'] ?? '' ),
+        sanitize_key( $_POST['contact_result'] ?? '' ),
+        (string) wp_unslash( $_POST['contact_note'] ?? '' )
+    );
+
+    // ================================================================
     // NEW NOTE — Only insert if Harold actually typed something
     // ================================================================
     $new_note = sanitize_textarea_field( wp_unslash( $_POST['new_note'] ?? '' ) );
@@ -28810,6 +29000,72 @@ function sp_member_edit_load_context(): ?array {
         'admin_photo_url', 'has_custom_photo',
         'tiers', 'error', 'page_title'
     );
+}
+
+
+/**
+ * Render the Contact Log panel of the member edit screen.
+ *
+ * @param int $user_id Member being edited, 0 on the Add Member screen.
+ */
+function sp_render_member_edit_contact_log_section( int $user_id ): void {
+    global $wpdb;
+    $methods  = sp_contact_methods();
+    $results  = sp_contact_results();
+    $contacts = $user_id ? $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_member_contacts WHERE user_id = %d ORDER BY contact_date DESC, id DESC", $user_id
+    ) ) : [];
+    ?>
+    <div class="sp-section" id="sp-contact-log">
+        <h2><?php esc_html_e( 'Contact Log', 'societypress' ); ?></h2>
+        <div class="sp-section-body">
+            <?php foreach ( $contacts as $c ) :
+                $author = get_userdata( $c->author_id );
+            ?>
+                <div class="sp-note">
+                    <div>
+                        <strong><?php echo esc_html( sp_format_wall_clock( $c->contact_date, 'M j, Y' ) ); ?></strong>
+                        <?php echo esc_html( ( $methods[ $c->method ] ?? $c->method ) . ': ' . ( $results[ $c->result ] ?? $c->result ) ); ?>
+                        <?php if ( '' !== $c->note ) : ?><br><?php echo esc_html( $c->note ); ?><?php endif; ?>
+                    </div>
+                    <div class="sp-note-meta">
+                        <?php echo esc_html( $author ? $author->display_name : __( 'Unknown', 'societypress' ) ); ?> &mdash;
+                        <label><input type="checkbox" name="contact_remove[]" value="<?php echo (int) $c->id; ?>"> <?php esc_html_e( 'Remove when I save', 'societypress' ); ?></label>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+            <?php if ( ! $contacts ) : ?>
+                <p class="sp-member-edit-empty"><?php esc_html_e( 'No contact attempts yet.', 'societypress' ); ?></p>
+            <?php endif; ?>
+
+            <div class="sp-member-edit-note-wrap">
+                <p class="sp-member-edit-note-label"><?php esc_html_e( 'Log a Contact', 'societypress' ); ?></p>
+                <p>
+                    <label for="sp-contact-method"><?php esc_html_e( 'How', 'societypress' ); ?></label>
+                    <select name="contact_method" id="sp-contact-method">
+                        <option value=""><?php esc_html_e( 'Choose one', 'societypress' ); ?></option>
+                        <?php foreach ( $methods as $key => $label ) : ?>
+                            <option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <label for="sp-contact-date"><?php esc_html_e( 'Date', 'societypress' ); ?></label>
+                    <input type="date" name="contact_date" id="sp-contact-date" value="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" max="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>">
+                    <label for="sp-contact-result"><?php esc_html_e( 'Result', 'societypress' ); ?></label>
+                    <select name="contact_result" id="sp-contact-result">
+                        <?php foreach ( $results as $key => $label ) : ?>
+                            <option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </p>
+                <p>
+                    <label for="sp-contact-note"><?php esc_html_e( 'Details (optional)', 'societypress' ); ?></label><br>
+                    <input type="text" name="contact_note" id="sp-contact-note" maxlength="255" class="large-text">
+                </p>
+                <p class="description"><?php esc_html_e( 'Choose how you contacted them, then save the member.', 'societypress' ); ?></p>
+            </div>
+        </div>
+    </div>
+    <?php
 }
 
 
@@ -30720,6 +30976,7 @@ function sp_render_member_edit_page(): void {
             </div>
 
             <!-- ============================================================ -->
+            <?php sp_render_member_edit_contact_log_section( (int) ( $member->user_id ?? 0 ) ); ?>
             <?php sp_render_member_edit_admin_notes_section( $notes ); ?>
 
             <?php sp_render_member_edit_payment_history_section( $payments ); ?>
@@ -45282,7 +45539,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.249',
+            'version'     => '1.5.250',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45290,7 +45547,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.249',
+            'version'     => '1.5.250',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45298,7 +45555,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.249',
+            'version'     => '1.5.250',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45306,7 +45563,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.249',
+            'version'     => '1.5.250',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45314,7 +45571,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.249',
+            'version'     => '1.5.250',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -102520,6 +102777,22 @@ function sp_privacy_export_member_data( string $email_address, int $page = 1 ): 
         'data'              => $data,
     ];
 
+    foreach ( $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sp_member_contacts WHERE user_id = %d ORDER BY contact_date", $user->ID
+    ) ) as $c ) {
+        $export_items[] = [
+            'group_id'    => 'societypress-contacts',
+            'group_label' => __( 'Contact Log', 'societypress' ),
+            'item_id'     => 'contact-' . $c->id,
+            'data'        => [
+                [ 'name' => __( 'Date', 'societypress' ), 'value' => $c->contact_date ],
+                [ 'name' => __( 'How', 'societypress' ), 'value' => sp_contact_methods()[ $c->method ] ?? $c->method ],
+                [ 'name' => __( 'Result', 'societypress' ), 'value' => sp_contact_results()[ $c->result ] ?? $c->result ],
+                [ 'name' => __( 'Details', 'societypress' ), 'value' => $c->note ],
+            ],
+        ];
+    }
+
     return [ 'data' => $export_items, 'done' => true ];
 }
 
@@ -102763,6 +103036,7 @@ function sp_privacy_erase_member_data( string $email_address, int $page = 1 ): a
             [ 'user_id' => $user->ID ],
             [ '%d' ]
         );
+        $wpdb->delete( $wpdb->prefix . 'sp_member_contacts', [ 'user_id' => $user->ID ], [ '%d' ] );
         if ( $deleted ) {
             $items_removed = 1;
         }
@@ -123406,7 +123680,7 @@ function sp_rest_health_check(): WP_REST_Response {
         'event_speaker_assignments', 'event_speakers', 'events',
         'group_members', 'groups', 'help_requests', 'help_responses',
         'ical_feeds', 'library_categories', 'library_issues', 'library_items', 'member_meta',
-        'member_choices', 'member_notes', 'member_payments', 'member_relationships',
+        'member_choices', 'member_contacts', 'member_notes', 'member_payments', 'member_relationships',
         'member_research_areas', 'member_surnames', 'members',
         'membership_tiers', 'newsletters', 'order_items', 'orders',
         'pending_profile_changes', 'photo_album_items', 'photo_albums',

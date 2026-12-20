@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.243
+ * Version:     1.5.244
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.243' );
+define( 'SOCIETYPRESS_VERSION', '1.5.244' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -26314,6 +26314,14 @@ class SP_Members_List_Table extends WP_List_Table {
             esc_html__( 'Organizations', 'societypress' ) );
         echo '</label>';
 
+        // Its own checkbox rather than a status choice, so it combines with the
+        // others: "active members with no email" is the list that gets letters.
+        echo '<label class="sp-filter-checkbox-label">';
+        printf( '<input type="checkbox" name="no_email" value="1" %s> %s',
+            checked( ! empty( $_GET['no_email'] ), true, false ),
+            esc_html__( 'Only members without an email address', 'societypress' ) );
+        echo '</label>';
+
         submit_button( __( 'Filter', 'societypress' ), '', 'filter_action', false );
         echo '</div>';
     }
@@ -26390,6 +26398,11 @@ class SP_Members_List_Table extends WP_List_Table {
         } elseif ( $has_filter && $show_org && ! $show_ind ) {
             $where[]  = "m.member_type = %s";
             $values[] = 'organization';
+        }
+
+        // Matches the rows whose Email column reads "No email".
+        if ( ! empty( $_GET['no_email'] ) ) {
+            $where[] = 'NOT ( ' . SP_REAL_EMAIL_SQL . ' )';
         }
 
         // Dashboard quick-filter — special date-based filters from stat card links.
@@ -27562,7 +27575,7 @@ function sp_render_members_page(): void {
         // list in a new tab (browser "Print → Save as PDF"). We carry the active
         // search + filter params through so the printout matches what's on screen.
         $sp_print_args = [ 'page' => 'sp-members', 'sp_print' => 1 ];
-        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'sp_filter', 'orderby', 'order', 'show_individual', 'show_organization', 'filter_action' ] as $sp_pk ) {
+        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'sp_filter', 'orderby', 'order', 'show_individual', 'show_organization', 'no_email', 'filter_action' ] as $sp_pk ) {
             if ( isset( $_GET[ $sp_pk ] ) && $_GET[ $sp_pk ] !== '' ) {
                 $sp_print_args[ $sp_pk ] = sanitize_text_field( wp_unslash( $_GET[ $sp_pk ] ) );
             }
@@ -45154,7 +45167,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.243',
+            'version'     => '1.5.244',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45162,7 +45175,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.243',
+            'version'     => '1.5.244',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45170,7 +45183,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.243',
+            'version'     => '1.5.244',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45178,7 +45191,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.243',
+            'version'     => '1.5.244',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45186,7 +45199,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.243',
+            'version'     => '1.5.244',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

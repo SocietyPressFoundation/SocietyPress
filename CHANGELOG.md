@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.244] — 2026-12-19
+
+**Find members who have no email address.** The Members list has a new checkbox, "Only members without an email address". It works together with the other filters, so you can list active members with no email and print them for a mailing or a phone call.
+
 ## [1.5.243] — 2026-12-19
 
 **Instructors get their class list automatically.** Before a class that takes online registration, the instructor is emailed everyone signed up, with phone numbers, email addresses, party members, time slots and anything still owed. The waitlist is at the bottom. If nobody signed up, the email says so.

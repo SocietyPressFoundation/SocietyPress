@@ -38,6 +38,15 @@ Renewal reminders run automatically. Out of the box, each member gets an email 3
 
 There's no button to send one member a reminder on demand. To nudge someone, email them, or use **Blast Email** with the "Renewal due" audience to reach everyone expiring in the next 30 days.
 
+## How to find members without an email address
+
+1. Go to **Members**.
+2. To narrow the list first, pick a status such as **All Active**.
+3. Check **Only members without an email address**.
+4. Click **Filter**.
+
+**Print / PDF** prints the same list, for a mailing or phone calls.
+
 ## How to set up a member directory page
 
 Two paths:

@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.248] — 2026-12-19
+
+**Malformed email addresses are skipped.** Blast emails and renewal notices already left out members with no address. They now leave out addresses that can't work, such as "name@gmail" or "name@@example.org", and the recipient count matches.
+
+**Every other email gets the same check.** If one of several addresses is bad, the rest still get the email. If none is usable, the email isn't sent, and the email log says why. The address stays on the member's record so you can correct it.
+
 ## [1.5.247] — 2026-12-19
 
 **List non-active members who have no email address.** The Members list's first menu now has "No Email (non-active members)", next to the choices for active members and all records. It covers everyone who isn't active or in the grace period: expired, lapsed, pending, inactive and deceased.

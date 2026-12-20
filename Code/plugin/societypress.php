@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.247
+ * Version:     1.5.248
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.247' );
+define( 'SOCIETYPRESS_VERSION', '1.5.248' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45174,7 +45174,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.247',
+            'version'     => '1.5.248',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45182,7 +45182,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.247',
+            'version'     => '1.5.248',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45190,7 +45190,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.247',
+            'version'     => '1.5.248',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45198,7 +45198,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.247',
+            'version'     => '1.5.248',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45206,7 +45206,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.247',
+            'version'     => '1.5.248',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -72715,11 +72715,21 @@ add_filter( 'pre_wp_mail', function ( $null, $atts ) {
     $blocked = sp_email_should_block();
     $status  = $blocked ? 'blocked' : 'pending';
 
+    // Nobody to send to. Logged as failed, so the reason can be looked up.
+    $no_address = ! sp_email_usable_recipients( $atts['to'] ?? '' );
+    if ( $no_address ) {
+        $status = 'failed';
+    }
+
     // Log the email, with the member and email type if the sender labelled it
     // via sp_email_log_tag(). The label applies to this one message only.
     $ctx = $GLOBALS['sp_email_log_context'] ?? [];
     unset( $GLOBALS['sp_email_log_context'] );
-    $log_id = sp_email_log_insert( $to, $subject, $message, $headers, $status, null, $ctx['member_id'] ?? null, $ctx['email_type'] ?? null );
+    $log_id = sp_email_log_insert( $to, $subject, $message, $headers, $status, $no_address ? __( 'Not sent: the email address is missing or malformed.', 'societypress' ) : null, $ctx['member_id'] ?? null, $ctx['email_type'] ?? null );
+
+    if ( $no_address ) {
+        return false;
+    }
 
     // Stash the log_id so the success/failure hooks can find it
     if ( $log_id ) {
@@ -73032,6 +73042,41 @@ function sp_real_email( ?string $email ): string {
 // The same test for a query that joins wp_users as u. Written without a
 // percent sign so it is safe inside $wpdb->prepare().
 const SP_REAL_EMAIL_SQL = "u.user_email IS NOT NULL AND u.user_email != '' AND SUBSTRING_INDEX( u.user_email, '@', -1 ) <> 'placeholder.invalid'";
+
+// For choosing who gets an email: they have an address and it's put together
+// like one (name@domain.tld). Kept apart from the test above so a mistyped
+// address still shows on the member's record, where someone can correct it.
+const SP_SENDABLE_EMAIL_SQL = SP_REAL_EMAIL_SQL . " AND u.user_email REGEXP '^[^@[:space:],;:<>()]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$'";
+
+/**
+ * The usable addresses in an email's To line.
+ *
+ * @param string|string[] $to As given to wp_mail(): one address, a comma-separated
+ *                            list or an array, each optionally "Name <address>".
+ * @return string[]
+ */
+function sp_email_usable_recipients( $to ): array {
+    $usable = [];
+    foreach ( is_array( $to ) ? $to : explode( ',', (string) $to ) as $one ) {
+        $one     = trim( (string) $one );
+        $address = preg_match( '/<([^<>]*)>\s*$/', $one, $m ) ? trim( $m[1] ) : $one;
+        if ( is_email( sp_real_email( $address ) ) ) {
+            $usable[] = $one;
+        }
+    }
+    return $usable;
+}
+
+// Drop missing and malformed addresses from every email the site sends, so one
+// bad address can't stop the rest. With no good one left, To is kept as it was
+// for the log, and the pre_wp_mail hook below refuses the email.
+add_filter( 'wp_mail', function ( $atts ) {
+    $usable = sp_email_usable_recipients( $atts['to'] ?? '' );
+    if ( $usable ) {
+        $atts['to'] = $usable;
+    }
+    return $atts;
+}, PHP_INT_MAX );
 
 /**
  * Email a member their one-time setup link.
@@ -95546,7 +95591,7 @@ function sp_process_renewal_reminders(): void {
                  ON rr.user_id = m.user_id AND rr.reminder_type = %s
              WHERE m.expiration_date = %s
                AND m.status = 'active'
-               AND " . SP_REAL_EMAIL_SQL . "
+               AND " . SP_SENDABLE_EMAIL_SQL . "
                AND rr.id IS NULL",
             $reminder_key,
             $target_date
@@ -95698,7 +95743,7 @@ function sp_process_expired_notices(): bool {
              ON rr.user_id = m.user_id AND rr.reminder_type = %s
          WHERE m.expiration_date = %s
            AND m.status = 'active'
-           AND " . SP_REAL_EMAIL_SQL . "
+           AND " . SP_SENDABLE_EMAIL_SQL . "
            AND rr.id IS NULL",
         $reminder_key,
         $yesterday
@@ -98259,7 +98304,7 @@ function sp_render_blast_email_compose_page(): void {
         "SELECT COUNT(*) FROM {$prefix}members m
          JOIN {$wpdb->users} u ON m.user_id = u.ID
          WHERE m.status = 'active' AND m.blast_email_opt_out = 0
-         AND " . SP_REAL_EMAIL_SQL
+         AND " . SP_SENDABLE_EMAIL_SQL
     );
 
     ?>
@@ -99472,7 +99517,7 @@ function sp_blast_picked_ids( ?string $recipient_filter ): array {
  */
 function sp_blast_picked_where( bool $include_optout ): string {
     return ( $include_optout ? '1=1' : 'm.blast_email_opt_out = 0' )
-        . " AND " . SP_REAL_EMAIL_SQL;
+        . " AND " . SP_SENDABLE_EMAIL_SQL;
 }
 
 /**
@@ -99514,7 +99559,7 @@ function sp_blast_count_recipients( string $recipient_type, ?string $recipient_f
     // critical org-wide notices (the unsubscribe link is still sent).
     $optout_clause = $include_optout ? '' : ' AND m.blast_email_opt_out = 0';
     $base_where = "m.status = 'active'{$optout_clause}
-                   AND " . SP_REAL_EMAIL_SQL;
+                   AND " . SP_SENDABLE_EMAIL_SQL;
 
     if ( $recipient_type === 'group' && $recipient_filter ) {
         $filter = json_decode( $recipient_filter, true );
@@ -99586,7 +99631,7 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
 
     $optout_clause = $include_optout ? '' : ' AND m.blast_email_opt_out = 0';
     $base_where = "m.status = 'active'{$optout_clause}
-                   AND " . SP_REAL_EMAIL_SQL;
+                   AND " . SP_SENDABLE_EMAIL_SQL;
 
     $base_select = "SELECT DISTINCT m.user_id, u.user_email AS email, m.first_name, m.last_name, u.display_name
                     FROM {$prefix}members m

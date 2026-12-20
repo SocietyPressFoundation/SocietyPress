@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.255] — 2026-12-20
+
+**Bounced email is noticed.** When an address stops working, the "delivery failed" notice used to land in a mailbox where nobody could tell whose record it was. SocietyPress can now read those notices once an hour.
+
+- Set it up under **Send Email → Bounced email**: the mailbox your email comes from, its password and the mail server. **Save and check now** tests it straight away.
+- A member whose address bounced appears under **Needs Attention → Email bounced**, and their record shows the date and the mail server's reason.
+- The flag clears by itself when the address is corrected.
+- Temporary problems, such as a full mailbox, are ignored. Nothing in the mailbox is deleted, moved or marked as read.
+
 ## [1.5.254] — 2026-12-20
 
 **An incomplete email address gets a clear message.** Saving a member with an address like name@gmail, missing its .com, used to say "First name, last name, and email are required." It now names the address and says what to check, and the browser points it out before the form is sent.

@@ -43,6 +43,16 @@ A member who ticks "Do not send me any email" in My Account (or whom you mark th
 
 For a notice everyone must get — an emergency, a quorum call — tick **Send even to members who opted out**. Use it sparingly.
 
+## How to catch addresses that stopped working
+
+When an address stops working, the mail server sends a "delivery failed" notice back to the mailbox your email comes from. SocietyPress can read those notices for you.
+
+1. Go to **Newsletters & Email → Send Email** and find the **Bounced email** box.
+2. Enter the mailbox your email is sent from, its password and the mail server (usually "mail." followed by your website's name).
+3. Tick **Check this mailbox every hour** and click **Save and check now**.
+
+Members whose address bounced appear on the Members page under **Needs Attention → Email bounced**. Correct the address and the flag goes away. SocietyPress only reads the mailbox. It never deletes, moves or marks anything as read.
+
 ## How to see what happened
 
 **Newsletters & Email → Send Email** lists every email with its status and how many were sent and how many failed. A failure means WordPress couldn't hand that copy to your mail server; it doesn't tell you about mail that was accepted and later bounced or sorted into junk.

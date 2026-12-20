@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.254
+ * Version:     1.5.255
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.254' );
+define( 'SOCIETYPRESS_VERSION', '1.5.255' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -10581,6 +10581,7 @@ function sp_member_attention_reasons(): array {
         'view_attn_duplicate'   => __( 'Possible duplicate (same name)', 'societypress' ),
         'view_attn_nickname'    => __( 'Possible duplicate (preferred name)', 'societypress' ),
         'view_attn_near_email'  => __( 'Email almost matches a relative\'s', 'societypress' ),
+        'view_attn_bounced'     => __( 'Email bounced', 'societypress' ),
     ];
 }
 
@@ -10654,6 +10655,8 @@ function sp_member_list_view_where( string $view ): ?string {
         case 'view_attn_unreachable':
             return "{$living} AND NOT ( " . SP_REAL_EMAIL_SQL . " )
                     AND CONCAT_WS( '', m.alt_email, m.phone, m.cell, m.work_phone, m.alt_phone, m.toll_free_phone, m.international_phone, m.alt_international_phone ) = ''";
+        case 'view_attn_bounced':
+            return 'm.user_id IN (' . ( implode( ',', sp_bounced_member_ids() ) ?: '0' ) . ')';
         case 'view_shared_email':
         case 'view_attn_near_email':
             $ids = sp_member_email_overlaps()[ 'view_shared_email' === $view ? 'shared' : 'near' ];
@@ -30327,6 +30330,17 @@ function sp_render_member_edit_page(): void {
                                     esc_html_e( 'This is also the email they use to log in.', 'societypress' );
                                 }
                             ?></p>
+                            <?php $bounce = ( $no_email || empty( $wp_user->ID ) ) ? null : sp_member_bounce( (int) $wp_user->ID ); ?>
+                            <?php if ( $bounce ) : ?>
+                                <p class="description sp-member-edit-bounce"><?php
+                                    echo esc_html( sprintf(
+                                        /* translators: 1: date, 2: mail server's reason */
+                                        __( 'Mail to this address bounced on %1$s: %2$s Ask the member for a current address.', 'societypress' ),
+                                        wp_date( get_option( 'date_format' ), (int) $bounce['time'] ),
+                                        $bounce['reason'] ?: __( 'the mail server refused it.', 'societypress' )
+                                    ) );
+                                ?></p>
+                            <?php endif; ?>
                             <?php if ( ! empty( $member->share_email_with ) ) : ?>
                                 <label>
                                     <input type="checkbox" name="share_email" value="1">
@@ -45677,7 +45691,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.254',
+            'version'     => '1.5.255',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45685,7 +45699,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.254',
+            'version'     => '1.5.255',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45693,7 +45707,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.254',
+            'version'     => '1.5.255',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45701,7 +45715,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.254',
+            'version'     => '1.5.255',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45709,7 +45723,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.254',
+            'version'     => '1.5.255',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -98045,6 +98059,23 @@ function sp_handle_blast_email_actions(): void {
         exit;
     }
 
+    // The "Bounced email" box on this screen. A blank password keeps the saved one.
+    if ( isset( $_POST['sp_bounce_save'] ) ) {
+        check_admin_referer( 'sp_save_bounce_mailbox' );
+        $had      = sp_bounce_mailbox();
+        $password = (string) wp_unslash( $_POST['sp_bounce_password'] ?? '' );
+        update_option( 'sp_bounce_mailbox', [
+            'email'    => sanitize_email( wp_unslash( $_POST['sp_bounce_email'] ?? '' ) ),
+            'host'     => sanitize_text_field( wp_unslash( $_POST['sp_bounce_host'] ?? '' ) ),
+            'password' => '' !== $password ? sp_encrypt( $password ) : $had['password'],
+            'enabled'  => ! empty( $_POST['sp_bounce_enabled'] ),
+        ], false );
+        $result = sp_check_bounces();
+        set_transient( 'sp_bounce_notice_' . get_current_user_id(), is_wp_error( $result ) ? [ 'error' => $result->get_error_message() ] : $result, 120 );
+        wp_redirect( admin_url( 'admin.php?page=sp-blast-email&bounce_checked=1#sp-bounce-box' ) );
+        exit;
+    }
+
     // Clone an existing blast into a fresh draft. WHY: societies send near-identical
     // emails repeatedly (monthly meeting notice, renewal nudge); reusing a past
     // one beats retyping it. Sent blasts are read-only, so this is how you "edit
@@ -98290,6 +98321,66 @@ function sp_render_blast_email_page(): void {
             </select>
             <button type="submit" class="button"><?php esc_html_e( 'Save', 'societypress' ); ?></button>
         </form>
+
+        <?php
+        $sp_box  = sp_bounce_mailbox();
+        $sp_last = (array) get_option( 'sp_bounce_last', [] );
+        $sp_note = isset( $_GET['bounce_checked'] ) ? get_transient( 'sp_bounce_notice_' . get_current_user_id() ) : false;
+        ?>
+        <!-- Bounced email — read delivery-failure notices (see sp_check_bounces) -->
+        <form method="post" class="sp-send-speed" id="sp-bounce-box">
+            <?php wp_nonce_field( 'sp_save_bounce_mailbox' ); ?>
+            <h2><?php esc_html_e( 'Bounced email', 'societypress' ); ?></h2>
+            <p><?php esc_html_e( 'When an address stops working, the mail server sends a "delivery failed" notice back to the mailbox your email comes from. SocietyPress can read those notices once an hour and list the member under Members, Needs Attention, "Email bounced". It only reads. Nothing in the mailbox is deleted, moved or marked as read.', 'societypress' ); ?></p>
+            <?php if ( is_array( $sp_note ) ) : ?>
+                <div class="notice <?php echo empty( $sp_note['error'] ) ? 'notice-success' : 'notice-error'; ?> inline"><p><?php
+                    echo esc_html( ! empty( $sp_note['error'] )
+                        ? $sp_note['error']
+                        : ( $sp_note['flagged']
+                            /* translators: 1: number of notices, 2: names */
+                            ? sprintf( __( 'Checked. Read %1$d delivery-failure notices. Flagged: %2$s.', 'societypress' ), $sp_note['read'], implode( ', ', $sp_note['flagged'] ) )
+                            /* translators: %d: number of notices */
+                            : sprintf( __( 'Checked. Read %d delivery-failure notices. No member needed flagging.', 'societypress' ), $sp_note['read'] ) ) );
+                ?></p></div>
+            <?php elseif ( ! empty( $sp_last['time'] ) ) : ?>
+                <p class="description"><?php
+                    echo esc_html( ! empty( $sp_last['error'] )
+                        /* translators: 1: date and time, 2: error */
+                        ? sprintf( __( 'Last check %1$s failed: %2$s', 'societypress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $sp_last['time'] ), $sp_last['error'] )
+                        /* translators: %s: date and time */
+                        : sprintf( __( 'Last checked %s.', 'societypress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $sp_last['time'] ) ) );
+                ?></p>
+            <?php endif; ?>
+            <p>
+                <label for="sp-bounce-email"><?php esc_html_e( 'Mailbox address', 'societypress' ); ?></label><br>
+                <input type="email" id="sp-bounce-email" name="sp_bounce_email" class="regular-text" value="<?php echo esc_attr( $sp_box['email'] ); ?>" placeholder="<?php echo esc_attr( sp_settings()['email_from_email'] ?? '' ); ?>">
+            </p>
+            <p>
+                <label for="sp-bounce-password"><?php esc_html_e( 'Mailbox password', 'societypress' ); ?></label><br>
+                <input type="password" id="sp-bounce-password" name="sp_bounce_password" class="regular-text" autocomplete="new-password" placeholder="<?php echo $sp_box['password'] ? esc_attr__( 'Saved. Leave blank to keep it.', 'societypress' ) : ''; ?>">
+                <button type="button" class="button" id="sp-bounce-show" aria-controls="sp-bounce-password"><?php esc_html_e( 'Show', 'societypress' ); ?></button>
+            </p>
+            <p>
+                <label for="sp-bounce-host"><?php esc_html_e( 'Mail server', 'societypress' ); ?></label><br>
+                <input type="text" id="sp-bounce-host" name="sp_bounce_host" class="regular-text" value="<?php echo esc_attr( $sp_box['host'] ); ?>" placeholder="mail.example.org">
+                <span class="description"><?php esc_html_e( 'Usually "mail." followed by your website\'s name. Your web host can tell you.', 'societypress' ); ?></span>
+            </p>
+            <p>
+                <label><input type="checkbox" name="sp_bounce_enabled" value="1" <?php checked( $sp_box['enabled'] ); ?>> <?php esc_html_e( 'Check this mailbox every hour', 'societypress' ); ?></label>
+            </p>
+            <button type="submit" name="sp_bounce_save" value="1" class="button"><?php esc_html_e( 'Save and check now', 'societypress' ); ?></button>
+        </form>
+        <script>
+        ( function () {
+            var b = document.getElementById( 'sp-bounce-show' ), f = document.getElementById( 'sp-bounce-password' );
+            if ( ! b || ! f ) { return; }
+            b.addEventListener( 'click', function () {
+                var hidden = f.type === 'password';
+                f.type = hidden ? 'text' : 'password';
+                b.textContent = hidden ? <?php echo wp_json_encode( __( 'Hide', 'societypress' ) ); ?> : <?php echo wp_json_encode( __( 'Show', 'societypress' ) ); ?>;
+            } );
+        } )();
+        </script>
 
         <!-- Status filter tabs -->
         <ul class="subsubsub sp-blast-email-tabs">
@@ -100624,6 +100715,312 @@ function sp_blast_process_merge_tags( string $body, object $recipient ): string 
 
     return str_replace( array_keys( $legacy ), array_values( $legacy ), $body );
 }
+
+// ============================================================================
+// BOUNCED EMAIL — notice addresses that no longer work
+//
+// WHY: when an address dies, the mail server sends a "delivery failed" notice
+//      back to the sender's mailbox, where a volunteer reads it, can't tell
+//      whose record it belongs to, and deletes it. One member went weeks
+//      without a single email that way. SocietyPress now reads those notices
+//      itself and puts the member on the Needs Attention list.
+//
+// HOW: once an hour it signs in to the mailbox bounces arrive at (the From
+//      address of the society's email) and reads new delivery-failure reports.
+//      Only permanent failures count; "mailbox full" and other temporary ones
+//      are ignored. The flag clears by itself once the address is changed.
+//
+// WHY our own small IMAP reader: PHP's IMAP extension was removed in PHP 8.4,
+//      and hosts are dropping it. This reader uses plain sockets, opens every
+//      folder read-only and fetches with BODY.PEEK, so it can never delete,
+//      move or mark a message as read.
+// ============================================================================
+
+/**
+ * The saved mailbox details, with the password still encrypted.
+ *
+ * @return array{email:string, host:string, password:string, enabled:bool}
+ */
+function sp_bounce_mailbox(): array {
+    $saved = (array) get_option( 'sp_bounce_mailbox', [] );
+    $email = (string) ( $saved['email'] ?? '' );
+    return [
+        'email'    => $email,
+        'host'     => (string) ( $saved['host'] ?? '' ) ?: ( str_contains( $email, '@' ) ? 'mail.' . substr( strrchr( $email, '@' ), 1 ) : '' ),
+        'password' => (string) ( $saved['password'] ?? '' ),
+        'enabled'  => ! empty( $saved['enabled'] ),
+    ];
+}
+
+/**
+ * Connect and sign in.
+ *
+ * @return array|WP_Error Connection: ['fp' => resource, 'n' => int].
+ */
+function sp_imap_connect( string $host, string $user, string $password ) {
+    $port = 993;
+    if ( preg_match( '/^(.+):(\d+)$/', $host, $m ) ) {
+        [ , $host, $port ] = $m;
+    }
+    $context = stream_context_create( [ 'ssl' => [ 'peer_name' => $host, 'SNI_enabled' => true ] ] );
+    $fp      = @stream_socket_client( 'ssl://' . $host . ':' . (int) $port, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $context );
+    if ( ! $fp ) {
+        /* translators: 1: mail server name, 2: technical error */
+        return new WP_Error( 'sp_imap', sprintf( __( 'Could not reach the mail server %1$s (%2$s). Check the server name.', 'societypress' ), $host, $errstr ?: $errno ) );
+    }
+    stream_set_timeout( $fp, 20 );
+    $conn  = [ 'fp' => $fp, 'n' => 0 ];
+    $hello = fgets( $fp );
+    if ( ! is_string( $hello ) || ! str_starts_with( $hello, '* OK' ) ) {
+        fclose( $fp );
+        return new WP_Error( 'sp_imap', __( 'The mail server did not answer as expected.', 'societypress' ) );
+    }
+    $login = sp_imap_command( $conn, 'LOGIN ' . sp_imap_quote( $user ) . ' ' . sp_imap_quote( $password ) );
+    if ( ! $login['ok'] ) {
+        fclose( $fp );
+        return new WP_Error( 'sp_imap', __( 'The mail server refused the email address or password.', 'societypress' ) );
+    }
+    return $conn;
+}
+
+/**
+ * A string as an IMAP quoted string.
+ */
+function sp_imap_quote( string $s ): string {
+    return '"' . str_replace( [ '\\', '"' ], [ '\\\\', '\\"' ], $s ) . '"';
+}
+
+/**
+ * Send one command and read everything up to its tagged reply.
+ *
+ * A response line that announces a literal ({123}) is stored with the literal
+ * itself, so a FETCH comes back as ['line' => '* 4 FETCH (UID 9 BODY[]', 'data' => '...'].
+ *
+ * @return array{ok: bool, items: array<int, array{line: string, data: string}>}
+ */
+function sp_imap_command( array &$conn, string $command ): array {
+    $tag = 'S' . ( ++$conn['n'] );
+    fwrite( $conn['fp'], $tag . ' ' . $command . "\r\n" );
+    $items = [];
+    while ( ! feof( $conn['fp'] ) ) {
+        $line = fgets( $conn['fp'] );
+        if ( false === $line ) {
+            break; // Timed out.
+        }
+        $data = '';
+        while ( preg_match( '/\{(\d+)\}\r\n$/', $line, $m ) ) {
+            $want  = (int) $m[1];
+            $chunk = '';
+            while ( strlen( $chunk ) < $want && ! feof( $conn['fp'] ) ) {
+                $part = fread( $conn['fp'], min( 8192, $want - strlen( $chunk ) ) );
+                if ( false === $part || '' === $part ) {
+                    break 2;
+                }
+                $chunk .= $part;
+            }
+            $data .= $chunk;
+            $more  = fgets( $conn['fp'] );
+            $line  = rtrim( $line ) . ( is_string( $more ) ? ' ' . $more : '' );
+        }
+        if ( str_starts_with( $line, $tag . ' ' ) ) {
+            return [ 'ok' => (bool) preg_match( '/^' . $tag . ' OK/i', $line ), 'items' => $items ];
+        }
+        $items[] = [ 'line' => rtrim( $line ), 'data' => $data ];
+    }
+    return [ 'ok' => false, 'items' => $items ];
+}
+
+/**
+ * The folders bounces can be in: the inbox, and the trash and junk folders
+ * where volunteers put them.
+ *
+ * @return string[]
+ */
+function sp_imap_bounce_folders( array &$conn ): array {
+    $folders = [ 'INBOX' ];
+    foreach ( sp_imap_command( $conn, 'LIST "" "*"' )['items'] as $item ) {
+        if ( ! preg_match( '/^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (.+)$/i', $item['line'], $m ) ) {
+            continue;
+        }
+        $name = '' !== $item['data'] ? $item['data'] : trim( stripcslashes( trim( $m[2] ) ), '"' );
+        $leaf = strtolower( (string) preg_replace( '/^.*[.\/]/', '', $name ) );
+        if ( preg_match( '/\\\\(Trash|Junk)/i', $m[1] ) || in_array( $leaf, [ 'trash', 'junk', 'spam', 'deleted items', 'deleted messages' ], true ) ) {
+            $folders[] = $name;
+        }
+    }
+    return array_values( array_unique( $folders ) );
+}
+
+/**
+ * Permanent failures in one delivery report.
+ *
+ * @return array<int, array{address: string, reason: string}>
+ */
+function sp_bounce_parse_report( string $raw ): array {
+    $found = [];
+    $text  = str_replace( "\r\n", "\n", $raw );
+    // Each recipient is one blank-line-separated block of the report.
+    foreach ( preg_split( '/\n\s*\n/', $text ) as $block ) {
+        if ( ! preg_match( '/^Final-Recipient:\s*[^;\n]*;\s*<?([^\s>]+@[^\s>]+)>?/mi', $block, $to )
+                || ! preg_match( '/^Action:\s*failed/mi', $block )
+                || ( preg_match( '/^Status:\s*(\d)/mi', $block, $st ) && '5' !== $st[1] ) ) {
+            continue;
+        }
+        $reason = preg_match( '/^Diagnostic-Code:\s*[^;\n]*;\s*(.+(?:\n[ \t].+)*)/mi', $block, $d ) ? preg_replace( '/\s+/', ' ', $d[1] ) : '';
+        $found[] = [ 'address' => strtolower( trim( $to[1] ) ), 'reason' => mb_substr( (string) $reason, 0, 200 ) ];
+    }
+    return $found;
+}
+
+/**
+ * Read new delivery-failure notices and flag the members they name.
+ *
+ * @return array|WP_Error Summary: read, flagged (names), skipped_tagged.
+ */
+function sp_check_bounces() {
+    $box = sp_bounce_mailbox();
+    if ( '' === $box['email'] || '' === $box['password'] ) {
+        return new WP_Error( 'sp_bounce', __( 'Enter the mailbox address and password first.', 'societypress' ) );
+    }
+    $conn = sp_imap_connect( $box['host'], $box['email'], (string) sp_decrypt( $box['password'] ) );
+    if ( is_wp_error( $conn ) ) {
+        update_option( 'sp_bounce_last', [ 'time' => time(), 'error' => $conn->get_error_message() ], false );
+        return $conn;
+    }
+
+    $state   = (array) get_option( 'sp_bounce_state', [] );
+    $started = time();
+    $summary = [ 'time' => $started, 'read' => 0, 'flagged' => [], 'error' => '' ];
+
+    foreach ( sp_imap_bounce_folders( $conn ) as $folder ) {
+        if ( time() - $started > 40 ) {
+            break; // The rest waits for the next hourly check.
+        }
+        $open = sp_imap_command( $conn, 'EXAMINE ' . sp_imap_quote( $folder ) );
+        if ( ! $open['ok'] ) {
+            continue;
+        }
+        $validity = '';
+        foreach ( $open['items'] as $item ) {
+            if ( preg_match( '/UIDVALIDITY (\d+)/i', $item['line'], $m ) ) {
+                $validity = $m[1];
+            }
+        }
+        $key  = md5( $box['email'] . '|' . $folder );
+        $last = ( ( $state[ $key ]['validity'] ?? '' ) === $validity ) ? (int) $state[ $key ]['uid'] : 0;
+
+        // First visit: the last 60 days. After that: only what arrived since.
+        $search = $last
+            ? sp_imap_command( $conn, 'UID SEARCH UID ' . ( $last + 1 ) . ':*' )
+            : sp_imap_command( $conn, 'UID SEARCH SINCE ' . gmdate( 'j-M-Y', strtotime( '-60 days' ) ) );
+        $uids = [];
+        foreach ( $search['items'] as $item ) {
+            if ( preg_match( '/^\* SEARCH ?(.*)$/i', $item['line'], $m ) ) {
+                $uids = array_merge( $uids, array_map( 'intval', preg_split( '/\s+/', trim( $m[1] ), -1, PREG_SPLIT_NO_EMPTY ) ) );
+            }
+        }
+        $uids = array_slice( array_values( array_filter( array_unique( $uids ), static fn( $u ) => $u > $last ) ), 0, 500 );
+        sort( $uids );
+
+        foreach ( array_chunk( $uids, 50 ) as $chunk ) {
+            $heads = sp_imap_command( $conn, 'UID FETCH ' . implode( ',', $chunk ) . ' (UID BODY.PEEK[HEADER.FIELDS (FROM CONTENT-TYPE DATE)])' );
+            $reports = [];
+            foreach ( $heads['items'] as $item ) {
+                if ( preg_match( '/UID (\d+)/', $item['line'], $u ) && preg_match( '/report-type="?delivery-status/i', $item['data'] ) ) {
+                    $reports[ (int) $u[1] ] = preg_match( '/^Date:\s*(.+)$/mi', $item['data'], $dt ) ? strtotime( trim( $dt[1] ) ) : time();
+                }
+            }
+            foreach ( $reports as $uid => $when ) {
+                $body = sp_imap_command( $conn, 'UID FETCH ' . $uid . ' (UID BODY.PEEK[]<0.60000>)' );
+                $summary['read']++;
+                foreach ( sp_bounce_parse_report( (string) ( $body['items'][0]['data'] ?? '' ) ) as $fail ) {
+                    foreach ( sp_bounce_record( $fail['address'], $fail['reason'], $when ?: time() ) as $name ) {
+                        $summary['flagged'][] = $name;
+                    }
+                }
+            }
+            $state[ $key ] = [ 'validity' => $validity, 'uid' => max( $chunk ) ];
+        }
+    }
+    sp_imap_command( $conn, 'LOGOUT' );
+    fclose( $conn['fp'] );
+
+    $summary['flagged'] = array_values( array_unique( $summary['flagged'] ) );
+    update_option( 'sp_bounce_state', $state, false );
+    update_option( 'sp_bounce_last', $summary, false );
+    return $summary;
+}
+
+/**
+ * Flag every member at an address that permanently failed.
+ *
+ * WHY skip our +sp tag: those failed because some providers refuse the tag
+ *      itself, not because the inbox is gone, and mail no longer goes there.
+ *
+ * @return string[] Names of the members flagged.
+ */
+function sp_bounce_record( string $address, string $reason, int $when ): array {
+    if ( preg_match( '/\+sp\d+@/i', $address ) ) {
+        return [];
+    }
+    $names = [];
+    foreach ( sp_accounts_at_inbox( $address ) as $user ) {
+        if ( ! sp_user_has_member_record( (int) $user->ID ) ) {
+            continue;
+        }
+        $had = (array) get_user_meta( $user->ID, 'sp_email_bounce', true );
+        if ( ( $had['address'] ?? '' ) === $address && (int) ( $had['time'] ?? 0 ) >= $when ) {
+            continue;
+        }
+        update_user_meta( $user->ID, 'sp_email_bounce', [ 'address' => $address, 'reason' => $reason, 'time' => $when ] );
+        $names[] = $user->display_name;
+    }
+    return $names;
+}
+
+/**
+ * The bounce on file for a member, if it is for the address they have now.
+ *
+ * WHY compare addresses: correcting the address is the fix, so the flag goes
+ *      away by itself without anyone having to clear it.
+ */
+function sp_member_bounce( int $user_id ): ?array {
+    $bounce = get_user_meta( $user_id, 'sp_email_bounce', true );
+    $user   = get_userdata( $user_id );
+    if ( ! is_array( $bounce ) || ! $user ) {
+        return null;
+    }
+    return 0 === strcasecmp( $bounce['address'] ?? '', sp_real_email( $user->user_email ) ) ? $bounce : null;
+}
+
+/**
+ * Members whose current address has bounced.
+ *
+ * @return int[]
+ */
+function sp_bounced_member_ids(): array {
+    global $wpdb;
+    $ids = [];
+    foreach ( (array) $wpdb->get_col( "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = 'sp_email_bounce'" ) as $id ) {
+        if ( sp_member_bounce( (int) $id ) ) {
+            $ids[] = (int) $id;
+        }
+    }
+    return $ids;
+}
+
+add_action( 'sp_check_bounces_cron', static function () {
+    sp_check_bounces();
+} );
+add_action( 'init', static function () {
+    $on = sp_bounce_mailbox()['enabled'];
+    $at = wp_next_scheduled( 'sp_check_bounces_cron' );
+    if ( $on && ! $at ) {
+        wp_schedule_event( time() + 300, 'hourly', 'sp_check_bounces_cron' );
+    } elseif ( ! $on && $at ) {
+        wp_clear_scheduled_hook( 'sp_check_bounces_cron' );
+    }
+} );
 
 // ============================================================================
 // HOURLY EMAIL LIMIT — keep bulk sends under the web host's per-hour cap

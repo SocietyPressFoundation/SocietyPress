@@ -46,6 +46,13 @@ There's no button to send one member a reminder on demand. To nudge someone, ema
 
 **Print / PDF** prints the same list, for a mailing or phone calls.
 
+## How to find records that need attention
+
+1. Go to **Members**.
+2. In the first menu, pick **Needs Attention (any reason)**, or one reason below it.
+3. Click **Filter**. The reason appears in red under each name.
+4. Click a name's **Edit** link to correct the record.
+
 ## How to set up a member directory page
 
 Two paths:

@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.249] — 2026-12-19
+
+**A Needs Attention list for member records.** The Members list's first menu can now show records with something missing or wrong: no expiration date, not active but not yet expired, deceased but still active, a malformed email address, no email address or phone number, or the same name as another member. "Needs Attention (any reason)" lists them all and says what is wrong with each. The dashboard tells you when there are any.
+
+**List non-active members by how long ago they expired.** The same menu has choices from under 3 months to 36 or more. Deceased members are left out, so the list is ready for contacting people.
+
 ## [1.5.248] — 2026-12-19
 
 **Malformed email addresses are skipped.** Blast emails and renewal notices already left out members with no address. They now leave out addresses that can't work, such as "name@gmail" or "name@@example.org", and the recipient count matches.

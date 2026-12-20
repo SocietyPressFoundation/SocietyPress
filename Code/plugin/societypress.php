@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.248
+ * Version:     1.5.249
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.248' );
+define( 'SOCIETYPRESS_VERSION', '1.5.249' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -10425,6 +10425,18 @@ function sp_member_list_views(): array {
             'inactive'            => __( 'Inactive', 'societypress' ),
             'deceased'            => __( 'Deceased', 'societypress' ),
         ],
+        __( 'Not Active, by Time Since Expiring', 'societypress' ) => [
+            'view_gone_0_3'   => __( 'Expired under 3 months ago', 'societypress' ),
+            'view_gone_3_6'   => __( 'Expired 3 to 5 months ago', 'societypress' ),
+            'view_gone_6_12'  => __( 'Expired 6 to 11 months ago', 'societypress' ),
+            'view_gone_12_24' => __( 'Expired 12 to 23 months ago', 'societypress' ),
+            'view_gone_24_36' => __( 'Expired 24 to 35 months ago', 'societypress' ),
+            'view_gone_36'    => __( 'Expired 36 or more months ago', 'societypress' ),
+        ],
+        __( 'Needs Attention', 'societypress' ) => array_merge(
+            [ 'view_attention' => __( 'Needs Attention (any reason)', 'societypress' ) ],
+            sp_member_attention_reasons()
+        ),
         __( 'New (by join date)', 'societypress' ) => [
             /* translators: %s: name of last month */
             'view_new_last_month' => sprintf( __( 'Joined in %s', 'societypress' ), $prev_month ),
@@ -10451,6 +10463,24 @@ function sp_member_list_views(): array {
 }
 
 /**
+ * The problems that put a member record on the Needs Attention list.
+ *
+ * Each key is also a Members list view, so every reason can be listed alone.
+ *
+ * @return array<string, string> View => label.
+ */
+function sp_member_attention_reasons(): array {
+    return [
+        'view_attn_no_date'     => __( 'No expiration date', 'societypress' ),
+        'view_attn_future'      => __( 'Not active, but not yet expired', 'societypress' ),
+        'view_attn_deceased'    => __( 'Deceased, but still active', 'societypress' ),
+        'view_attn_bad_email'   => __( 'Malformed email address', 'societypress' ),
+        'view_attn_unreachable' => __( 'No email address or phone number', 'societypress' ),
+        'view_attn_duplicate'   => __( 'Possible duplicate (same name)', 'societypress' ),
+    ];
+}
+
+/**
  * SQL condition for one of the date-based Members list views.
  *
  * WHY: Members stay "active" through the grace period (sp_expire_lapsed_members
@@ -10459,7 +10489,8 @@ function sp_member_list_views(): array {
  *
  * @param string $view A value from sp_member_list_views().
  * @return string|null WHERE fragment on alias m, or null for a plain status.
- *                     The no-email views also need wp_users joined as u.
+ *                     The no-email and needs-attention views also need
+ *                     wp_users joined as u.
  */
 function sp_member_list_view_where( string $view ): ?string {
     global $wpdb;
@@ -10482,7 +10513,45 @@ function sp_member_list_view_where( string $view ): ?string {
     $renewed  = "m.user_id IN (SELECT p.user_id FROM {$wpdb->prefix}sp_member_payments p
                  WHERE p.type = 'dues' AND ( m.join_date IS NULL OR p.date > m.join_date ) AND p.date BETWEEN %s AND %s)";
 
+    // Nobody is asked to chase up, or fix the details of, someone who has died.
+    $living   = "m.deceased = 0 AND m.status <> 'deceased'";
+
+    if ( preg_match( '/^view_gone_(\d+)(?:_(\d+))?$/', $view, $gone ) ) {
+        // Whole months, so someone three months gone today is in "3 to 5".
+        $since = gmdate( 'Y-m-d', strtotime( '-' . (int) $gone[1] . ' months', $now ) );
+        $sql   = "m.status NOT IN ('active','grace') AND {$living} AND {$not_lifetime} AND m.expiration_date "
+               . ( (int) $gone[1] ? "<= '{$since}'" : "< '{$today}'" );
+        if ( ! empty( $gone[2] ) ) {
+            $sql .= " AND m.expiration_date > '" . gmdate( 'Y-m-d', strtotime( '-' . (int) $gone[2] . ' months', $now ) ) . "'";
+        }
+        return $sql;
+    }
+
     switch ( $view ) {
+        case 'view_attention':
+            return '( ( ' . implode( ' ) OR ( ', array_map( 'sp_member_list_view_where', array_keys( sp_member_attention_reasons() ) ) ) . ' ) )';
+        case 'view_attn_no_date':
+            return "{$living} AND m.status <> 'pending' AND m.lifetime = 0 AND ( m.expiration_date IS NULL OR m.expiration_date <= '0000-00-00' )";
+        case 'view_attn_future':
+            return "{$living} AND m.status IN ('expired','lapsed','inactive') AND {$not_lifetime} AND m.expiration_date > '{$today}'";
+        case 'view_attn_deceased':
+            return "m.deceased = 1 AND m.status IN ('active','grace')";
+        case 'view_attn_bad_email':
+            return "{$living} AND " . SP_REAL_EMAIL_SQL . ' AND NOT ( ' . SP_SENDABLE_EMAIL_SQL . ' )';
+        case 'view_attn_unreachable':
+            return "{$living} AND NOT ( " . SP_REAL_EMAIL_SQL . " )
+                    AND CONCAT_WS( '', m.alt_email, m.phone, m.cell, m.work_phone, m.alt_phone, m.toll_free_phone, m.international_phone, m.alt_international_phone ) = ''";
+        case 'view_attn_duplicate':
+            // Grouped once rather than compared row by row, which crawls on a
+            // roster of thousands.
+            return "( ( m.member_type <> 'organization' AND ( m.last_name, m.first_name ) IN (
+                        SELECT d.last_name, d.first_name FROM {$wpdb->prefix}sp_members d
+                        WHERE d.member_type <> 'organization' AND d.first_name <> '' AND d.last_name <> ''
+                        GROUP BY d.last_name, d.first_name HAVING COUNT(*) > 1 ) )
+                    OR ( m.member_type = 'organization' AND m.organization_name IN (
+                        SELECT d.organization_name FROM {$wpdb->prefix}sp_members d
+                        WHERE d.member_type = 'organization' AND d.organization_name <> ''
+                        GROUP BY d.organization_name HAVING COUNT(*) > 1 ) ) )";
         case 'active':
             return "m.status IN ('active','grace')";
         case 'expired':
@@ -19333,6 +19402,24 @@ function sp_get_dashboard_actions(): array {
             'url'        => static fn() => admin_url( 'admin.php?page=sp-members&member_status=expired' ),
         ],
 
+        'member_records' => [
+            'module'     => '',
+            'capability' => 'sp_manage_members',
+            'urgency'    => 'soon',
+            'count'      => static fn() => $count(
+                "SELECT COUNT(*) FROM {$prefix}members m LEFT JOIN {$wpdb->users} u ON u.ID = m.user_id WHERE " . sp_member_list_view_where( 'view_attention' )
+            ),
+            'line'       => static fn( int $n ) => sprintf(
+                /* translators: %s: number of member records */
+                _n( '%s member record has something missing or wrong',
+                    '%s member records have something missing or wrong',
+                    $n, 'societypress' ),
+                number_format_i18n( $n )
+            ),
+            'do'         => __( 'See what', 'societypress' ),
+            'url'        => static fn() => admin_url( 'admin.php?page=sp-members&member_status=view_attention' ),
+        ],
+
         'chairless' => [
             'module'     => 'governance',
             'capability' => 'sp_manage_governance',
@@ -26134,6 +26221,10 @@ class SP_Members_List_Table extends WP_List_Table {
             }
         }
 
+        if ( ! empty( $item->attention ) ) {
+            $name .= '<br><span class="sp-text-danger sp-text-sm">' . esc_html( implode( ', ', $item->attention ) ) . '</span>';
+        }
+
         // Row actions: Edit and Delete links that appear on hover
         $edit_url = admin_url( 'admin.php?page=sp-member-edit&user_id=' . $item->user_id );
 
@@ -26531,6 +26622,23 @@ class SP_Members_List_Table extends WP_List_Table {
         $this->items  = $wpdb->get_results( $wpdb->prepare( $query, ...$query_values ) );
         // Decrypt sensitive contact/address fields that are encrypted at rest
         $this->items  = sp_member_decrypt_rows( $this->items );
+
+        // On the mixed list, say what is wrong with each person.
+        if ( $this->items && 'view_attention' === ( $_GET['member_status'] ?? '' ) ) {
+            $ids = implode( ',', array_map( static fn( $m ) => (int) $m->user_id, $this->items ) );
+            $why = [];
+            foreach ( sp_member_attention_reasons() as $view => $label ) {
+                foreach ( $wpdb->get_col(
+                    "SELECT m.user_id FROM {$table} m LEFT JOIN {$wpdb->users} u ON m.user_id = u.ID
+                     WHERE m.user_id IN ({$ids}) AND " . sp_member_list_view_where( $view )
+                ) as $id ) {
+                    $why[ (int) $id ][] = $label;
+                }
+            }
+            foreach ( $this->items as $m ) {
+                $m->attention = $why[ (int) $m->user_id ] ?? [];
+            }
+        }
 
         // Tell WP_List_Table about columns and pagination
         $this->_column_headers = [
@@ -45174,7 +45282,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.248',
+            'version'     => '1.5.249',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45182,7 +45290,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.248',
+            'version'     => '1.5.249',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45190,7 +45298,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.248',
+            'version'     => '1.5.249',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45198,7 +45306,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.248',
+            'version'     => '1.5.249',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45206,7 +45314,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.248',
+            'version'     => '1.5.249',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

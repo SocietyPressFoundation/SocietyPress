@@ -492,7 +492,7 @@ $sp_section_locked = function ( $section ) {
                             esc_html_e( 'Please enter a valid email address.', 'societypress' );
                             break;
                         case 'email-taken':
-                            esc_html_e( 'That email address is already in use by another account.', 'societypress' );
+                            esc_html_e( 'Another member already uses that email address. If you share it, please ask us to add it to your record.', 'societypress' );
                             break;
                         case 'photo-type':
                             esc_html_e( 'Please upload a JPG, PNG, or GIF image.', 'societypress' );
@@ -741,7 +741,7 @@ $sp_section_locked = function ( $section ) {
                     <p class="sp-notice sp-notice--info"><?php esc_html_e( 'Your contact information is managed by your society. Please contact an administrator to update it.', 'societypress' ); ?></p>
                     <dl class="sp-account-readonly">
                         <dt><?php esc_html_e( 'Email Address', 'societypress' ); ?></dt>
-                        <dd><?php echo esc_html( $user->user_email ); ?></dd>
+                        <dd><?php echo esc_html( function_exists( 'sp_real_email' ) ? sp_real_email( $user->user_email ) : $user->user_email ); ?></dd>
                         <?php if ( sp_m( $member, 'phone' ) ) : ?>
                             <dt><?php esc_html_e( 'Home Phone', 'societypress' ); ?></dt>
                             <dd><?php echo esc_html( sp_format_phone( (string) sp_m( $member, 'phone' ) ) ); ?></dd>
@@ -767,7 +767,7 @@ $sp_section_locked = function ( $section ) {
                     <div class="sp-form-field">
                         <label for="sp-email"><?php esc_html_e( 'Email Address', 'societypress' ); ?></label>
                         <input type="email" id="sp-email" name="user_email"
-                               value="<?php echo esc_attr( $user->user_email ); ?>"
+                               value="<?php echo esc_attr( function_exists( 'sp_real_email' ) ? sp_real_email( $user->user_email ) : $user->user_email ); ?>"
                                aria-describedby="sp-email-hint"
                                required />
                         <p class="sp-field-hint" id="sp-email-hint"><?php esc_html_e( 'This is used for logging in and receiving communications.', 'societypress' ); ?></p>

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.252
+ * Version:     1.5.253
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.252' );
+define( 'SOCIETYPRESS_VERSION', '1.5.253' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -5308,6 +5308,24 @@ function sp_maybe_seed_document_categories(): void {
 // ============================================================================
 
 /**
+ * Single-space our table definitions before WordPress compares them.
+ *
+ * WHY: ours line up in columns, and dbDelta() reads a column's type as whatever
+ *      follows exactly one space. With more than one it read an empty type,
+ *      decided nearly every column had changed, and rebuilt the table once per
+ *      column on every update.
+ */
+add_filter( 'dbdelta_create_queries', function ( $queries ) {
+    global $wpdb;
+    foreach ( $queries as $table => $sql ) {
+        if ( str_starts_with( trim( (string) $table, '`' ), $wpdb->prefix . 'sp_' ) ) {
+            $queries[ $table ] = preg_replace( '/[ \t]+/', ' ', $sql );
+        }
+    }
+    return $queries;
+} );
+
+/**
  * Check if the database needs updating after a plugin file update.
  *
  * WHY: The activation hook only fires once — when the plugin is first activated.
@@ -5324,6 +5342,14 @@ add_action( 'admin_init', function () {
     $stored_version = get_option( 'societypress_db_version', '0' );
 
     if ( $stored_version !== SOCIETYPRESS_VERSION ) {
+        // One request does the update. Every open admin tab checks in from the
+        // background, and each used to start its own full pass over the same
+        // tables, so they queued behind one another for minutes. The database
+        // frees the lock by itself if this request dies.
+        global $wpdb;
+        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 0 )', md5( DB_NAME . $wpdb->prefix . 'sp_upgrade' ) ) ) ) {
+            return;
+        }
         sp_create_tables();
         sp_maybe_remove_wp_starter_widgets();
         sp_maybe_seed_default_tiers();
@@ -10477,6 +10503,9 @@ function sp_member_list_views(): array {
             'view_no_email_not_active' => __( 'No Email (non-active members)', 'societypress' ),
             'view_no_email'            => __( 'No Email (all records)', 'societypress' ),
         ],
+        __( 'Shared Email Address', 'societypress' ) => [
+            'view_shared_email' => __( 'Shares an email address', 'societypress' ),
+        ],
         __( 'Other', 'societypress' ) => [
             'pending'       => __( 'Pending', 'societypress' ),
             'view_lifetime' => __( 'Lifetime', 'societypress' ),
@@ -10550,6 +10579,8 @@ function sp_member_attention_reasons(): array {
         'view_attn_bad_email'   => __( 'Malformed email address', 'societypress' ),
         'view_attn_unreachable' => __( 'No email address or phone number', 'societypress' ),
         'view_attn_duplicate'   => __( 'Possible duplicate (same name)', 'societypress' ),
+        'view_attn_nickname'    => __( 'Possible duplicate (preferred name)', 'societypress' ),
+        'view_attn_near_email'  => __( 'Email almost matches a relative\'s', 'societypress' ),
     ];
 }
 
@@ -10623,6 +10654,24 @@ function sp_member_list_view_where( string $view ): ?string {
         case 'view_attn_unreachable':
             return "{$living} AND NOT ( " . SP_REAL_EMAIL_SQL . " )
                     AND CONCAT_WS( '', m.alt_email, m.phone, m.cell, m.work_phone, m.alt_phone, m.toll_free_phone, m.international_phone, m.alt_international_phone ) = ''";
+        case 'view_shared_email':
+        case 'view_attn_near_email':
+            $ids = sp_member_email_overlaps()[ 'view_shared_email' === $view ? 'shared' : 'near' ];
+            return 'm.user_id IN (' . ( implode( ',', $ids ) ?: '0' ) . ')';
+        case 'view_attn_nickname':
+            // Virginia who goes by Ginny, and a second record for Ginny, at the
+            // same inbox. Couples at one address have different names.
+            return "m.user_id IN (
+                        SELECT a.user_id FROM {$wpdb->prefix}sp_members a
+                        JOIN {$wpdb->prefix}sp_members b ON b.last_name = a.last_name AND b.user_id <> a.user_id
+                             AND ( a.preferred_name = b.first_name OR b.preferred_name = a.first_name )
+                        JOIN {$wpdb->users} ua ON ua.ID = a.user_id
+                        JOIN {$wpdb->users} ub ON ub.ID = b.user_id
+                        WHERE a.last_name <> '' AND a.first_name <> '' AND b.first_name <> '' AND a.first_name <> b.first_name
+                          AND a.member_type <> 'organization' AND b.member_type <> 'organization'
+                          AND SUBSTRING_INDEX( ua.user_email, '@', -1 ) = SUBSTRING_INDEX( ub.user_email, '@', -1 )
+                          AND SUBSTRING_INDEX( SUBSTRING_INDEX( ua.user_email, '@', 1 ), '+sp', 1 )
+                            = SUBSTRING_INDEX( SUBSTRING_INDEX( ub.user_email, '@', 1 ), '+sp', 1 ) )";
         case 'view_attn_duplicate':
             // Grouped once rather than compared row by row, which crawls on a
             // roster of thousands.
@@ -12676,6 +12725,10 @@ function sp_handle_account_forms() {
             $preferred_phone = 'cell';
         }
         if ( ! is_email( $email ) ) { wp_redirect( add_query_arg( 'sp-error', 'email-invalid', $account_url . '#contact' ) ); exit; }
+        // Their own shared address comes back without its tag; that's no change.
+        if ( 0 === strcasecmp( sp_inbox_address( $user->user_email ), sp_inbox_address( $email ) ) ) {
+            $email = $user->user_email;
+        }
         $existing = email_exists( $email );
         if ( $existing && $existing !== $user->ID ) { wp_redirect( add_query_arg( 'sp-error', 'email-taken', $account_url . '#contact' ) ); exit; }
 
@@ -13107,7 +13160,7 @@ function sp_queue_profile_change( int $user_id, string $section, array $new_data
             // user_email lives in wp_users, not sp_members
             if ( $key === 'user_email' ) {
                 $wp_user = get_userdata( $user_id );
-                $previous[ $key ] = $wp_user ? $wp_user->user_email : '';
+                $previous[ $key ] = $wp_user ? sp_real_email( $wp_user->user_email ) : '';
             } else {
                 $previous[ $key ] = $member[ $key ] ?? '';
             }
@@ -13193,7 +13246,7 @@ function sp_apply_profile_change( object $change ): void {
         $wpdb->update( $table, $member_data, [ 'user_id' => $user_id ] );
     } elseif ( $section === 'contact' ) {
         if ( ! empty( $data['user_email'] ) && is_email( $data['user_email'] ) ) {
-            wp_update_user( [ 'ID' => $user_id, 'user_email' => $data['user_email'] ] );
+            wp_update_user( [ 'ID' => $user_id, 'user_email' => sp_storable_email( $data['user_email'], $user_id ) ] );
         }
         $member_data = [];
         if ( isset( $data['phone'] ) )      $member_data['phone']      = $data['phone'];
@@ -13678,9 +13731,13 @@ add_action( 'wp_ajax_sp_save_account', function() {
         if ( ! is_email( $email ) ) {
             wp_send_json_error( [ 'message' => __( 'Please enter a valid email address.', 'societypress' ) ] );
         }
+        // Their own shared address comes back without its tag; that's no change.
+        if ( 0 === strcasecmp( sp_inbox_address( $user->user_email ), sp_inbox_address( $email ) ) ) {
+            $email = $user->user_email;
+        }
         $existing = email_exists( $email );
         if ( $existing && $existing !== $user->ID ) {
-            wp_send_json_error( [ 'message' => __( 'That email address is already in use.', 'societypress' ) ] );
+            wp_send_json_error( [ 'message' => __( 'Another member already uses that email address. If you share it, please ask us to add it to your record.', 'societypress' ) ] );
         }
 
         $new_data = [
@@ -26548,8 +26605,10 @@ class SP_Members_List_Table extends WP_List_Table {
         $search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
         if ( ! empty( $search ) ) {
             $like     = '%' . $wpdb->esc_like( $search ) . '%';
-            $where[]  = "(m.first_name LIKE %s OR m.last_name LIKE %s OR m.preferred_name LIKE %s OR m.organization_name LIKE %s OR u.user_email LIKE %s)";
+            $where[]  = "(m.first_name LIKE %s OR m.last_name LIKE %s OR m.preferred_name LIKE %s OR m.organization_name LIKE %s OR u.user_email LIKE %s OR u.user_email LIKE %s)";
             $values[] = $like;
+            // A whole address finds everyone who shares it.
+            $values[] = str_contains( $search, '@' ) ? str_replace( '@', '+sp%@', $like ) : $like;
             $values[] = $like;
             $values[] = $like;
             $values[] = $like;
@@ -28260,6 +28319,31 @@ add_action( 'admin_init', function () {
         sp_member_save_reject( __( 'First name, last name, and email are required.', 'societypress' ), $redirect_url, absint( $_POST['user_id'] ?? 0 ) );
     }
 
+    // Someone else already has this address. That's normal for a couple and a
+    // mistake for anyone else, so ask once before saving it for both.
+    $shares_email = false;
+    $edit_id      = absint( $_POST['user_id'] ?? 0 );
+    if ( '' !== sp_real_email( $email ) && '1' !== ( $_POST['link_to_self'] ?? '' ) ) {
+        $email = sp_inbox_address( $email );
+        $mine  = $edit_id ? get_userdata( $edit_id ) : false;
+        $owner = get_user_by( 'email', $email );
+        if ( $mine && 0 === strcasecmp( sp_inbox_address( $mine->user_email ), $email ) ) {
+            $email = $mine->user_email;
+        } elseif ( $owner && (int) $owner->ID !== $edit_id && ( $edit_id || sp_user_has_member_record( (int) $owner->ID ) ) ) {
+            if ( empty( $_POST['share_email'] ) ) {
+                $_POST['share_email_with'] = wp_slash( $owner->display_name );
+                sp_member_save_reject(
+                    /* translators: 1: name of the person already using the address, 2: email address */
+                    sprintf( __( '%1$s already uses %2$s. If they share it, tick the box under Email Address and save again. If not, correct the address.', 'societypress' ), $owner->display_name, $email ),
+                    admin_url( 'admin.php?page=sp-member-edit' . ( $edit_id ? '&user_id=' . $edit_id : '' ) . '&error=1' ),
+                    $edit_id
+                );
+            }
+            $email        = sp_storable_email( $email, $edit_id );
+            $shares_email = true;
+        }
+    }
+
     // A new member joined today unless told otherwise. An existing member's blank
     // date stays blank: it means nobody knows when they joined.
     if ( empty( $join_date ) && empty( $_POST['user_id'] ) ) {
@@ -28348,13 +28432,20 @@ add_action( 'admin_init', function () {
         $wp_display = ( $member_type === 'organization' && ! empty( $organization_name ) )
             ? $organization_name
             : trim( $first_name . ' ' . $last_name );
-        wp_update_user( [
+        $account_saved = wp_update_user( [
             'ID'           => $editing_user_id,
             'user_email'   => $email,
             'first_name'   => $first_name,
             'last_name'    => $last_name,
             'display_name' => $wp_display,
         ] );
+        if ( is_wp_error( $account_saved ) ) {
+            sp_member_save_reject(
+                $account_saved->get_error_message(),
+                admin_url( 'admin.php?page=sp-member-edit&user_id=' . (int) $editing_user_id . '&error=1' ),
+                (int) $editing_user_id
+            );
+        }
 
         // Update WordPress role if provided and not editing yourself.
         // WHY: Site administrators need to promote/demote members. But role
@@ -28469,7 +28560,7 @@ add_action( 'admin_init', function () {
                 ? $organization_name
                 : trim( $first_name . ' ' . $last_name );
             $user_id = wp_insert_user( [
-                'user_login'   => $email,
+                'user_login'   => $shares_email ? sp_username_from_name( $new_display ) : $email,
                 'user_email'   => $email,
                 'user_pass'    => $random_password,
                 'first_name'   => $first_name,
@@ -30207,10 +30298,32 @@ function sp_render_member_edit_page(): void {
                             <input type="email" name="email" id="sp-email" <?php echo $no_email ? '' : 'required'; ?>
                                    value="<?php echo esc_attr( sp_real_email( $wp_user->user_email ?? '' ) ); ?>">
                             <p class="description"><?php
-                                echo $no_email
-                                    ? esc_html__( 'No email on file. Add one if you get it, or leave this blank.', 'societypress' )
-                                    : esc_html__( 'This is also the email they use to log in.', 'societypress' );
+                                $inbox_mates = ( $no_email || empty( $wp_user->ID ) ) ? [] : sp_accounts_at_inbox( (string) $wp_user->user_email );
+                                if ( $no_email ) {
+                                    esc_html_e( 'No email on file. Add one if you get it, or leave this blank.', 'societypress' );
+                                } elseif ( count( $inbox_mates ) > 1 ) {
+                                    $others = array_filter( $inbox_mates, static fn( $u ) => (int) $u->ID !== (int) $wp_user->ID );
+                                    echo esc_html( sprintf(
+                                        (int) $inbox_mates[0]->ID === (int) $wp_user->ID
+                                            /* translators: %s: names of the people who share the address */
+                                            ? __( 'Shared with %s. This person can log in with it. The others use their usernames.', 'societypress' )
+                                            /* translators: %s: names of the people who share the address */
+                                            : __( 'Shared with %s. This person logs in with their username, not this address.', 'societypress' ),
+                                        wp_sprintf( '%l', wp_list_pluck( $others, 'display_name' ) )
+                                    ) );
+                                } else {
+                                    esc_html_e( 'This is also the email they use to log in.', 'societypress' );
+                                }
                             ?></p>
+                            <?php if ( ! empty( $member->share_email_with ) ) : ?>
+                                <label>
+                                    <input type="checkbox" name="share_email" value="1">
+                                    <?php
+                                    /* translators: %s: name of the person already using the address */
+                                    echo esc_html( sprintf( __( 'They share this address with %s', 'societypress' ), $member->share_email_with ) );
+                                    ?>
+                                </label>
+                            <?php endif; ?>
                         </div>
 
                         <div class="sp-field">
@@ -31427,6 +31540,8 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         // kept apart from errors so the results screen doesn't show a
         // successful link in the same red as a row that failed.
         'notes'          => [],
+        // People given their own account at an address someone else has.
+        'shared_emails'  => [],
         // Photos named in the file but not found in uploads/sp-profile-photos.
         'photos_missing'       => 0,
         'photos_missing_names' => [],
@@ -31765,7 +31880,9 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
          JOIN {$wpdb->users} u ON u.ID = m.user_id"
     );
     foreach ( $existing_rows as $er ) {
-        $key = strtolower( $er->user_email );
+        // Without our tag, or a second import misses the second person at a
+        // shared address and adds them all over again.
+        $key = strtolower( sp_real_email( $er->user_email ) );
         if ( ! isset( $existing_members[ $key ] ) ) {
             $existing_members[ $key ] = [];
         }
@@ -31842,7 +31959,7 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         ) );
         foreach ( $claim_rows as $cr ) {
             $self_claims[ (int) $cr->user_id ] = [
-                'email' => strtolower( (string) $cr->user_email ),
+                'email' => strtolower( sp_real_email( $cr->user_email ) ),
                 'name'  => strtolower( preg_replace( '/\s+/', ' ', trim( $cr->first_name . ' ' . $cr->last_name ) ) ),
             ];
         }
@@ -32204,15 +32321,12 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
                     // Different person sharing the same email (spouse, parent, etc.).
                     // Create a new WP user with a +suffix alias so WordPress
                     // accepts it as unique. Mail still delivers to the same inbox.
-                    $parts  = explode( '@', $email );
-                    $suffix = 2;
-                    do {
-                        $unique_email = $parts[0] . '+sp' . $suffix . '@' . $parts[1];
-                        $suffix++;
-                    } while ( get_user_by( 'email', $unique_email ) );
+                    $unique_email = sp_storable_email( $email );
+                    $results['shared_emails'][] = trim( $first_name . ' ' . $last_name ) . ' (' . $email . ')';
 
-                    // For shared-email users, prefer imported login, then email alias
-                    $use_login = ! empty( $imported_login ) ? $imported_login : $unique_email;
+                    // They can't sign in with the address, so without a login in
+                    // the file they get a username made from their name.
+                    $use_login = ! empty( $imported_login ) ? $imported_login : sp_username_from_name( $first_name . ' ' . $last_name );
                     // Ensure login is unique — append number if taken
                     if ( username_exists( $use_login ) ) {
                         $base = $use_login;
@@ -32894,7 +33008,7 @@ function sp_import_find_existing_account_collisions( string $file_path, array $f
         $collisions[] = [
             'user_id'        => $uid,
             'existing_login' => $u->user_login,
-            'existing_email' => $u->user_email,
+            'existing_email' => sp_real_email( $u->user_email ),
             'existing_name'  => $u->display_name ?: $u->user_login,
             'csv_name'       => $csv_name !== '' ? $csv_name : ( $u->display_name ?: $u->user_login ),
             'match_on'       => $info['match_on'],
@@ -34147,7 +34261,7 @@ function sp_render_import_page(): void {
                 if (submitBtn) submitBtn.disabled = true;
 
                 // Running totals across all batches
-                var totals = { imported: 0, updated: 0, linked: 0, skipped: 0, errors: [], notes: [], photos_missing: 0, photos_missing_names: [], tiers_created: [], tiers_matched: {}, orgs_unmatched: 0, orgs_unmatched_types: [] };
+                var totals = { imported: 0, updated: 0, linked: 0, skipped: 0, errors: [], notes: [], shared_emails: [], photos_missing: 0, photos_missing_names: [], tiers_created: [], tiers_matched: {}, orgs_unmatched: 0, orgs_unmatched_types: [] };
                 var updateExistingEl = document.getElementById('sp-import-update-existing');
                 var updateExisting = updateExistingEl ? (updateExistingEl.checked ? 1 : 0) : 1;
                 var replaceNewerEl = document.getElementById('sp-import-replace-newer');
@@ -34194,6 +34308,7 @@ function sp_render_import_page(): void {
                             totals.skipped  += d.skipped || 0;
                             if (d.errors && d.errors.length) totals.errors = totals.errors.concat(d.errors);
                             if (d.notes && d.notes.length) totals.notes = totals.notes.concat(d.notes);
+                            if (d.shared_emails && d.shared_emails.length) totals.shared_emails = totals.shared_emails.concat(d.shared_emails);
                             totals.photos_missing += d.photos_missing || 0;
                             (d.photos_missing_names || []).forEach(function (n) {
                                 if (totals.photos_missing_names.length < 5) totals.photos_missing_names.push(n);
@@ -34265,6 +34380,17 @@ function sp_render_import_page(): void {
                             + '. '
                             + <?php echo wp_json_encode( __( 'If any of those should have stayed separate, create the tier and move those members across.', 'societypress' ) ); ?>;
                         notesEl.appendChild(matchedNote);
+                    }
+
+                    if (totals.shared_emails.length > 0) {
+                        var sharedNote = document.createElement('div');
+                        // textContent: names and addresses come from the CSV.
+                        sharedNote.textContent =
+                            <?php echo wp_json_encode( __( 'People who share an email address with someone else:', 'societypress' ) . ' ' ); ?>
+                            + totals.shared_emails.length + '. '
+                            + totals.shared_emails.join(', ') + '. '
+                            + <?php echo wp_json_encode( __( 'That is fine. Each has their own record and logs in with a username. To see them later, choose "Shares an email address" on the Members list.', 'societypress' ) ); ?>;
+                        notesEl.appendChild(sharedNote);
                     }
 
                     // textContent: notes carry names from the uploaded CSV.
@@ -36357,7 +36483,7 @@ add_action( 'admin_init', function () {
             echo '<p class="description">' . sprintf(
                 /* translators: %s: the email address of the person signed in */
                 esc_html__( 'Sends a short test message to you at %s, from the sender name and address above as they are saved now. Save any changes first.', 'societypress' ),
-                '<strong>' . esc_html( $user->user_email ) . '</strong>'
+                '<strong>' . esc_html( sp_real_email( $user->user_email ) ) . '</strong>'
             ) . '</p>';
         },
         'sp-settings-org',
@@ -40482,7 +40608,7 @@ function sp_ajax_admin_member_search(): void {
 
     $results = [];
     foreach ( (array) $rows as $r ) {
-        $email     = sp_real_email( $r->user_email ) ? ' (' . $r->user_email . ')' : '';
+        $email     = sp_real_email( $r->user_email ) ? ' (' . sp_real_email( $r->user_email ) . ')' : '';
         $results[] = [
             'id'    => (int) $r->user_id,
             'label' => $r->display_name . $email,
@@ -40727,7 +40853,7 @@ function sp_bulk_names_match( string $text, array $already_ids = [] ): array {
                 $by_name[ $norm( $first . ' ' . $r->middle_name . ' ' . $r->last_name ) ][ $uid ] = $uid;
             }
         }
-        foreach ( [ $r->user_email, $r->alt_email ] as $email ) {
+        foreach ( [ sp_real_email( $r->user_email ), $r->alt_email ] as $email ) {
             if ( $email ) {
                 $by_email[ $norm( $email ) ][ $uid ] = $uid;
             }
@@ -40881,7 +41007,7 @@ function sp_render_bulk_names_check( array $match, string $nonce_action, string 
     $people  = $match['people'];
     $already = array_flip( $match['already'] );
     $label   = static function ( $p ): string {
-        return trim( $p->first_name . ' ' . $p->last_name ) . ( $p->user_email ? ' (' . $p->user_email . ')' : '' );
+        return trim( $p->first_name . ' ' . $p->last_name ) . ( sp_real_email( $p->user_email ) ? ' (' . sp_real_email( $p->user_email ) . ')' : '' );
     };
 
     $found   = [];
@@ -41171,7 +41297,7 @@ function sp_render_group_edit_page(): void {
     if ( ! empty( $group->leader_id ) ) {
         $lu = get_userdata( (int) $group->leader_id );
         if ( $lu ) {
-            $leader_label = $lu->display_name . ( $lu->user_email ? ' (' . $lu->user_email . ')' : '' );
+            $leader_label = $lu->display_name . ( sp_real_email( $lu->user_email ) ? ' (' . sp_real_email( $lu->user_email ) . ')' : '' );
         }
     }
 
@@ -45539,7 +45665,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.252',
+            'version'     => '1.5.253',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45547,7 +45673,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.252',
+            'version'     => '1.5.253',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45555,7 +45681,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.252',
+            'version'     => '1.5.253',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45563,7 +45689,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.252',
+            'version'     => '1.5.253',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45571,7 +45697,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.252',
+            'version'     => '1.5.253',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -50317,7 +50443,7 @@ function sp_render_user_access_page(): void {
                     <?php printf(
                         /* translators: %s: user name and email address */
                         esc_html__( 'Editing Access for: %s', 'societypress' ),
-                        '<strong>' . esc_html( $editing_user->display_name ) . '</strong> (' . esc_html( $editing_user->user_email ) . ')'
+                        '<strong>' . esc_html( $editing_user->display_name ) . '</strong> (' . esc_html( sp_real_email( $editing_user->user_email ) ) . ')'
                     ); ?>
                 </h2>
 
@@ -50483,7 +50609,7 @@ function sp_render_user_access_page(): void {
                     <tr>
                         <td>
                             <strong><?php echo esc_html( $staff_user->display_name ); ?></strong><br>
-                            <span class="sp-access-user-email"><?php echo esc_html( $staff_user->user_email ); ?></span>
+                            <span class="sp-access-user-email"><?php echo esc_html( sp_real_email( $staff_user->user_email ) ); ?></span>
                         </td>
                         <td><?php echo esc_html( $tpl_name ); ?></td>
                         <td><?php echo esc_html( implode( ', ', $area_names ) ?: '—' ); ?></td>
@@ -50562,7 +50688,7 @@ function sp_render_user_access_page(): void {
                             <tr>
                                 <td>
                                     <strong><?php echo esc_html( $fu->display_name ); ?></strong><br>
-                                    <span class="sp-access-user-email"><?php echo esc_html( $fu->user_email ); ?></span>
+                                    <span class="sp-access-user-email"><?php echo esc_html( sp_real_email( $fu->user_email ) ); ?></span>
                                 </td>
                                 <td class="sp-access-col-action">
                                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-user-access&edit_user=' . $fu->ID ) ); ?>" class="button button-primary button-small">
@@ -51715,7 +51841,7 @@ function sp_render_directory( array $settings ): void {
                                 // in data attributes, assembled into a real mailto: link
                                 // by the spAssembleEmails() script in the footer. Bots
                                 // that don't execute JS get nothing.
-                                echo sp_obfuscate_email( $m->user_email );
+                                echo sp_obfuscate_email( sp_real_email( $m->user_email ) );
                             }
                             ?>
                         </td>
@@ -52428,7 +52554,7 @@ function sp_ajax_member_detail(): void {
     // authentication, we split and base64-encode the email so it never appears
     // as a plain address in any network response. The frontend JS decodes it.
     if ( ! empty( $settings['dir_show_email'] ) && ! empty( $member->dir_show_email ) && sp_real_email( $member->user_email ) ) {
-        $parts = explode( '@', $member->user_email, 2 );
+        $parts = explode( '@', sp_real_email( $member->user_email ), 2 );
         $data['email_u'] = base64_encode( $parts[0] );
         $data['email_d'] = base64_encode( $parts[1] ?? '' );
     }
@@ -56490,7 +56616,7 @@ function sp_render_builder_widget_surname_lookup( array $s ): void {
             if ( is_user_logged_in() || sp_surname_public_contact_enabled() ) {
                 $current_user = wp_get_current_user();
                 $sp_sender_name_default  = $current_user->ID ? $current_user->display_name : '';
-                $sp_sender_email_default = $current_user->ID ? $current_user->user_email : '';
+                $sp_sender_email_default = $current_user->ID ? sp_real_email( $current_user->user_email ) : '';
                 ?>
                 <div id="sp-surname-contact-modal" class="sp-surname-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="sp-surname-modal-title" aria-describedby="sp-surname-contact-desc">
                     <div class="sp-surname-modal-box" tabindex="-1">
@@ -68336,7 +68462,7 @@ function sp_ajax_register_for_event(): void {
 
     if ( $pay_by_check ) {
         $payer_name  = $is_guest ? $guest_name : wp_get_current_user()->display_name;
-        $payer_email = $is_guest ? $guest_email : wp_get_current_user()->user_email;
+        $payer_email = $is_guest ? $guest_email : sp_real_email( wp_get_current_user()->user_email );
         $pledge      = sp_check_pledge_create( 'event', (int) $registration_id, $is_guest ? null : get_current_user_id(), (string) $payer_name, (string) $payer_email, $fee_amount, [
             'event_title' => $event->title,
         ] );
@@ -71049,7 +71175,7 @@ function sp_membership_pledge_check( int $user_id, object $tier, int $years, boo
     $member    = sp_get_member_by_user_id( $user_id );
     $name      = $member ? trim( $member->first_name . ' ' . $member->last_name ) : ( $user ? $user->display_name : '' );
 
-    $pledge = sp_check_pledge_create( 'dues', $user_id, $user_id, $name, $user ? $user->user_email : '', $amount, [
+    $pledge = sp_check_pledge_create( 'dues', $user_id, $user_id, $name, $user ? sp_real_email( $user->user_email ) : '', $amount, [
         'tier_id' => (int) $tier->id,
         'years'   => $years,
     ] );
@@ -71405,12 +71531,11 @@ add_action( 'init', function () {
         if ( $action === 'request' ) {
             $email = sanitize_email( wp_unslash( $_POST['renew_email'] ?? '' ) );
             if ( $email ) {
-                $user_ids[] = (int) $wpdb->get_var( $wpdb->prepare(
-                    "SELECT m.user_id FROM {$wpdb->prefix}sp_members m
-                     INNER JOIN {$wpdb->users} u ON m.user_id = u.ID
-                     WHERE u.user_email = %s LIMIT 1",
-                    $email
-                ) );
+                foreach ( sp_accounts_at_inbox( $email ) as $account ) {
+                    if ( sp_user_has_member_record( (int) $account->ID ) ) {
+                        $user_ids[] = (int) $account->ID;
+                    }
+                }
             }
         } else {
             // From the "you may already be a member" pause: the matches were kept
@@ -71470,7 +71595,7 @@ add_action( 'init', function () {
             }
         }
         $user = get_userdata( $user_id );
-        $url  = sp_membership_checkout_url( $user_id, $user ? $user->user_email : '', $tier, (int) ( $_POST['membership_years'] ?? 1 ), $page_url );
+        $url  = sp_membership_checkout_url( $user_id, $user ? sp_real_email( $user->user_email ) : '', $tier, (int) ( $_POST['membership_years'] ?? 1 ), $page_url );
         if ( $url ) {
             wp_redirect( $url );
             exit;
@@ -73520,7 +73645,225 @@ function sp_member_setup_link( WP_User $user ): string {
  */
 function sp_real_email( ?string $email ): string {
     $email = (string) $email;
-    return str_ends_with( strtolower( $email ), '@placeholder.invalid' ) ? '' : $email;
+    return str_ends_with( strtolower( $email ), '@placeholder.invalid' ) ? '' : sp_inbox_address( $email );
+}
+
+// ============================================================================
+// SHARED EMAIL ADDRESSES
+//
+// WHY: couples share an inbox, but WordPress allows one account per address.
+//      The second person's account is stored with a +sp2 tag (jo+sp2@...).
+//      Nobody should ever see that tag, type it, or have to work around it:
+//      volunteers who did once "fixed" it by making up an address. So it is
+//      removed wherever an address is shown or mailed, and only the functions
+//      below ever add one.
+//
+//      Signing in with a shared address opens the first person's account, the
+//      one stored without a tag. Everyone else there uses their username.
+// ============================================================================
+
+/**
+ * An address without our +sp<number> tag.
+ *
+ * Any other +tag is the member's own choice and stays.
+ */
+function sp_inbox_address( ?string $email ): string {
+    return (string) preg_replace( '/\+sp\d+@/i', '@', trim( (string) $email ) );
+}
+
+/**
+ * Every account at one inbox, the one that signs in with the address first.
+ *
+ * @return WP_User[]
+ */
+function sp_accounts_at_inbox( string $email ): array {
+    global $wpdb;
+    $email = sp_inbox_address( $email );
+    $at    = strrpos( $email, '@' );
+    if ( ! $at || '' === sp_real_email( $email ) ) {
+        return [];
+    }
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT ID, user_email FROM {$wpdb->users} WHERE user_email = %s OR user_email LIKE %s ORDER BY ID",
+        $email,
+        $wpdb->esc_like( substr( $email, 0, $at ) . '+sp' ) . '%' . $wpdb->esc_like( substr( $email, $at ) )
+    ) );
+    $plain  = [];
+    $tagged = [];
+    foreach ( (array) $rows as $r ) {
+        if ( 0 === strcasecmp( $r->user_email, $email ) ) {
+            $plain[] = (int) $r->ID;
+        } elseif ( 0 === strcasecmp( sp_inbox_address( $r->user_email ), $email ) ) {
+            $tagged[] = (int) $r->ID;
+        }
+    }
+    return array_values( array_filter( array_map( 'get_userdata', array_merge( $plain, $tagged ) ) ) );
+}
+
+/**
+ * The form of an address that can be stored on an account.
+ *
+ * Gives back what the account already has when the inbox hasn't changed, the
+ * plain address when it is free, and a tagged one when someone else holds it.
+ * Check sp_accounts_at_inbox() first wherever sharing needs a person's OK.
+ *
+ * @param int $user_id The account, or 0 for one not created yet.
+ */
+function sp_storable_email( string $email, int $user_id = 0 ): string {
+    $email = sp_inbox_address( $email );
+    $now   = $user_id ? get_userdata( $user_id ) : false;
+    if ( $now && 0 === strcasecmp( sp_inbox_address( $now->user_email ), $email ) ) {
+        return $now->user_email;
+    }
+    $owner = email_exists( $email );
+    if ( ! $owner || (int) $owner === $user_id ) {
+        return $email;
+    }
+    [ $local, $domain ] = explode( '@', $email, 2 );
+    $n = 2;
+    while ( email_exists( "{$local}+sp{$n}@{$domain}" ) ) {
+        $n++;
+    }
+    return "{$local}+sp{$n}@{$domain}";
+}
+
+/**
+ * A username for someone who can't sign in with their email address.
+ *
+ * WHY from the name: it is the only thing they sign in with, so it has to be
+ * something they can remember.
+ */
+function sp_username_from_name( string $name ): string {
+    $base  = sanitize_user( str_replace( '-', '.', sanitize_title( remove_accents( $name ) ) ), true ) ?: 'member';
+    $base  = substr( $base, 0, 50 );
+    $login = $base;
+    $n     = 2;
+    while ( username_exists( $login ) ) {
+        $login = $base . $n++;
+    }
+    return $login;
+}
+
+/**
+ * Hand the plain address to the next person when its holder moves on.
+ *
+ * WHY: otherwise a widow left with the tagged address could never sign in with
+ *      her own email. Written straight to the table because wp_update_user()
+ *      would email her about a change she can't see.
+ */
+function sp_release_shared_email( string $email ): void {
+    global $wpdb;
+    $email = sp_real_email( $email );
+    if ( '' === $email || email_exists( $email ) ) {
+        return;
+    }
+    $next = sp_accounts_at_inbox( $email )[0] ?? null;
+    if ( $next ) {
+        $wpdb->update( $wpdb->users, [ 'user_email' => $email ], [ 'ID' => $next->ID ] );
+        clean_user_cache( $next );
+    }
+}
+add_action( 'profile_update', function ( $user_id, $old ) {
+    $now = get_userdata( (int) $user_id );
+    if ( $now && 0 !== strcasecmp( $now->user_email, (string) $old->user_email ) ) {
+        sp_release_shared_email( (string) $old->user_email );
+    }
+}, 10, 2 );
+add_action( 'deleted_user', function ( $user_id, $reassign, $user = null ) {
+    if ( $user instanceof WP_User ) {
+        sp_release_shared_email( (string) $user->user_email );
+    }
+}, 10, 3 );
+
+/**
+ * Wrong password on a shared address: say that a username may be needed.
+ *
+ * WHY no names: anyone can type an address into the sign-in page.
+ */
+add_filter( 'authenticate', function ( $user, $username ) {
+    if ( is_wp_error( $user ) && in_array( 'incorrect_password', $user->get_error_codes(), true )
+            && is_email( (string) $username ) && count( sp_accounts_at_inbox( (string) $username ) ) > 1 ) {
+        $user->add( 'sp_shared_email', esc_html__( 'More than one person uses this email address. If this isn\'t your account, sign in with your username instead. Don\'t know it? Choose "Lost your password?" and the email will list it.', 'societypress' ) );
+    }
+    return $user;
+}, 40, 2 );
+
+/**
+ * Password reset emails say whose account they are for, and how the others at
+ * a shared address can reset theirs. Only the inbox's owners see the names.
+ */
+add_filter( 'retrieve_password_message', function ( $message, $key, $user_login, $user ) {
+    if ( ! $user instanceof WP_User ) {
+        return $message;
+    }
+    $accounts = sp_accounts_at_inbox( $user->user_email );
+    if ( count( $accounts ) < 2 ) {
+        return $message;
+    }
+    /* translators: 1: member name, 2: username */
+    $top   = sprintf( __( 'This email is for %1$s (username: %2$s).', 'societypress' ), $user->display_name, $user->user_login );
+    $lines = [];
+    foreach ( $accounts as $other ) {
+        if ( (int) $other->ID !== (int) $user->ID ) {
+            /* translators: 1: member name, 2: username */
+            $lines[] = sprintf( __( '%1$s: username %2$s', 'societypress' ), $other->display_name, $other->user_login );
+        }
+    }
+    return $top . "\r\n\r\n" . $message . "\r\n\r\n"
+        . __( 'Other people who share this email address sign in with a username. To reset one of those passwords, enter the username instead of the email address:', 'societypress' )
+        . "\r\n" . implode( "\r\n", $lines ) . "\r\n";
+}, 10, 4 );
+
+/**
+ * Members whose email address is shared, or looks like a mistyped copy of a
+ * relative's.
+ *
+ * A near match is one character different, at the same provider, under the same
+ * last name. The first character has to agree: jsmith@ and ksmith@ are two
+ * people, not a typing slip.
+ *
+ * @return array{shared: int[], near: int[]}
+ */
+function sp_member_email_overlaps(): array {
+    static $found = null;
+    if ( null !== $found ) {
+        return $found;
+    }
+    global $wpdb;
+    $inboxes  = [];
+    $surnames = [];
+    foreach ( (array) $wpdb->get_results(
+        "SELECT m.user_id, m.last_name, u.user_email FROM {$wpdb->prefix}sp_members m
+         JOIN {$wpdb->users} u ON u.ID = m.user_id
+         WHERE m.deceased = 0 AND m.status <> 'deceased' AND " . SP_REAL_EMAIL_SQL
+    ) as $r ) {
+        $email = strtolower( sp_inbox_address( $r->user_email ) );
+        $inboxes[ $email ][] = (int) $r->user_id;
+        $surname = mb_strtolower( trim( (string) $r->last_name ) );
+        if ( '' !== $surname && str_contains( $email, '@' ) ) {
+            $surnames[ $surname ][ $email ][] = (int) $r->user_id;
+        }
+    }
+    $shared = [];
+    foreach ( $inboxes as $ids ) {
+        if ( count( $ids ) > 1 ) {
+            $shared = array_merge( $shared, $ids );
+        }
+    }
+    $near = [];
+    foreach ( $surnames as $emails ) {
+        $list = array_keys( $emails );
+        foreach ( $list as $i => $a ) {
+            foreach ( array_slice( $list, $i + 1 ) as $b ) {
+                [ $al, $ad ] = explode( '@', $a, 2 );
+                [ $bl, $bd ] = explode( '@', $b, 2 );
+                if ( $ad === $bd && '' !== $al && '' !== $bl && $al[0] === $bl[0] && 1 === levenshtein( $al, $bl ) ) {
+                    $near = array_merge( $near, $emails[ $a ], $emails[ $b ] );
+                }
+            }
+        }
+    }
+    return $found = [ 'shared' => $shared, 'near' => array_values( array_unique( $near ) ) ];
 }
 
 // The same test for a query that joins wp_users as u. Written without a
@@ -73558,6 +73901,13 @@ add_filter( 'wp_mail', function ( $atts ) {
     $usable = sp_email_usable_recipients( $atts['to'] ?? '' );
     if ( $usable ) {
         $atts['to'] = $usable;
+    }
+    // Our shared-address tag is bookkeeping. Some mail providers don't deliver
+    // to it, and nobody should see it in a message.
+    foreach ( [ 'to', 'headers', 'message' ] as $part ) {
+        if ( ! empty( $atts[ $part ] ) ) {
+            $atts[ $part ] = preg_replace( '/\+sp\d+@/i', '@', $atts[ $part ] );
+        }
     }
     return $atts;
 }, PHP_INT_MAX );
@@ -99136,7 +99486,7 @@ function sp_render_blast_email_compose_page(): void {
                 <?php else : ?>
                     <span class="sp-blast-test-group">
                         <label for="sp-blast-test-to" class="screen-reader-text"><?php esc_html_e( 'Send a test to this address', 'societypress' ); ?></label>
-                        <input type="email" multiple id="sp-blast-test-to" class="sp-blast-test-to" value="<?php echo esc_attr( wp_get_current_user()->user_email ); ?>" autocomplete="email">
+                        <input type="email" multiple id="sp-blast-test-to" class="sp-blast-test-to" value="<?php echo esc_attr( sp_real_email( wp_get_current_user()->user_email ) ); ?>" autocomplete="email">
                         <button type="button" class="button" id="sp-blast-test-btn"><?php esc_html_e( 'Send a test', 'societypress' ); ?></button>
                     </span>
                 <?php endif; ?>
@@ -100041,18 +100391,6 @@ function sp_blast_count_recipients( string $recipient_type, ?string $recipient_f
 }
 
 /**
- * The inbox an account's email really lands in.
- *
- * WHY: WordPress allows one account per address, so the importer gives a
- *      second person at the same address a tagged one (jo+sp2@example.com).
- *      Only our own +sp<number> tag is removed; any other +tag is the
- *      member's own choice and stays.
- */
-function sp_blast_inbox_address( string $email ): string {
-    return (string) preg_replace( '/\+sp\d+@/i', '@', trim( $email ) );
-}
-
-/**
  * Whether a message says something only one member should read.
  *
  * WHY: a couple can share "Dear Jo and John", but not one expiration date.
@@ -100075,7 +100413,7 @@ function sp_blast_has_personal_tags( string $content ): bool {
 function sp_blast_collapse_inboxes( array $rows, bool $one_per_inbox = true ): array {
     $inboxes = [];
     foreach ( $rows as $row ) {
-        $row->email = sp_blast_inbox_address( (string) $row->email );
+        $row->email = sp_inbox_address( (string) $row->email );
         $key        = $one_per_inbox ? strtolower( $row->email ) : 'member-' . (int) $row->user_id;
         $inboxes[ $key ][] = $row;
     }
@@ -101722,7 +102060,7 @@ function sp_handle_donation_edit_post(): void {
             ) );
             if ( $member ) {
                 $donor_name  = trim( $member->first_name . ' ' . $member->last_name );
-                $donor_email = $member->user_email;
+                $donor_email = sp_real_email( $member->user_email );
             }
 
             // WHY only when blank: a typed address may be where this gift's
@@ -115357,7 +115695,7 @@ function sp_store_create_pending_order( array $buyer = [] ) {
             ? trim( ( $member->first_name ?? '' ) . ' ' . ( $member->last_name ?? '' ) )
             : (string) $user->display_name;
     }
-    $email = is_email( $buyer_email ) ? $buyer_email : (string) $user->user_email;
+    $email = is_email( $buyer_email ) ? $buyer_email : sp_real_email( (string) $user->user_email );
     $phone = trim( (string) ( $buyer['phone'] ?? '' ) );
     if ( '' === $phone ) {
         $phone = (string) ( $member->phone ?? '' );
@@ -115827,7 +116165,7 @@ $sp_h_sp_store_create_payment_intent = function () {
             // WHY the email typed at checkout first: a visitor buying without
             // an account has no account email, and Stripe refused the payment
             // outright over the empty address it was sent instead.
-            'receipt_email'                 => sanitize_email( (string) ( sp_store_posted_buyer()['email'] ?? '' ) ) ?: (string) $user->user_email,
+            'receipt_email'                 => sanitize_email( (string) ( sp_store_posted_buyer()['email'] ?? '' ) ) ?: sp_real_email( (string) $user->user_email ),
             'metadata[order_id]'            => (string) $order_id,
             'metadata[site_url]'            => home_url(),
         ] + $method_args,
@@ -116799,7 +117137,7 @@ function sp_render_cart_page(): void {
                                 </label>
                                 <label class="sp-co-field">
                                     <span><?php esc_html_e( 'Email for receipt', 'societypress' ); ?></span>
-                                    <span class="sp-co-iconinput"><?php echo sp_checkout_icon( 'mail' ); // phpcs:ignore WordPress.Security.EscapeOutput -- fixed SVG. ?><input type="email" id="sp-buyer-email" autocomplete="email" inputmode="email" required value="<?php echo esc_attr( (string) $sp_cu->user_email ); ?>"></span>
+                                    <span class="sp-co-iconinput"><?php echo sp_checkout_icon( 'mail' ); // phpcs:ignore WordPress.Security.EscapeOutput -- fixed SVG. ?><input type="email" id="sp-buyer-email" autocomplete="email" inputmode="email" required value="<?php echo esc_attr( sp_real_email( $sp_cu->user_email ) ); ?>"></span>
                                 </label>
                                 <label class="sp-co-field">
                                     <span><?php esc_html_e( 'Phone (optional)', 'societypress' ); ?></span>
@@ -128047,7 +128385,7 @@ function sp_render_lineage_applications_page(): void {
                         <td>
                             <?php echo esc_html( $r->applicant_name ?: __( '(unknown)', 'societypress' ) ); ?>
                             <?php if ( sp_real_email( $r->applicant_email ) ) : ?>
-                                <br><span class="sp-text-quiet-sm"><?php echo esc_html( $r->applicant_email ); ?></span>
+                                <br><span class="sp-text-quiet-sm"><?php echo esc_html( sp_real_email( $r->applicant_email ) ); ?></span>
                             <?php endif; ?>
                         </td>
                         <td><?php echo esc_html( $r->program_name ); ?></td>
@@ -128160,7 +128498,7 @@ function sp_render_lineage_application_edit_page(): void {
                                 <td>
                                     <?php echo esc_html( $applicant ? $applicant->display_name : __( '(unknown user)', 'societypress' ) ); ?>
                                     <?php if ( $applicant && sp_real_email( $applicant->user_email ) ) : ?>
-                                        <br><a href="mailto:<?php echo esc_attr( $applicant->user_email ); ?>"><?php echo esc_html( $applicant->user_email ); ?></a>
+                                        <br><a href="mailto:<?php echo esc_attr( sp_real_email( $applicant->user_email ) ); ?>"><?php echo esc_html( sp_real_email( $applicant->user_email ) ); ?></a>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -129794,7 +130132,7 @@ function sp_render_picture_wall_pending_page(): void {
                             <p class="sp-pw-card-meta">
                                 <?php esc_html_e( 'Album:', 'societypress' ); ?> <strong><?php echo esc_html( $r->album_title ); ?></strong><br>
                                 <?php esc_html_e( 'By:', 'societypress' ); ?> <?php echo esc_html( $r->submitter_name ?: __( '(unknown)', 'societypress' ) ); ?>
-                                <?php if ( sp_real_email( $r->user_email ) ) : ?>(<?php echo esc_html( $r->user_email ); ?>)<?php endif; ?>
+                                <?php if ( sp_real_email( $r->user_email ) ) : ?>(<?php echo esc_html( sp_real_email( $r->user_email ) ); ?>)<?php endif; ?>
                                 <br>
                                 <?php echo esc_html( mysql2date( 'M j, Y', $r->created_at ) ); ?>
                             </p>
@@ -130992,7 +131330,7 @@ add_shortcode( 'sp_donate', function ( $atts ) {
     $email = '';
     $donor_address = array_fill_keys( [ 'address_1', 'address_2', 'city', 'state', 'postal_code', 'country' ], '' );
     if ( $current_user->ID ) {
-        $email  = $current_user->user_email;
+        $email  = sp_real_email( $current_user->user_email );
         $member = sp_get_member_by_user_id( $current_user->ID );
         if ( $member ) {
             $name = trim( ( $member->first_name ?? '' ) . ' ' . ( $member->last_name ?? '' ) );
@@ -134962,7 +135300,7 @@ add_shortcode( 'sp_help_request_submit', function () {
                 </div>
                 <div>
                     <label><?php esc_html_e( 'Email', 'societypress' ); ?></label>
-                    <input type="email" name="requester_email" value="<?php echo esc_attr( $current->user_email ); ?>" required>
+                    <input type="email" name="requester_email" value="<?php echo esc_attr( sp_real_email( $current->user_email ) ); ?>" required>
                 </div>
             </div>
 
@@ -135031,6 +135369,10 @@ add_action( 'init', function () {
 
     // Match to a member if the email belongs to a registered user
     $matched_user = get_user_by( 'email', $email );
+    // The second person at a shared address asks as themselves.
+    if ( is_user_logged_in() && 0 === strcasecmp( sp_inbox_address( wp_get_current_user()->user_email ), $email ) ) {
+        $matched_user = wp_get_current_user();
+    }
     $user_id      = $matched_user ? (int) $matched_user->ID : null;
 
     $token = wp_generate_password( 32, false, false );
@@ -136237,7 +136579,7 @@ add_shortcode( 'sp_research_request', function () {
                 </div>
                 <div>
                     <label for="sp-research-email"><?php esc_html_e( 'Email', 'societypress' ); ?></label>
-                    <input type="email" id="sp-research-email" name="requester_email" value="<?php echo esc_attr( $current->user_email ); ?>" required>
+                    <input type="email" id="sp-research-email" name="requester_email" value="<?php echo esc_attr( sp_real_email( $current->user_email ) ); ?>" required>
                 </div>
             </div>
             <div class="row">
@@ -136340,6 +136682,10 @@ add_action( 'init', function () {
     $cases_t = $wpdb->prefix . 'sp_research_cases';
 
     $matched_user = get_user_by( 'email', $email );
+    // The second person at a shared address asks as themselves.
+    if ( is_user_logged_in() && 0 === strcasecmp( sp_inbox_address( wp_get_current_user()->user_email ), $email ) ) {
+        $matched_user = wp_get_current_user();
+    }
     $wpdb->insert( $cases_t, [
         'requester_user_id'    => $matched_user ? (int) $matched_user->ID : null,
         'requester_name'       => $name,
@@ -136646,7 +136992,7 @@ add_shortcode( 'sp_my_research_cases', function () {
         "SELECT c.*, u.display_name AS researcher_name
          FROM {$wpdb->prefix}sp_research_cases c
          LEFT JOIN {$wpdb->users} u ON u.ID = c.claimed_by_user_id
-         WHERE c.requester_user_id = %d OR c.requester_email = %s
+         WHERE c.requester_user_id = %d OR ( COALESCE( c.requester_user_id, 0 ) = 0 AND c.requester_email = %s )
          ORDER BY c.created_at DESC",
         $user->ID, $user->user_email
     ) );
@@ -136847,7 +137193,7 @@ add_action( 'init', function () {
 
     // Verify this user owns the case
     $user = wp_get_current_user();
-    if ( (int) $case->requester_user_id !== (int) $user->ID && strcasecmp( $case->requester_email, $user->user_email ) !== 0 ) {
+    if ( (int) $case->requester_user_id !== (int) $user->ID && ( (int) $case->requester_user_id || strcasecmp( $case->requester_email, $user->user_email ) !== 0 ) ) {
         return;
     }
 
@@ -137722,7 +138068,7 @@ add_action( 'init', function () {
 
     // Verify the sender is one of: requester, claimed researcher, or staff
     $is_requester = ( (int) $case->requester_user_id === $current_user_id )
-        || ( $case->requester_email && strcasecmp( $case->requester_email, $current_user->user_email ) === 0 );
+        || ( ! (int) $case->requester_user_id && $case->requester_email && strcasecmp( $case->requester_email, $current_user->user_email ) === 0 );
     $is_researcher = ( (int) $case->claimed_by_user_id === $current_user_id );
     $is_staff = current_user_can( 'sp_manage_content' ) || current_user_can( 'manage_options' );
 
@@ -137894,7 +138240,7 @@ add_filter( 'do_shortcode_tag', function ( $output, $tag ) {
 
     $current = wp_get_current_user();
     $owns = ( (int) $case->requester_user_id === (int) $current->ID )
-        || ( $case->requester_email && strcasecmp( $case->requester_email, $current->user_email ) === 0 );
+        || ( ! (int) $case->requester_user_id && $case->requester_email && strcasecmp( $case->requester_email, $current->user_email ) === 0 );
     if ( ! $owns ) return $output;
 
     $thread = sp_research_render_messages( $case_id, true, false );
@@ -146139,7 +146485,7 @@ function sp_migration_user_email( int $user_id ): ?string {
         return null;
     }
     $user = get_userdata( $user_id );
-    return $user ? $user->user_email : null;
+    return $user ? sp_real_email( $user->user_email ) : null;
 }
 
 /**
@@ -151633,7 +151979,7 @@ function sp_qn_send_csv( object $item ): void {
         if ( $named ) {
             $u      = $r['user_id'] ? get_userdata( $r['user_id'] ) : null;
             $line[] = $u ? $u->display_name : '';
-            $line[] = $u ? $u->user_email : '';
+            $line[] = $u ? sp_real_email( $u->user_email ) : '';
         }
         foreach ( $cols as [ $q, $part ] ) {
             $a = $r['answers'][ $q['id'] ]['answer'] ?? null;
@@ -155923,7 +156269,7 @@ function sp_kiosk_event_attendees( int $event_id ): array {
                 $last  = (string) $member->last_name;
             }
             $user  = get_userdata( (int) $row->user_id );
-            $email = $user ? $user->user_email : $email;
+            $email = $user ? sp_real_email( $user->user_email ) : $email;
         } else {
             $phones[] = (string) $row->guest_phone;
             $parts    = preg_split( '/\s+/', trim( (string) $row->guest_name ) );
@@ -157841,7 +158187,7 @@ function sp_twofa_render_enroll_app( array $ctx, ?WP_Error $error = null ): void
     }
     $secret = (string) sp_decrypt( (string) $draft['secret'] );
     $user   = get_userdata( $uid );
-    $uri    = sp_totp_uri( $secret, $user ? $user->user_email : (string) $uid );
+    $uri    = sp_totp_uri( $secret, $user ? sp_real_email( $user->user_email ) : (string) $uid );
 
     $body  = '<form id="loginform" class="sp-2fa-form" method="post" action="' . esc_url( sp_twofa_form_action( $ctx ) ) . '">';
     $body .= sp_twofa_sms_available() ? '' : sp_twofa_setup_lead( $ctx );
@@ -158582,7 +158928,7 @@ function sp_twofa_staff_status(): array {
     foreach ( get_users( [ 'fields' => [ 'ID', 'display_name', 'user_email' ], 'number' => 500 ] ) as $u ) {
         $id = (int) $u->ID;
         if ( user_can( $id, 'manage_options' ) || sp_user_can_access_admin( $id ) ) {
-            $rows[] = [ 'id' => $id, 'name' => $u->display_name, 'email' => $u->user_email, 'method' => sp_twofa_method( $id ) ];
+            $rows[] = [ 'id' => $id, 'name' => $u->display_name, 'email' => sp_real_email( $u->user_email ), 'method' => sp_twofa_method( $id ) ];
         }
     }
     usort( $rows, static fn( $a, $b ) => strcasecmp( $a['name'], $b['name'] ) );

@@ -20,6 +20,20 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.253] — 2026-12-20
+
+**Shared email addresses are handled for you.** When two members share an address, the second account is stored with a hidden tag. Volunteers no longer see it, and nobody has to work around it.
+
+- Screens, lists, exports and all outgoing mail show the normal address.
+- Entering an address another member uses asks whether they share it. Tick the box and save.
+- The import summary lists everyone who shares an address.
+- The first person signs in with the address. The others sign in with a username made from their name. Password reset emails say whose account they are for and list the other usernames.
+- When the first person changes address or leaves, the next person gets the plain address.
+- Two new Needs Attention checks: **Possible duplicate (preferred name)** and **Email almost matches a relative's**. A new list, **Shares an email address**, shows everyone at a shared inbox.
+- A re-import no longer adds the second person at a shared address all over again.
+- Saving a member with an address WordPress refuses now says so, instead of quietly keeping the old one.
+- Updates run once and no longer rebuild every table, so the site stays fast while a new version installs.
+
 ## [1.5.252] — 2026-12-20
 
 **Shared inboxes get one copy.** When two members share an email address, Send Email now sends one copy that greets them both: "Dear Jo and John".

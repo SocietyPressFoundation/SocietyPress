@@ -69,6 +69,17 @@ To see who still needs a call, use the **Not Active, by Contact Attempts** choic
 3. Click **Filter**. The reason appears in red under each name.
 4. Click a name's **Edit** link to correct the record.
 
+## When members share an email address
+
+WordPress allows one login per address, so SocietyPress stores the second person's address with a hidden tag. You never see it, and mail reaches the shared inbox.
+
+- To add someone at an address another member uses, type it as usual. SocietyPress asks whether they share it. Tick **They share this address** and save.
+- The first person signs in with the address. Everyone else there signs in with their username, shown at the top of Contact Information.
+- A password reset sent to a shared address says whose account it is for and lists the other usernames.
+- To see everyone who shares an address, choose **Shares an email address** in the first menu on the Members page.
+
+Needs Attention also looks for two mistakes that come with shared addresses: **Possible duplicate (preferred name)**, such as Virginia and Ginny at one address, and **Email almost matches a relative's**, an address one character away from a family member's.
+
 ## How to set up a member directory page
 
 Two paths:

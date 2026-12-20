@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.254] — 2026-12-20
+
+**An incomplete email address gets a clear message.** Saving a member with an address like name@gmail, missing its .com, used to say "First name, last name, and email are required." It now names the address and says what to check, and the browser points it out before the form is sent.
+
 ## [1.5.253] — 2026-12-20
 
 **Shared email addresses are handled for you.** When two members share an address, the second account is stored with a hidden tag. Volunteers no longer see it, and nobody has to work around it.

@@ -17,7 +17,7 @@ Calendar, registration, recurring events, and speaker management. The most-used 
 
 **Events → Add Event.** Title, description, date, time, location. Save.
 
-If you want online registration, tick **Enable registration**. Set the member price and the non-member price (0.00 for a free event), and a registration limit if the room only holds so many.
+If you want online registration, tick **Enable registration**. Set the member price and the non-member price (0.00 for a free event), and a registration limit if the room only holds so many. Under **How People Can Pay**, check each way you will take payment: by card online, in person when the event begins, or by mailed check. Check only the card box to require payment in advance.
 
 A confirmation email goes out to everyone who registers. Its subject line is under **Settings → Events**.
 

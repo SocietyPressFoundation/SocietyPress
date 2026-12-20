@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.244
+ * Version:     1.5.245
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.244' );
+define( 'SOCIETYPRESS_VERSION', '1.5.245' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1263,6 +1263,7 @@ function sp_create_tables(): void {
         member_price        DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
         nonmember_price       DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
         payment_mode          VARCHAR(20)         NOT NULL DEFAULT 'none',
+        accept_mailed_check   TINYINT(1)          NOT NULL DEFAULT 0,
         price_description     VARCHAR(255)        NULL,
         contact_name          VARCHAR(200)        NULL,
         contact_email         VARCHAR(255)        NULL,
@@ -45167,7 +45168,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.244',
+            'version'     => '1.5.245',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45175,7 +45176,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.244',
+            'version'     => '1.5.245',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45183,7 +45184,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.244',
+            'version'     => '1.5.245',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45191,7 +45192,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.244',
+            'version'     => '1.5.245',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45199,7 +45200,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.244',
+            'version'     => '1.5.245',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -57177,6 +57178,36 @@ function sp_slot_get_registration_count( int $slot_id ): int {
 }
 
 /**
+ * The ways someone can pay for this event, in the order they're offered.
+ *
+ * WHY one place: the sign-up form and the code that accepts the sign-up must
+ *      agree. Hiding a button stops nobody who sends the request by hand, or
+ *      whose page was open when the organizer changed the event.
+ *
+ * Card payment needs Stripe set up and a mailed check needs an address to mail
+ * it to, so a ticked box without those is ignored. With nothing usable left,
+ * the event falls back to paying in person rather than taking no sign-ups.
+ *
+ * @param object $event Event row.
+ * @return string[] Any of 'online', 'at_door', 'check'.
+ */
+function sp_event_payment_methods( object $event ): array {
+    $settings = sp_settings();
+    $mode     = $event->payment_mode ?? 'none';
+    $methods  = [];
+    if ( in_array( $mode, [ 'online', 'either' ], true ) && sp_stripe_is_configured( $settings ) ) {
+        $methods[] = 'online';
+    }
+    if ( in_array( $mode, [ 'at_door', 'either' ], true ) ) {
+        $methods[] = 'at_door';
+    }
+    if ( ! empty( $event->accept_mailed_check ) && sp_donation_check_giving_enabled( $settings ) ) {
+        $methods[] = 'check';
+    }
+    return $methods ?: [ 'at_door' ];
+}
+
+/**
  * SQL for "this registration is using a seat": confirmed, or held while the
  * person is on the card payment page.
  *
@@ -58699,8 +58730,10 @@ add_action( 'admin_init', function () {
         'one_slot_per_person'  => ! empty( $_POST['event_one_slot_per_person'] ) ? 1 : 0,
         'member_price'       => ! empty( $_POST['event_member_price'] ) ? number_format( (float) $_POST['event_member_price'], 2, '.', '' ) : '0.00',
         'nonmember_price'      => ! empty( $_POST['event_nonmember_price'] ) ? number_format( (float) $_POST['event_nonmember_price'], 2, '.', '' ) : '0.00',
-        'payment_mode'         => in_array( $_POST['event_payment_mode'] ?? '', [ 'none', 'at_door', 'online', 'either' ], true )
-                                  ? $_POST['event_payment_mode'] : 'none',
+        'payment_mode'         => ! empty( $_POST['event_pay_card'] )
+                                  ? ( ! empty( $_POST['event_pay_door'] ) ? 'either' : 'online' )
+                                  : ( ! empty( $_POST['event_pay_door'] ) ? 'at_door' : 'none' ),
+        'accept_mailed_check'  => ! empty( $_POST['event_pay_check'] ) ? 1 : 0,
         'price_description'    => sanitize_text_field( wp_unslash( $_POST['event_price_description'] ?? '' ) ),
         'contact_name'         => sanitize_text_field( wp_unslash( $_POST['event_contact_name'] ?? '' ) ),
         'contact_email'        => sp_email_list_string( wp_unslash( $_POST['event_contact_email'] ?? '' ) ),
@@ -59403,24 +59436,38 @@ function sp_render_event_edit_page(): void {
                 </tr>
 
                 <tr>
-                    <th scope="row"><label for="event_payment_mode"><?php esc_html_e( 'Payment Mode', 'societypress' ); ?></label></th>
+                    <th scope="row"><?php esc_html_e( 'How People Can Pay', 'societypress' ); ?></th>
                     <td>
-                        <select id="event_payment_mode" name="event_payment_mode">
-                            <?php
-                            $modes = [
-                                'none'    => __( 'Free (no payment)', 'societypress' ),
-                                'at_door' => __( 'Pay at the door', 'societypress' ),
-                                'online'  => __( 'Online payment (Stripe)', 'societypress' ),
-                                'either'  => __( 'Online or at the door', 'societypress' ),
-                            ];
-                            foreach ( $modes as $mval => $mlabel ) :
-                            ?>
-                                <option value="<?php echo esc_attr( $mval ); ?>"
-                                    <?php selected( $val( 'payment_mode', 'none' ), $mval ); ?>>
-                                    <?php echo esc_html( $mlabel ); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <?php
+                        // A new event takes a card or payment in person. Mailed
+                        // checks are opt-in: the seat waits on the mail.
+                        $pay_mode = $val( 'payment_mode', 'either' );
+                        ?>
+                        <fieldset>
+                            <legend class="screen-reader-text"><?php esc_html_e( 'How People Can Pay', 'societypress' ); ?></legend>
+                            <label>
+                                <input type="checkbox" name="event_pay_card" value="1"
+                                    <?php checked( in_array( $pay_mode, [ 'online', 'either' ], true ) ); ?>>
+                                <?php esc_html_e( 'By card online, before the event (Stripe)', 'societypress' ); ?>
+                            </label><br>
+                            <label>
+                                <input type="checkbox" name="event_pay_door" value="1"
+                                    <?php checked( in_array( $pay_mode, [ 'at_door', 'either' ], true ) ); ?>>
+                                <?php esc_html_e( 'In person when the event begins (cash or check)', 'societypress' ); ?>
+                            </label><br>
+                            <label>
+                                <input type="checkbox" name="event_pay_check" value="1"
+                                    <?php checked( $val( 'accept_mailed_check', 0 ), 1 ); ?>>
+                                <?php esc_html_e( 'By mailed check (their place is confirmed when it arrives)', 'societypress' ); ?>
+                            </label>
+                        </fieldset>
+                        <p class="description"><?php esc_html_e( 'Only used when the event has a price. Check only the first box to require payment in advance.', 'societypress' ); ?></p>
+                        <?php if ( ! sp_stripe_is_configured( sp_settings() ) ) : ?>
+                            <p class="description"><?php esc_html_e( 'Card payment won\'t be offered until Stripe is set up.', 'societypress' ); ?></p>
+                        <?php endif; ?>
+                        <?php if ( ! sp_donation_check_giving_enabled( sp_settings() ) ) : ?>
+                            <p class="description"><?php esc_html_e( 'Mailed checks won\'t be offered until your organization\'s address is filled in.', 'societypress' ); ?></p>
+                        <?php endif; ?>
                     </td>
                 </tr>
 
@@ -63798,6 +63845,7 @@ function sp_process_event_import( string $file_path, array $field_map ): array {
             'nonmember_price'      => ! empty( $data['nonmember_price'] ) ? number_format( (float) $data['nonmember_price'], 2, '.', '' ) : '0.00',
             'payment_mode'         => in_array( $data['payment_mode'] ?? '', [ 'none', 'at_door', 'online', 'either' ], true )
                                       ? $data['payment_mode'] : 'none',
+            'accept_mailed_check'  => $parse_bool( $data['accept_mailed_check'] ?? '' ),
             'price_description'    => sanitize_text_field( $data['price_description'] ?? '' ),
             'contact_name'         => sanitize_text_field( $data['contact_name'] ?? '' ),
             'contact_email'        => sp_email_list_string( (string) ( $data['contact_email'] ?? '' ) ),
@@ -64033,6 +64081,7 @@ function sp_render_import_events_page(): void {
         'member_price'         => __( 'Member Price', 'societypress' ),
         'nonmember_price'      => __( 'Non-Member Price', 'societypress' ),
         'payment_mode'         => __( 'Payment Mode', 'societypress' ),
+        'accept_mailed_check'  => __( 'Accept Mailed Checks (yes/no)', 'societypress' ),
         'price_description'    => __( 'Price Description', 'societypress' ),
         'contact_name'         => __( 'Contact Name', 'societypress' ),
         'contact_email'        => __( 'Contact Email', 'societypress' ),
@@ -65864,8 +65913,6 @@ function sp_render_event_detail( string $slug, array $settings ): void {
     // and the spRegData JS object further down. Keeping it up here means
     // every branch that renders the form has these defined.
     $sp_settings    = sp_settings();
-    $stripe_ready   = sp_stripe_is_configured( $sp_settings );
-    $payment_mode   = $event->payment_mode ?? 'none';
 
     // Does the person viewing this page get member pricing? Keyed off ACTIVE
     // membership to match store pricing (and the server-side fee calc), so a
@@ -65914,12 +65961,12 @@ function sp_render_event_detail( string $slug, array $settings ): void {
     }
 
     $has_fee        = ( (float) $event->member_price > 0 || (float) $event->nonmember_price > 0 || $has_priced_options );
-    $show_pay_btn   = $has_fee && $stripe_ready && in_array( $payment_mode, [ 'online', 'either' ], true );
-    $show_door_btn  = $has_fee && in_array( $payment_mode, [ 'at_door', 'either' ], true );
-    // A mailed check is offered wherever the society takes payment at all, once
-    // it has a mailing address for the check to go to.
-    $show_check_btn = $has_fee && $payment_mode !== 'none' && sp_donation_check_giving_enabled( sp_settings() );
-    $pay_only       = $has_fee && $payment_mode === 'online' && $stripe_ready;
+    $pay_methods    = $has_fee ? sp_event_payment_methods( $event ) : [];
+    $show_pay_btn   = in_array( 'online', $pay_methods, true );
+    $show_door_btn  = in_array( 'at_door', $pay_methods, true );
+    $show_check_btn = in_array( 'check', $pay_methods, true );
+    $check_only     = [ 'check' ] === $pay_methods;
+    $pay_only       = [ 'online' ] === $pay_methods;
 
     // Check if current user is already registered
     // WHY: For events with slots, a user can be registered for some slots
@@ -66466,7 +66513,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                             data-pay-method="online">
                                         <?php esc_html_e( 'Pay & Register', 'societypress' ); ?>
                                     </button>
-                                <?php else : ?>
+                                <?php elseif ( ! $check_only ) : ?>
                                     <button type="button" class="sp-reg-submit-btn" id="sp-register-btn"
                                             data-event-id="<?php echo esc_attr( $event->id ); ?>"
                                             data-pay-method="<?php echo $member_fee > 0 ? 'at_door' : 'none'; ?>">
@@ -66477,7 +66524,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                     <button type="button" class="sp-reg-submit-btn sp-pay-check-btn" id="sp-register-check-btn"
                                             data-event-id="<?php echo esc_attr( $event->id ); ?>"
                                             data-pay-method="check">
-                                        <?php esc_html_e( 'Prefer to mail a check? →', 'societypress' ); ?>
+                                        <?php echo $check_only ? esc_html__( 'Register and mail a check', 'societypress' ) : esc_html__( 'Prefer to mail a check? →', 'societypress' ); ?>
                                     </button>
                                     <p class="sp-reg-note"><?php esc_html_e( 'Your place is confirmed when your check arrives.', 'societypress' ); ?></p>
                                 <?php endif; ?>
@@ -66576,7 +66623,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                             data-pay-method="online">
                                         <?php esc_html_e( 'Pay & Register', 'societypress' ); ?>
                                     </button>
-                                <?php else : ?>
+                                <?php elseif ( ! $check_only ) : ?>
                                     <button type="button" class="sp-reg-submit-btn" id="sp-guest-register-btn"
                                             data-event-id="<?php echo esc_attr( $event->id ); ?>"
                                             data-pay-method="<?php echo $guest_fee > 0 ? 'at_door' : 'none'; ?>">
@@ -66587,7 +66634,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                                     <button type="button" class="sp-reg-submit-btn sp-pay-check-btn" id="sp-guest-register-check-btn"
                                             data-event-id="<?php echo esc_attr( $event->id ); ?>"
                                             data-pay-method="check">
-                                        <?php esc_html_e( 'Prefer to mail a check? →', 'societypress' ); ?>
+                                        <?php echo $check_only ? esc_html__( 'Register and mail a check', 'societypress' ) : esc_html__( 'Prefer to mail a check? →', 'societypress' ); ?>
                                     </button>
                                     <p class="sp-reg-note"><?php esc_html_e( 'Your place is confirmed when your check arrives.', 'societypress' ); ?></p>
                                 <?php endif; ?>
@@ -67766,6 +67813,20 @@ function sp_ajax_register_for_event(): void {
     //      button was clicked. If 'online', we create a Stripe Checkout Session
     //      and send back the URL for the redirect. Otherwise, register normally.
     $pay_method = sanitize_text_field( wp_unslash( $_POST['pay_method'] ?? 'none' ) );
+
+    // Take only the payment choices the organizer allowed. The waitlist is
+    // exempt because nothing is owed until a seat opens up.
+    if ( $fee_amount > 0 && 'confirmed' === $status ) {
+        $allowed = sp_event_payment_methods( $event );
+        // The plain Register button sends 'none' when only an add-on has a price.
+        if ( 'none' === $pay_method && in_array( 'at_door', $allowed, true ) ) {
+            $pay_method = 'at_door';
+        }
+        if ( ! in_array( $pay_method, $allowed, true ) ) {
+            $wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $reg_lock ) );
+            wp_send_json_error( __( 'That way of paying isn\'t available for this event. Please reload the page and choose again.', 'societypress' ) );
+        }
+    }
 
     // Determine the correct payment_status based on method and fee
     $payment_status = 'none';
@@ -75118,6 +75179,7 @@ function sp_ajax_regenerate_occurrences(): void {
             'member_price'         => $parent->member_price,
             'nonmember_price'      => $parent->nonmember_price,
             'payment_mode'         => $parent->payment_mode,
+            'accept_mailed_check'  => $parent->accept_mailed_check,
             'price_description'    => $parent->price_description,
             'contact_name'         => $parent->contact_name,
             'contact_email'        => $parent->contact_email,
@@ -103766,8 +103828,8 @@ add_action( 'wp_ajax_sp_export_events', function () {
     $headers = [
         'ID', 'Title', 'Category', 'Status', 'Event Date', 'Start Time',
         'End Time', 'Location Name', 'Location Address', 'Is Virtual',
-        'Virtual URL', 'Capacity', 'Price Per Ticket', 'Contact Name',
-        'Contact Email', 'Contact Phone', 'External URL', 'Description',
+        'Virtual URL', 'Capacity', 'Member Price', 'Non-Member Price',
+        'Payment Mode', 'Accept Mailed Checks', 'Contact Name', 'Contact Email', 'Contact Phone', 'External URL', 'Description',
         'Created At', 'Updated At',
     ];
 
@@ -103785,8 +103847,9 @@ add_action( 'wp_ajax_sp_export_events', function () {
             $e->id, $e->title, $e->category_name ?? '', $e->status ?? '',
             $e->event_date, $e->start_time, $e->end_time,
             $e->location_name, $e->location_address,
-            $e->is_virtual, $e->virtual_url, $e->capacity,
-            $e->price_per_ticket, $e->contact_name, $e->contact_email,
+            $e->is_virtual, $e->virtual_url, $e->registration_limit,
+            $e->member_price, $e->nonmember_price, $e->payment_mode,
+            $e->accept_mailed_check, $e->contact_name, $e->contact_email,
             $e->contact_phone, $e->external_url ?? '', $e->description,
             $e->created_at, $e->updated_at,
         ];

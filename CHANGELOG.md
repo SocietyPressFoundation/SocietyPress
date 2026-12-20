@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.245] — 2026-12-19
+
+**Choose how people pay for each event.** Every event now has three checkboxes: by card online, in person when the event begins, and by mailed check. Check only the card box to require payment in advance. New events start with card and in person checked.
+
+**Mailed checks are off unless you turn them on.** Until now, every paid event offered a mailed check. After you update, no event does until you check the box on it, and that includes events you have already posted. To keep taking mailed checks for an event, open it and check "By mailed check".
+
+**The choices are enforced.** A sign-up that uses a way of paying you didn't check is turned away, even if the person had an old copy of the page open.
+
+Event imports have a matching "Accept Mailed Checks" column.
+
+**Event exports include capacity and prices again.** Those columns came out blank. The export now has the capacity, both prices and the payment choices.
+
 ## [1.5.244] — 2026-12-19
 
 **Find members who have no email address.** The Members list has a new checkbox, "Only members without an email address". It works together with the other filters, so you can list active members with no email and print them for a mailing or a phone call.

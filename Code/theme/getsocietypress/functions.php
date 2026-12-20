@@ -425,12 +425,13 @@ function gsp_get_installer_url() {
  * and newsletters. Forwarders (president@ → the president's own inbox) have
  * no password to steal, use no storage, and are what most societies want.
  *
- * @return array[] Each plan: name, members, monthly, annual, storage, mailboxes.
+ * @return array[] Each plan: name, whmcs_pid, members, monthly, annual, storage, mailboxes.
  */
 function gsp_get_hosting_plans(): array {
     return array(
         array(
             'name'    => 'Small Society',
+            'whmcs_pid' => 1,
             'members' => 'Up to 250 members',
             'monthly' => 15,
             'annual'  => 150,
@@ -439,6 +440,7 @@ function gsp_get_hosting_plans(): array {
         ),
         array(
             'name'    => 'Growing Society',
+            'whmcs_pid' => 2,
             'members' => '250 to 750 members',
             'monthly' => 25,
             'annual'  => 250,
@@ -447,6 +449,7 @@ function gsp_get_hosting_plans(): array {
         ),
         array(
             'name'    => 'Large Society',
+            'whmcs_pid' => 3,
             'members' => 'More than 750 members',
             'monthly' => 40,
             'annual'  => 400,
@@ -502,15 +505,18 @@ function gsp_get_hosting_migration_deadline_label(): string {
 
 
 /**
- * Where "Get started with hosting" buttons point.
+ * Order page for one hosting plan in the WHMCS billing portal.
  *
- * For now this is an email to the project inbox: signups are set up by hand
- * while the WHMCS billing portal is being configured. When WHMCS is live,
- * change this ONE return value to its order-form URL and every hosting
- * button on the site follows.
+ * WHY per plan: the visitor has already picked a plan on the Hosting page,
+ * so the button should land on that plan's order form, not make them choose
+ * again. The product ID is WHMCS's own and lives with the plan in
+ * gsp_get_hosting_plans(). Orders wait for manual approval in WHMCS before
+ * any hosting account is created.
+ *
+ * @param int $whmcs_pid WHMCS product ID.
  */
-function gsp_get_hosting_signup_url(): string {
-    return 'mailto:hello@societypress.net?subject=' . rawurlencode( 'SocietyPress Hosting' );
+function gsp_get_hosting_order_url( int $whmcs_pid ): string {
+    return 'https://account.societypress.net/cart.php?a=add&pid=' . $whmcs_pid;
 }
 
 

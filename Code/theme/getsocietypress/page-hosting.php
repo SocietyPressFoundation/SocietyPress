@@ -29,8 +29,7 @@ defined( 'ABSPATH' ) || exit;
 
 get_header();
 
-$gsp_plans      = gsp_get_hosting_plans();
-$gsp_signup_url = gsp_get_hosting_signup_url();
+$gsp_plans = gsp_get_hosting_plans();
 ?>
 
 <!-- ==========================================================================
@@ -99,7 +98,7 @@ $gsp_signup_url = gsp_get_hosting_signup_url();
                         <li>Unlimited email forwarding</li>
                         <li>Everything listed below</li>
                     </ul>
-                    <a href="<?php echo esc_url( $gsp_signup_url ); ?>" class="btn btn-primary host-plans__btn">Get started</a>
+                    <a href="<?php echo esc_url( gsp_get_hosting_order_url( $gsp_plan['whmcs_pid'] ) ); ?>" class="btn btn-primary host-plans__btn">Get started</a>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -288,11 +287,11 @@ $gsp_signup_url = gsp_get_hosting_signup_url();
         <div class="host-cta__content">
             <h2>Ready to hand off the technical side?</h2>
             <p>
-                Email us your society&rsquo;s name and roughly how many members you have.
+                Pick the plan that fits your membership and order online.
                 We&rsquo;ll get you set up.
             </p>
             <div class="host-hero__actions">
-                <a href="<?php echo esc_url( $gsp_signup_url ); ?>" class="btn btn-primary btn-lg">Get started</a>
+                <a href="#plans" class="btn btn-primary btn-lg">Get started</a>
                 <a href="<?php echo esc_url( home_url( '/download/' ) ); ?>" class="btn btn-outline btn-lg">Host it yourself, free</a>
             </div>
             <p class="host-cta__fineprint">

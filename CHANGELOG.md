@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.256] — 2026-12-20
+
+**Every PDF gets a preview picture, on any web host.** WordPress shows a picture of a PDF's first page only when the web server has an add-on called Imagick, and many hosts don't. Without it, every PDF in the Media Library was a plain document icon and newsletter covers had to be made by hand.
+
+- Where the server can't make the picture, your own web browser now draws the first page and saves it to the site. You don't have to do anything.
+- New uploads get their picture as soon as the upload finishes. PDFs uploaded earlier fill in a few at a time as people use the admin screens.
+- Newsletter covers now work without Imagick too.
+- This uses PDF.js, Mozilla's free PDF reader (Apache License 2.0). It's the one outside library SocietyPress includes, and it loads only when there's a PDF to draw.
+
 ## [1.5.255] — 2026-12-20
 
 **Bounced email is noticed.** When an address stops working, the "delivery failed" notice used to land in a mailbox where nobody could tell whose record it was. SocietyPress can now read those notices once an hour.

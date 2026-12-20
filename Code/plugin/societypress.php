@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.255
+ * Version:     1.5.256
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.255' );
+define( 'SOCIETYPRESS_VERSION', '1.5.256' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45691,7 +45691,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.255',
+            'version'     => '1.5.256',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45699,7 +45699,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.255',
+            'version'     => '1.5.256',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45707,7 +45707,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.255',
+            'version'     => '1.5.256',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45715,7 +45715,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.255',
+            'version'     => '1.5.256',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45723,7 +45723,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.255',
+            'version'     => '1.5.256',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -100717,6 +100717,157 @@ function sp_blast_process_merge_tags( string $body, object $recipient ): string 
 }
 
 // ============================================================================
+// PDF PREVIEW PICTURES — made in the browser when the server can't
+//
+// WHY: WordPress pictures a PDF's first page only when the host has Imagick
+//      and Ghostscript. Without them every PDF is a blank document icon in the
+//      Media Library, and newsletter covers can't be made. On such hosts the
+//      volunteer's browser draws page one (assets/js/sp-pdf-preview.js, using
+//      Mozilla's PDF.js) and this code stores it under the same file names
+//      and metadata WordPress itself uses, so everything downstream (Media
+//      Library, newsletter covers, wp_get_attachment_image) just works.
+//
+// PDF.js is the one outside library SocietyPress ships (Apache 2.0, see
+// assets/js/pdfjs/README.txt). It loads only when there is a PDF to draw.
+// ============================================================================
+
+/**
+ * Whether the web server makes PDF previews by itself.
+ */
+function sp_server_makes_pdf_previews(): bool {
+    static $can = null;
+    if ( null === $can ) {
+        $can = (bool) apply_filters( 'sp_server_makes_pdf_previews', wp_image_editor_supports( [ 'mime_type' => 'application/pdf' ] ) );
+    }
+    return $can;
+}
+
+/**
+ * PDFs that have no preview yet and haven't failed before, newest first.
+ *
+ * @return array<int, array{id: int, url: string}>
+ */
+function sp_pdfs_without_preview( int $limit ): array {
+    global $wpdb;
+    $ids = $wpdb->get_col( $wpdb->prepare(
+        "SELECT p.ID FROM {$wpdb->posts} p
+         LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_wp_attachment_metadata'
+         LEFT JOIN {$wpdb->postmeta} f ON f.post_id = p.ID AND f.meta_key = '_sp_pdf_preview_failed' AND f.meta_value = %s
+         WHERE p.post_type = 'attachment' AND p.post_mime_type = 'application/pdf'
+           AND f.meta_id IS NULL
+           AND ( m.meta_value IS NULL OR m.meta_value NOT LIKE %s )
+         ORDER BY p.ID DESC LIMIT %d",
+        SOCIETYPRESS_VERSION,
+        '%' . $wpdb->esc_like( '"full"' ) . '%',
+        $limit
+    ) );
+    $out = [];
+    foreach ( $ids as $id ) {
+        if ( current_user_can( 'edit_post', (int) $id ) && ( $url = wp_get_attachment_url( (int) $id ) ) ) {
+            $out[] = [ 'id' => (int) $id, 'url' => $url ];
+        }
+    }
+    return $out;
+}
+
+add_action( 'admin_enqueue_scripts', static function () {
+    if ( sp_server_makes_pdf_previews() || ! current_user_can( 'upload_files' ) ) {
+        return;
+    }
+    wp_enqueue_script( 'sp-pdf-preview', sp_asset_url( 'assets/js/sp-pdf-preview.js' ), [], null, true );
+    wp_localize_script( 'sp-pdf-preview', 'spPdfPreview', [
+        'lib'     => sp_asset_url( 'assets/js/pdfjs/pdf.min.js' ),
+        'worker'  => sp_asset_url( 'assets/js/pdfjs/pdf.worker.min.js' ),
+        'ajax'    => admin_url( 'admin-ajax.php' ),
+        'nonce'   => wp_create_nonce( 'sp_pdf_preview' ),
+        'width'   => 1088,
+        // A few older PDFs per page view, so a big library fills in over time
+        // without slowing any one page down.
+        'pending' => sp_pdfs_without_preview( 3 ),
+    ] );
+} );
+
+/**
+ * Store a browser-made picture of a PDF's first page as its preview.
+ *
+ * @return true|WP_Error
+ */
+function sp_save_pdf_preview( int $pdf_id, string $tmp ) {
+    if ( '' === $tmp || ! is_uploaded_file( $tmp ) || filesize( $tmp ) > 5 * MB_IN_BYTES ) {
+        return new WP_Error( 'sp_pdf_preview', __( 'The preview picture did not arrive.', 'societypress' ) );
+    }
+    $info = wp_getimagesize( $tmp );
+    if ( ! $info || IMAGETYPE_JPEG !== $info[2] || $info[0] > 2400 || $info[1] > 4800 ) {
+        return new WP_Error( 'sp_pdf_preview', __( 'The preview picture is not a usable image.', 'societypress' ) );
+    }
+
+    // Keep the PDF's own path inside uploads before writing beside it.
+    $pdf     = realpath( (string) get_attached_file( $pdf_id ) );
+    $up_base = realpath( wp_upload_dir()['basedir'] );
+    if ( ! $pdf || ! $up_base || ! str_starts_with( $pdf, $up_base ) ) {
+        return new WP_Error( 'sp_pdf_preview', __( 'PDF file not found.', 'societypress' ) );
+    }
+
+    // The same names WordPress gives server-made previews: name-pdf.jpg.
+    $dir     = dirname( $pdf ) . '/';
+    $preview = $dir . wp_unique_filename( $dir, wp_basename( $pdf, '.' . pathinfo( $pdf, PATHINFO_EXTENSION ) ) . '-pdf.jpg' );
+
+    // Re-encoding through the image editor means no byte of the upload is
+    // stored as sent.
+    $editor = wp_get_image_editor( $tmp );
+    if ( is_wp_error( $editor ) ) {
+        return $editor;
+    }
+    $saved = $editor->save( $preview, 'image/jpeg' );
+    if ( is_wp_error( $saved ) ) {
+        return $saved;
+    }
+    unset( $saved['path'] );
+
+    $meta = wp_get_attachment_metadata( $pdf_id );
+    $meta = is_array( $meta ) ? $meta : [];
+
+    // Mirrors wp_generate_attachment_metadata() for PDFs.
+    $wanted = apply_filters( 'fallback_intermediate_image_sizes', [ 'thumbnail', 'medium', 'large' ], $meta );
+    $sizes  = array_intersect_key( wp_get_registered_image_subsizes(), array_flip( $wanted ) );
+    if ( isset( $sizes['thumbnail'] ) ) {
+        $sizes['thumbnail']['crop'] = false;
+    }
+    $editor = wp_get_image_editor( $preview );
+    $meta['sizes']         = is_wp_error( $editor ) ? [] : $editor->multi_resize( $sizes );
+    $meta['sizes']['full'] = $saved;
+    if ( empty( $meta['filesize'] ) ) {
+        $meta['filesize'] = filesize( $pdf );
+    }
+    wp_update_attachment_metadata( $pdf_id, $meta );
+    return true;
+}
+
+add_action( 'wp_ajax_sp_save_pdf_preview', static function () {
+    check_ajax_referer( 'sp_pdf_preview' );
+    $id = absint( $_POST['attachment_id'] ?? 0 );
+    if ( ! $id || 'application/pdf' !== get_post_mime_type( $id ) || ! current_user_can( 'edit_post', $id ) ) {
+        wp_send_json_error( __( 'Permission denied.', 'societypress' ), 403 );
+    }
+    $meta = wp_get_attachment_metadata( $id );
+    if ( ! empty( $meta['sizes']['full'] ) ) {
+        wp_send_json_success( [ 'already' => true ] );
+    }
+    if ( ! empty( $_POST['failed'] ) ) {
+        // Keyed to the version, so a later SocietyPress (and a newer PDF.js)
+        // gets one more try at it.
+        update_post_meta( $id, '_sp_pdf_preview_failed', SOCIETYPRESS_VERSION );
+        wp_send_json_success( [ 'failed' => true ] );
+    }
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+    $result = sp_save_pdf_preview( $id, (string) ( $_FILES['preview']['tmp_name'] ?? '' ) );
+    if ( is_wp_error( $result ) ) {
+        wp_send_json_error( $result->get_error_message() );
+    }
+    wp_send_json_success( [ 'sizes' => array_keys( wp_get_attachment_metadata( $id )['sizes'] ?? [] ) ] );
+} );
+
+// ============================================================================
 // BOUNCED EMAIL — notice addresses that no longer work
 //
 // WHY: when an address dies, the mail server sends a "delivery failed" notice
@@ -107020,8 +107171,12 @@ function sp_render_newsletter_edit_page(): void {
                     + '<a href="' + att.url + '" target="_blank">' + att.filename + '</a>';
                 removePdfBtn.style.display = '';
 
-                // Auto-generate cover thumbnail via AJAX
+                // Auto-generate cover thumbnail via AJAX. Where the server
+                // can't picture PDFs, the browser makes the preview first
+                // (sp-pdf-preview.js) and the cover is copied from it.
                 coverGen.style.display = 'inline';
+                var needsPreview = window.spPdfPreview && window.spPdfPreview.make && ! ( att.sizes && att.sizes.full );
+                ( needsPreview ? window.spPdfPreview.make( att.id, att.url ) : Promise.resolve() ).then( function() {
                 var formData = new FormData();
                 formData.append('action', 'sp_generate_newsletter_cover');
                 formData.append('pdf_id', att.id);
@@ -107041,6 +107196,7 @@ function sp_render_newsletter_edit_page(): void {
                     .catch(function() {
                         coverGen.style.display = 'none';
                     });
+                } );
             });
             frame.open();
         });
@@ -107115,29 +107271,41 @@ function sp_generate_newsletter_cover_for_pdf( int $pdf_id ) {
     }
     $pdf_path = $real;
 
-    if ( ! class_exists( 'Imagick' ) ) {
+    // WHY first: the PDF usually has a preview picture already, made by the
+    //      server at upload or by the browser (sp_save_pdf_preview), and that
+    //      needs no Imagick at all.
+    $pdf_meta = wp_get_attachment_metadata( $pdf_id );
+    $preview  = empty( $pdf_meta['sizes']['full']['file'] ) ? '' : dirname( $pdf_path ) . '/' . wp_basename( $pdf_meta['sizes']['full']['file'] );
+    $use_copy = '' !== $preview && file_exists( $preview );
+
+    if ( ! $use_copy && ! class_exists( 'Imagick' ) ) {
         return new WP_Error( 'sp_no_imagick', __( 'Imagick extension not available. Upload a cover image manually.', 'societypress' ) );
     }
 
     try {
-        $im = new Imagick();
-        // WHY 150 DPI: balance between quality and file size for a 200–300px
-        //              wide cover preview. Higher DPI is wasteful here.
-        $im->setResolution( 150, 150 );
-        $im->readImage( $pdf_path . '[0]' );
-        $im->setImageBackgroundColor( 'white' );
-        $im->setImageAlphaChannel( Imagick::ALPHACHANNEL_REMOVE );
-        $im = $im->mergeImageLayers( Imagick::LAYERMETHOD_FLATTEN );
-        $im->setImageFormat( 'jpg' );
-        $im->setImageCompressionQuality( 85 );
-
         $upload_dir = wp_upload_dir();
         $filename   = 'newsletter-cover-' . $pdf_id . '-' . time() . '.jpg';
         $filepath   = $upload_dir['path'] . '/' . $filename;
 
-        $im->writeImage( $filepath );
-        $im->clear();
-        $im->destroy();
+        if ( $use_copy ) {
+            if ( ! copy( $preview, $filepath ) ) {
+                return new WP_Error( 'sp_cover_copy', __( 'Could not save the cover image. Upload one manually.', 'societypress' ) );
+            }
+        } else {
+            $im = new Imagick();
+            // WHY 150 DPI: balance between quality and file size for a 200–300px
+            //              wide cover preview. Higher DPI is wasteful here.
+            $im->setResolution( 150, 150 );
+            $im->readImage( $pdf_path . '[0]' );
+            $im->setImageBackgroundColor( 'white' );
+            $im->setImageAlphaChannel( Imagick::ALPHACHANNEL_REMOVE );
+            $im = $im->mergeImageLayers( Imagick::LAYERMETHOD_FLATTEN );
+            $im->setImageFormat( 'jpg' );
+            $im->setImageCompressionQuality( 85 );
+            $im->writeImage( $filepath );
+            $im->clear();
+            $im->destroy();
+        }
 
         $attachment_id = wp_insert_attachment( [
             'post_mime_type' => 'image/jpeg',

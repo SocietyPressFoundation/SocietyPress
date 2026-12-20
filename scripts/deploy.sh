@@ -92,8 +92,15 @@ deploy_plugin_to() {
     # server (e.g. the site isn't provisioned), scp will fail with
     # "No such file or directory" — catch that and mark the deploy as
     # FAILED so the script exit code reflects reality.
-    if ! scp "$LOCAL_BASE/Code/plugin/societypress.php" "$host:$target_base/plugins/societypress/societypress.php"; then
-        echo "  FAILED: $label plugin scp did not complete."
+    # WHY upload beside it, then rename: scp writes over the live file as it
+    # goes, and the file is 7 MB. Any page loaded during those seconds ran half
+    # a plugin, which put fatal errors on live sites at every deploy. A rename
+    # swaps the whole file at once, so a request sees the old one or the new.
+    local plugin_dir="$target_base/plugins/societypress"
+    if ! scp "$LOCAL_BASE/Code/plugin/societypress.php" "$host:$plugin_dir/societypress.php.uploading" \
+        || ! ssh "$host" "mv -f $plugin_dir/societypress.php.uploading $plugin_dir/societypress.php"; then
+        echo "  FAILED: $label plugin upload did not complete."
+        ssh "$host" "rm -f $plugin_dir/societypress.php.uploading" 2>/dev/null || true
         OVERALL_STATUS=1
         return 1
     fi

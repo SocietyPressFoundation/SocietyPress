@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.256
+ * Version:     1.5.257
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.256' );
+define( 'SOCIETYPRESS_VERSION', '1.5.257' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -2208,6 +2208,49 @@ function sp_create_tables(): void {
         KEY is_resolved_answer (is_resolved_answer)
     ) {$charset_collate};" );
 
+    // ========================================================================
+    // sp_messages / sp_message_entries — the "Contact us" inbox (Messages)
+    //
+    // WHY two tables: a conversation (who wrote, who answers it, where it
+    //      stands) and its history (every message, reply, note and change)
+    //      are different things, and the history only ever grows.
+    // ========================================================================
+    dbDelta( "CREATE TABLE {$prefix}messages (
+        id                BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        form_id           BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+        user_id           BIGINT(20) UNSIGNED NULL,
+        sender_name       VARCHAR(200)        NOT NULL DEFAULT '',
+        sender_email      VARCHAR(200)        NOT NULL DEFAULT '',
+        subject           VARCHAR(255)        NOT NULL DEFAULT '',
+        topic             VARCHAR(100)        NOT NULL DEFAULT '',
+        status            VARCHAR(20)         NOT NULL DEFAULT 'new',
+        assigned_to       BIGINT(20) UNSIGNED NULL,
+        is_research       TINYINT(1)          NOT NULL DEFAULT 0,
+        token             VARCHAR(12)         NOT NULL DEFAULT '',
+        waiting_since     DATETIME            NULL,
+        reminded_at       DATETIME            NULL,
+        escalated_at      DATETIME            NULL,
+        answered_at       DATETIME            NULL,
+        created_at        DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at        DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY status (status),
+        KEY assigned_to (assigned_to),
+        KEY updated_at (updated_at)
+    ) {$charset_collate};" );
+    dbDelta( "CREATE TABLE {$prefix}message_entries (
+        id                BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        message_id        BIGINT(20) UNSIGNED NOT NULL,
+        kind              VARCHAR(10)         NOT NULL DEFAULT 'in',
+        user_id           BIGINT(20) UNSIGNED NULL,
+        author_name       VARCHAR(200)        NOT NULL DEFAULT '',
+        body              LONGTEXT            NULL,
+        email_message_id  VARCHAR(255)        NULL,
+        created_at        DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY message_id (message_id),
+        KEY email_message_id (email_message_id(191))
+    ) {$charset_collate};" );
     // ========================================================================
     // Forms & Surveys (rebuilt) — sp_qn_* tables
     //
@@ -7199,6 +7242,12 @@ function sp_get_modules(): array {
             // before it is switched on.
             'menu_slugs'  => [ 'sp-ai-assistant' ],
         ],
+        'messages' => [
+            'name'        => __( 'Messages', 'societypress' ),
+            'description' => __( 'Your contact form becomes an inbox the whole team can see: the sender is told their message arrived, it goes to the right volunteer, replies are kept, research questions go to your research volunteers, and nothing sits unanswered without a reminder.', 'societypress' ),
+            'icon'        => 'dashicons-email',
+            'menu_slugs'  => [ 'sp-messages' ],
+        ],
         'help_requests' => [
             'name'        => __( 'Research Help', 'societypress' ),
             'description' => __( 'Let members submit research help requests that other members can respond to.', 'societypress' ),
@@ -9069,6 +9118,17 @@ add_action( 'admin_menu', function () {
         'sp_render_lineage_application_edit_page'
     );
 
+    // Messages — the contact-form inbox. Anyone with admin access can open it;
+    // the screen shows each person only what is theirs to answer.
+    sp_add_admin_page(
+        'societypress',
+        __( 'Messages — SocietyPress', 'societypress' ),
+        __( 'Messages', 'societypress' ),
+        'manage_options',
+        'sp-messages',
+        'sp_render_messages_page'
+    );
+
     // -----------------------------------------------------------------
     // RESEARCH SERVICES — Paid research-case workflow (opt-in)
     // -----------------------------------------------------------------
@@ -9826,6 +9886,7 @@ function sp_get_menu_capability_map(): array {
         'sp-newsletter-archive'    => 'sp_manage_communications',
         'sp-newsletter-edit'       => 'sp_manage_communications',
         'sp-blast-email'           => 'sp_manage_communications',
+        'sp-messages'              => 'sp_access_admin',
         'sp-blast-email-compose'   => 'sp_manage_communications',
         'sp-email-templates'       => 'sp_manage_communications',
         'sp-email-log'             => 'sp_manage_communications',
@@ -15559,7 +15620,7 @@ function sp_default_menu_config(): array {
             [ 'id' => 'communications', 'label' => __( 'Newsletters & Email', 'societypress' ), 'icon' => 'dashicons-email-alt',
               // WHY Sent Email directly under Send Email: the two names differ by
               // one letter, so they read as a pair only when they sit together.
-              'items' => [ 'sp-blast-email', 'sp-email-log', 'sp-email-templates', 'sp-subscribers',
+              'items' => [ 'sp-messages', 'sp-blast-email', 'sp-email-log', 'sp-email-templates', 'sp-subscribers',
                            [ 'heading' => __( 'Newsletters', 'societypress' ) ],
                            'sp-newsletter-archive', 'sp-import-newsletters' ] ],
 
@@ -19488,6 +19549,22 @@ function sp_get_dashboard_actions(): array {
             ),
             'do'         => __( 'Read them', 'societypress' ),
             'url'        => static fn() => admin_url( 'admin.php?page=sp-qn&kind=form' ),
+        ],
+
+        'messages' => [
+            'module'     => 'messages',
+            'capability' => 'sp_access_admin',
+            'urgency'    => 'now',
+            'count'      => static fn() => sp_msg_waiting_count(),
+            'line'       => static fn( int $n ) => sprintf(
+                /* translators: %s: number of messages */
+                _n( '%s message is waiting for an answer',
+                    '%s messages are waiting for an answer',
+                    $n, 'societypress' ),
+                number_format_i18n( $n )
+            ),
+            'do'         => __( 'Answer them', 'societypress' ),
+            'url'        => static fn() => admin_url( 'admin.php?page=sp-messages' ),
         ],
 
         'orders' => [
@@ -45691,7 +45768,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.256',
+            'version'     => '1.5.257',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45699,7 +45776,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.256',
+            'version'     => '1.5.257',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45707,7 +45784,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.256',
+            'version'     => '1.5.257',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45715,7 +45792,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.256',
+            'version'     => '1.5.257',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45723,7 +45800,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.256',
+            'version'     => '1.5.257',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -100717,6 +100794,1110 @@ function sp_blast_process_merge_tags( string $body, object $recipient ): string 
 }
 
 // ============================================================================
+// MESSAGES — the society's "Contact us" inbox
+//
+// WHY: every society has an askus@ or info@ address, and a contact form that
+//      emails it. One volunteer reads it in their own mail program, so nobody
+//      else can tell whether a message was answered, by whom, or what was
+//      said, and questions meant for someone else sit unanswered. Messages
+//      turns each contact-form message into a conversation the society can
+//      see: the sender is told it arrived, it goes to the right person, every
+//      reply is kept, and research questions go to the research volunteers.
+//
+// HOW: a form ticked "Send to Messages" (Forms & Surveys → the form's settings)
+//      creates a conversation instead of the usual notice. Replies are written
+//      on the Messages screen and sent from the society's address. When the
+//      sender writes back, the hourly mailbox check (the same reader as
+//      bounced email) files the reply under the conversation.
+// ============================================================================
+
+/**
+ * Messages settings, with defaults filled in.
+ */
+function sp_msg_settings(): array {
+    $s = (array) get_option( 'sp_messages_settings', [] );
+    return array_merge( [
+        'forms'          => [],
+        'topics'         => [ [ 'name' => __( 'General', 'societypress' ), 'users' => [], 'emails' => '' ] ],
+        'research_emails'=> '',
+        'research_words' => implode( "\n", [
+            'research', 'need help', 'help finding', 'looking for', 'ancestor', 'ancestors', 'genealogy',
+            'family tree', 'family history', 'census', 'obituary', 'birth record', 'death record',
+            'marriage record', 'grandfather', 'grandmother', 'great-grand', 'surname', 'lineage', 'burial',
+        ] ),
+        'ack_subject'    => __( 'We received your message', 'societypress' ),
+        'ack_body'       => __( "Hello {name},\n\nThank you for writing to {society}. We received your message about \"{subject}\" and someone will answer it soon.\n\nIf you need to add anything, just reply to this email.", 'societypress' ),
+        'remind_days'    => 3,
+        'escalate_days'  => 5,
+        'escalate_user'  => 0,
+        'mailbox_email'  => '',
+        'mailbox_host'   => '',
+        'mailbox_password' => '',
+    ], $s );
+}
+
+/**
+ * Whether answers to this form go to Messages.
+ */
+function sp_msg_form_feeds_inbox( int $item_id ): bool {
+    return sp_module_enabled( 'messages' ) && in_array( $item_id, array_map( 'intval', (array) sp_msg_settings()['forms'] ), true );
+}
+
+/**
+ * The words and phrases that mark a message as a research question.
+ *
+ * @return string[]
+ */
+function sp_msg_research_words(): array {
+    return array_values( array_filter( array_map( static fn( $w ) => strtolower( trim( $w ) ), preg_split( '/[\r\n,]+/', (string) sp_msg_settings()['research_words'] ) ) ) );
+}
+
+/**
+ * The first research word found in the text, or ''.
+ */
+function sp_msg_research_hit( string $text ): string {
+    $text = strtolower( $text );
+    foreach ( sp_msg_research_words() as $word ) {
+        if ( preg_match( '/(?<![a-z])' . preg_quote( $word, '/' ) . '(?![a-z])/', $text ) ) {
+            return $word;
+        }
+    }
+    return '';
+}
+
+/**
+ * The reference that ties an emailed reply back to its conversation.
+ */
+function sp_msg_ref( object $msg ): string {
+    return '[#' . (int) $msg->id . '-' . $msg->token . ']';
+}
+
+function sp_msg_get( int $id ): ?object {
+    global $wpdb;
+    return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_messages WHERE id = %d", $id ) ) ?: null;
+}
+
+/**
+ * Add one entry to a conversation's history.
+ *
+ * @param string $kind in (from the sender), out (a reply), note (internal), event (assigned, closed …).
+ */
+function sp_msg_add_entry( int $msg_id, string $kind, string $body, int $user_id = 0, string $author = '', string $email_id = '' ): void {
+    global $wpdb;
+    $wpdb->insert( $wpdb->prefix . 'sp_message_entries', [
+        'message_id'       => $msg_id,
+        'kind'             => $kind,
+        'user_id'          => $user_id ?: null,
+        'author_name'      => $author,
+        'body'             => $body,
+        'email_message_id' => $email_id ?: null,
+        'created_at'       => current_time( 'mysql' ),
+    ] );
+    $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'updated_at' => current_time( 'mysql' ) ], [ 'id' => $msg_id ] );
+}
+
+/**
+ * Who can open a conversation: whoever runs communications, its assignee,
+ * and anyone on its topic.
+ */
+function sp_msg_user_can( object $msg, int $user_id = 0 ): bool {
+    $user_id = $user_id ?: get_current_user_id();
+    if ( user_can( $user_id, 'sp_manage_communications' ) || (int) $msg->assigned_to === $user_id ) {
+        return true;
+    }
+    return in_array( $user_id, sp_msg_topic( (string) $msg->topic )['users'], true );
+}
+
+/**
+ * A topic by name, or the first topic.
+ */
+function sp_msg_topic( string $name ): array {
+    $topics = (array) sp_msg_settings()['topics'];
+    foreach ( $topics as $t ) {
+        if ( 0 === strcasecmp( (string) $t['name'], $name ) ) {
+            return [ 'name' => (string) $t['name'], 'users' => array_map( 'intval', (array) $t['users'] ), 'emails' => (string) $t['emails'] ];
+        }
+    }
+    $t = $topics[0] ?? [ 'name' => '', 'users' => [], 'emails' => '' ];
+    return [ 'name' => (string) $t['name'], 'users' => array_map( 'intval', (array) $t['users'] ), 'emails' => (string) $t['emails'] ];
+}
+
+/**
+ * Email addresses of a topic's people and extra addresses.
+ *
+ * @return string[]
+ */
+function sp_msg_topic_emails( array $topic ): array {
+    $to = sp_form_recipient_list( (string) $topic['emails'] );
+    foreach ( $topic['users'] as $uid ) {
+        $u = get_userdata( $uid );
+        if ( $u && sp_real_email( $u->user_email ) ) {
+            $to[] = sp_real_email( $u->user_email );
+        }
+    }
+    return array_values( array_unique( $to ) );
+}
+
+/**
+ * Send one email in the society's style.
+ *
+ * @param bool $personal Leave off "do not reply", for mail a person may answer.
+ */
+function sp_msg_mail( array $to, string $subject, string $heading, string $html, array $headers = [], bool $personal = false ): void {
+    if ( ! $to ) {
+        return;
+    }
+    add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+    foreach ( $to as $addr ) {
+        wp_mail( $addr, $subject, sp_build_email_html( $heading, $html, '', $personal ), $headers );
+    }
+    remove_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+}
+
+/**
+ * The address replies come back to: the Messages mailbox, else the one bounces
+ * are read from, else the society's From address.
+ */
+function sp_msg_reply_to(): string {
+    $s = sp_msg_settings();
+    return (string) ( $s['mailbox_email'] ?: ( sp_bounce_mailbox()['email'] ?: ( sp_settings()['email_from_email'] ?? '' ) ) );
+}
+
+function sp_msg_admin_url( int $id ): string {
+    return admin_url( 'admin.php?page=sp-messages&message=' . $id );
+}
+
+/**
+ * The message itself, as shown in notices.
+ */
+function sp_msg_quote_html( object $msg, string $body ): string {
+    return '<p><strong>' . esc_html( $msg->sender_name ?: $msg->sender_email ) . '</strong>'
+        . ( $msg->sender_email ? ' &lt;' . esc_html( $msg->sender_email ) . '&gt;' : '' ) . '</p>'
+        . '<p><strong>' . esc_html( $msg->subject ) . '</strong></p>'
+        . '<div style="border-left:3px solid #ddd;padding-left:12px;">' . nl2br( esc_html( $body ) ) . '</div>';
+}
+
+/**
+ * Turn a contact-form answer into a conversation.
+ */
+function sp_msg_from_form( object $item, array $answers, int $uid ): int {
+    global $wpdb;
+    $name = $email = $subject = $topic = '';
+    $lines = [];
+    $topic_names = array_map( static fn( $t ) => strtolower( (string) $t['name'] ), (array) sp_msg_settings()['topics'] );
+    foreach ( $answers as $a ) {
+        if ( 'contact' === $a['type'] ) {
+            $name  = $name ?: trim( (string) ( $a['answer']['name'] ?? '' ) );
+            $email = $email ?: sanitize_email( (string) ( $a['answer']['email'] ?? '' ) );
+            continue;
+        }
+        $text = trim( sp_qn_answer_text( $a['type'], $a['answer'] ) );
+        if ( '' === $text || '—' === $text ) {
+            continue;
+        }
+        if ( '' === $subject && false !== stripos( (string) $a['prompt'], 'subject' ) ) {
+            $subject = $text;
+            continue;
+        }
+        if ( '' === $topic && in_array( strtolower( $text ), $topic_names, true ) ) {
+            $topic = $text;
+            continue;
+        }
+        $lines[] = [ (string) $a['prompt'], $text ];
+    }
+    if ( $uid && ( $user = get_userdata( $uid ) ) ) {
+        $name  = $name ?: $user->display_name;
+        $email = $email ?: sp_real_email( $user->user_email );
+    }
+    // One answer reads as the message; several keep their questions.
+    $body = 1 === count( $lines ) ? $lines[0][1] : implode( "\n\n", array_map( static fn( $l ) => $l[0] . "\n" . $l[1], $lines ) );
+    $subject = $subject ?: (string) $item->title;
+
+    $hit      = sp_msg_research_hit( $subject . ' ' . $body );
+    $topic_a  = sp_msg_topic( $topic );
+    $assignee = $hit ? 0 : (int) ( $topic_a['users'][0] ?? 0 );
+    $wpdb->insert( $wpdb->prefix . 'sp_messages', [
+        'form_id'      => (int) $item->id,
+        'user_id'      => $uid ?: null,
+        'sender_name'  => mb_substr( $name, 0, 200 ),
+        'sender_email' => $email,
+        'subject'      => mb_substr( $subject, 0, 250 ),
+        'topic'        => $topic_a['name'],
+        'status'       => $hit ? 'research' : ( $assignee ? 'assigned' : 'new' ),
+        'assigned_to'  => $assignee ?: null,
+        'is_research'  => $hit ? 1 : 0,
+        'token'        => strtolower( wp_generate_password( 6, false ) ),
+        'created_at'   => current_time( 'mysql' ),
+        'updated_at'   => current_time( 'mysql' ),
+        'waiting_since'=> current_time( 'mysql' ),
+    ] );
+    $id = (int) $wpdb->insert_id;
+    if ( ! $id ) {
+        sp_qn_notify( $item, $answers, $uid );
+        return 0;
+    }
+    sp_msg_add_entry( $id, 'in', $body, $uid, $name );
+    $msg = sp_msg_get( $id );
+
+    sp_msg_acknowledge( $msg );
+    if ( $hit ) {
+        /* translators: %s: the word or phrase that marked it */
+        sp_msg_add_entry( $id, 'event', sprintf( __( 'Marked as a research question (it mentions "%s").', 'societypress' ), $hit ) );
+        sp_msg_send_to_research( $msg, $body );
+    } else {
+        $to = sp_msg_topic_emails( $topic_a ) ?: sp_form_recipient_list( (string) $item->notify_emails );
+        sp_msg_notify_new( $msg, $body, $to );
+    }
+    return $id;
+}
+
+/**
+ * Tell the sender their message arrived.
+ */
+function sp_msg_acknowledge( object $msg ): void {
+    if ( ! is_email( $msg->sender_email ) ) {
+        return;
+    }
+    $s       = sp_msg_settings();
+    $society = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    $swap    = [ '{name}' => $msg->sender_name ?: __( 'there', 'societypress' ), '{subject}' => $msg->subject, '{society}' => $society ];
+    $body    = strtr( (string) $s['ack_body'], $swap );
+    sp_msg_mail(
+        [ $msg->sender_email ],
+        strtr( (string) $s['ack_subject'], $swap ) . ' ' . sp_msg_ref( $msg ),
+        $society,
+        '<p>' . nl2br( esc_html( $body ) ) . '</p>',
+        [ 'Reply-To: ' . sp_msg_reply_to() ],
+        true
+    );
+}
+
+/**
+ * Tell the topic's people a new message came in.
+ */
+function sp_msg_notify_new( object $msg, string $body, array $to ): void {
+    $who  = $msg->assigned_to ? get_userdata( (int) $msg->assigned_to ) : null;
+    $html = '<p>' . esc_html( $who
+        /* translators: %s: volunteer's name */
+        ? sprintf( __( 'It is assigned to %s.', 'societypress' ), $who->display_name )
+        : __( 'Nobody is assigned to it yet.', 'societypress' ) ) . '</p>'
+        . sp_msg_quote_html( $msg, $body )
+        . '<p><a href="' . esc_url( sp_msg_admin_url( (int) $msg->id ) ) . '">' . esc_html__( 'Open it and reply', 'societypress' ) . '</a></p>'
+        . '<p>' . esc_html__( 'Please reply from the website, not from your own email, so everyone can see it was answered.', 'societypress' ) . '</p>';
+    sp_msg_mail(
+        $to,
+        /* translators: 1: sender, 2: subject */
+        sprintf( __( 'New message from %1$s: %2$s', 'societypress' ), $msg->sender_name ?: $msg->sender_email, $msg->subject ),
+        __( 'New message', 'societypress' ),
+        $html
+    );
+}
+
+/**
+ * Send a research question to the research volunteers.
+ */
+function sp_msg_send_to_research( object $msg, string $body ): void {
+    $to = sp_form_recipient_list( (string) sp_msg_settings()['research_emails'] );
+    if ( ! $to ) {
+        // Nowhere to send it: it waits on the Messages screen like any other.
+        sp_msg_add_entry( (int) $msg->id, 'event', __( 'No research email addresses are set, so this waits here.', 'societypress' ) );
+        return;
+    }
+    $html = '<p>' . esc_html__( 'This came in through the website and looks like a research question.', 'societypress' ) . '</p>'
+        . sp_msg_quote_html( $msg, $body )
+        . '<p>' . esc_html__( 'Replying to this email goes straight to the person who asked.', 'societypress' ) . '</p>'
+        . '<p><a href="' . esc_url( sp_msg_done_url( $msg ) ) . '">' . esc_html__( 'Click here once it has been answered', 'societypress' ) . '</a></p>';
+    sp_msg_mail(
+        $to,
+        /* translators: 1: sender, 2: subject */
+        sprintf( __( 'Research question from %1$s: %2$s', 'societypress' ), $msg->sender_name ?: $msg->sender_email, $msg->subject ),
+        __( 'Research question', 'societypress' ),
+        $html,
+        is_email( $msg->sender_email ) ? [ 'Reply-To: ' . ( $msg->sender_name ? $msg->sender_name . ' ' : '' ) . '<' . $msg->sender_email . '>' ] : [],
+        true
+    );
+    /* translators: %s: email addresses */
+    sp_msg_add_entry( (int) $msg->id, 'event', sprintf( __( 'Sent to research: %s', 'societypress' ), implode( ', ', $to ) ) );
+}
+
+/**
+ * A link research volunteers click when they have answered, no sign-in needed.
+ *
+ * WHY no sign-in: the research volunteer may not have an account, and the
+ *      link only ever marks one conversation answered.
+ */
+function sp_msg_done_url( object $msg ): string {
+    return add_query_arg( [ 'sp_msg_done' => (int) $msg->id, 'k' => substr( wp_hash( 'sp_msg_done|' . $msg->id . '|' . $msg->token ), 0, 20 ) ], home_url( '/' ) );
+}
+
+add_action( 'template_redirect', static function () {
+    if ( empty( $_GET['sp_msg_done'] ) ) {
+        return;
+    }
+    $msg = sp_msg_get( absint( $_GET['sp_msg_done'] ) );
+    $ok  = $msg && hash_equals( substr( wp_hash( 'sp_msg_done|' . $msg->id . '|' . $msg->token ), 0, 20 ), (string) wp_unslash( $_GET['k'] ?? '' ) );
+    if ( $ok && 'research' === $msg->status ) {
+        global $wpdb;
+        $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'status' => 'answered', 'answered_at' => current_time( 'mysql' ) ], [ 'id' => (int) $msg->id ] );
+        sp_msg_add_entry( (int) $msg->id, 'event', __( 'A research volunteer marked this answered.', 'societypress' ) );
+    }
+    wp_die(
+        esc_html( $ok ? __( 'Thank you. It is marked as answered.', 'societypress' ) : __( 'This link is not valid.', 'societypress' ) ),
+        esc_html__( 'Messages', 'societypress' ),
+        [ 'response' => $ok ? 200 : 403 ]
+    );
+} );
+
+/**
+ * Send a reply to the sender and keep it.
+ *
+ * @return true|WP_Error
+ */
+function sp_msg_send_reply( object $msg, string $text, int $user_id ) {
+    global $wpdb;
+    if ( ! is_email( $msg->sender_email ) ) {
+        return new WP_Error( 'sp_msg', __( 'This person did not leave an email address.', 'societypress' ) );
+    }
+    $user    = get_userdata( $user_id );
+    $society = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    $first   = (string) $wpdb->get_var( $wpdb->prepare( "SELECT body FROM {$wpdb->prefix}sp_message_entries WHERE message_id = %d AND kind = 'in' ORDER BY id LIMIT 1", $msg->id ) );
+    $html    = '<p>' . nl2br( esc_html( $text ) ) . '</p>'
+        . '<p>' . esc_html( $user ? $user->display_name : '' ) . '<br>' . esc_html( $society ) . '</p>'
+        . '<hr><p style="color:#666;">' . esc_html__( 'Your message:', 'societypress' ) . '</p>'
+        . '<div style="color:#666;border-left:3px solid #ddd;padding-left:12px;">' . nl2br( esc_html( $first ) ) . '</div>';
+    add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+    $sent = wp_mail(
+        $msg->sender_email,
+        /* translators: %s: subject */
+        sprintf( __( 'Re: %s', 'societypress' ), $msg->subject ) . ' ' . sp_msg_ref( $msg ),
+        sp_build_email_html( $society, $html, '', true ),
+        [ 'Reply-To: ' . sp_msg_reply_to() ]
+    );
+    remove_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+    if ( ! $sent ) {
+        return new WP_Error( 'sp_msg', __( 'The reply could not be sent. Please try again.', 'societypress' ) );
+    }
+    sp_msg_add_entry( (int) $msg->id, 'out', $text, $user_id, $user ? $user->display_name : '' );
+    $wpdb->update( $wpdb->prefix . 'sp_messages', [
+        'status'        => 'answered',
+        'answered_at'   => current_time( 'mysql' ),
+        'assigned_to'   => $msg->assigned_to ?: $user_id,
+        'waiting_since' => null,
+        'reminded_at'   => null,
+        'escalated_at'  => null,
+    ], [ 'id' => (int) $msg->id ] );
+    return true;
+}
+
+/**
+ * Hand a conversation to someone and tell them.
+ */
+function sp_msg_assign( object $msg, int $to_user, int $by_user ): void {
+    global $wpdb;
+    $wpdb->update( $wpdb->prefix . 'sp_messages', [
+        'assigned_to' => $to_user ?: null,
+        'status'      => in_array( $msg->status, [ 'new', 'assigned' ], true ) ? ( $to_user ? 'assigned' : 'new' ) : $msg->status,
+        'reminded_at' => null,
+    ], [ 'id' => (int) $msg->id ] );
+    $to = $to_user ? get_userdata( $to_user ) : null;
+    $by = get_userdata( $by_user );
+    sp_msg_add_entry( (int) $msg->id, 'event', $to
+        /* translators: 1: assignee, 2: person who assigned */
+        ? sprintf( __( 'Assigned to %1$s by %2$s.', 'societypress' ), $to->display_name, $by ? $by->display_name : '' )
+        : __( 'No longer assigned to anyone.', 'societypress' ), $by_user );
+    if ( $to && $to_user !== $by_user && sp_real_email( $to->user_email ) ) {
+        global $wpdb;
+        $first = (string) $wpdb->get_var( $wpdb->prepare( "SELECT body FROM {$wpdb->prefix}sp_message_entries WHERE message_id = %d AND kind = 'in' ORDER BY id DESC LIMIT 1", $msg->id ) );
+        sp_msg_mail(
+            [ sp_real_email( $to->user_email ) ],
+            /* translators: %s: subject */
+            sprintf( __( 'A message for you to answer: %s', 'societypress' ), $msg->subject ),
+            __( 'A message for you', 'societypress' ),
+            /* translators: %s: person who assigned it */
+            '<p>' . esc_html( sprintf( __( '%s asked you to answer this message.', 'societypress' ), $by ? $by->display_name : '' ) ) . '</p>'
+                . sp_msg_quote_html( $msg, $first )
+                . '<p><a href="' . esc_url( sp_msg_admin_url( (int) $msg->id ) ) . '">' . esc_html__( 'Open it and reply', 'societypress' ) . '</a></p>'
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Replies by email, and reminders — once an hour
+// ---------------------------------------------------------------------------
+
+/**
+ * The plain text of an email, with the quoted earlier message removed.
+ */
+function sp_msg_email_text( string $raw ): string {
+    $raw = str_replace( "\r\n", "\n", $raw );
+    [ $head, $body ] = array_pad( explode( "\n\n", $raw, 2 ), 2, '' );
+    $head = preg_replace( '/\n[ \t]+/', ' ', $head );
+    $type = preg_match( '/^Content-Type:\s*([^;\n]+)(.*)$/mi', $head, $m ) ? strtolower( trim( $m[1] ) ) : 'text/plain';
+    if ( str_starts_with( $type, 'multipart/' ) && preg_match( '/boundary="?([^";\n]+)"?/i', $m[2], $b ) ) {
+        $parts = explode( '--' . $b[1], $body );
+        $html  = '';
+        foreach ( $parts as $part ) {
+            $part = ltrim( $part, "\n" );
+            if ( '' === trim( $part ) || str_starts_with( $part, '--' ) ) {
+                continue;
+            }
+            $text = sp_msg_email_text( $part );
+            if ( '' !== $text && ! preg_match( '/^Content-Type:\s*text\/html/mi', explode( "\n\n", $part, 2 )[0] ) ) {
+                return $text;
+            }
+            $html = $html ?: $text;
+        }
+        return $html;
+    }
+    if ( ! str_starts_with( $type, 'text/' ) ) {
+        return '';
+    }
+    if ( preg_match( '/^Content-Transfer-Encoding:\s*base64/mi', $head ) ) {
+        $body = (string) base64_decode( preg_replace( '/\s+/', '', $body ) );
+    } elseif ( preg_match( '/^Content-Transfer-Encoding:\s*quoted-printable/mi', $head ) ) {
+        $body = quoted_printable_decode( $body );
+    }
+    if ( preg_match( '/charset="?([\w-]+)/i', $m[2] ?? '', $cs ) && 'utf-8' !== strtolower( $cs[1] ) && function_exists( 'mb_convert_encoding' ) ) {
+        $body = (string) @mb_convert_encoding( $body, 'UTF-8', $cs[1] );
+    }
+    if ( 'text/html' === $type ) {
+        $body = preg_replace( '/<(br|\/p|\/div)[^>]*>/i', "\n", $body );
+        $body = html_entity_decode( wp_strip_all_tags( preg_replace( '/<blockquote.*$/is', '', $body ) ), ENT_QUOTES, 'UTF-8' );
+    }
+    // Stop at the quoted earlier message most mail programs add.
+    $keep = [];
+    foreach ( explode( "\n", $body ) as $line ) {
+        if ( preg_match( '/^\s*(>|On .+wrote:\s*$|-----\s*Original Message|From:\s.+@|_{10,})/i', $line ) ) {
+            break;
+        }
+        $keep[] = rtrim( $line );
+    }
+    return trim( preg_replace( "/\n{3,}/", "\n\n", implode( "\n", $keep ) ) );
+}
+
+/**
+ * File replies that came back to the mailbox under their conversations.
+ *
+ * @return int|WP_Error How many replies were filed.
+ */
+function sp_msg_check_mailbox() {
+    global $wpdb;
+    $s   = sp_msg_settings();
+    $box = $s['mailbox_email'] && $s['mailbox_password']
+        ? [ 'email' => $s['mailbox_email'], 'host' => $s['mailbox_host'] ?: 'mail.' . substr( strrchr( $s['mailbox_email'], '@' ), 1 ), 'password' => $s['mailbox_password'] ]
+        : sp_bounce_mailbox();
+    if ( '' === $box['email'] || '' === $box['password'] ) {
+        return new WP_Error( 'sp_msg', __( 'No mailbox is set up for replies.', 'societypress' ) );
+    }
+    $conn = sp_imap_connect( $box['host'], $box['email'], (string) sp_decrypt( $box['password'] ) );
+    if ( is_wp_error( $conn ) ) {
+        update_option( 'sp_msg_mailbox_last', [ 'time' => time(), 'error' => $conn->get_error_message() ], false );
+        return $conn;
+    }
+    $state = (array) get_option( 'sp_msg_mailbox_state', [] );
+    $filed = 0;
+    foreach ( sp_imap_bounce_folders( $conn ) as $folder ) {
+        $open = sp_imap_command( $conn, 'EXAMINE ' . sp_imap_quote( $folder ) );
+        if ( ! $open['ok'] ) {
+            continue;
+        }
+        $validity = '';
+        foreach ( $open['items'] as $item ) {
+            if ( preg_match( '/UIDVALIDITY (\d+)/i', $item['line'], $m ) ) {
+                $validity = $m[1];
+            }
+        }
+        $key  = md5( $box['email'] . '|' . $folder );
+        $last = ( ( $state[ $key ]['validity'] ?? '' ) === $validity ) ? (int) $state[ $key ]['uid'] : 0;
+        $find = $last
+            ? sp_imap_command( $conn, 'UID SEARCH UID ' . ( $last + 1 ) . ':*' )
+            : sp_imap_command( $conn, 'UID SEARCH SINCE ' . gmdate( 'j-M-Y', strtotime( '-30 days' ) ) );
+        $uids = [];
+        foreach ( $find['items'] as $item ) {
+            if ( preg_match( '/^\* SEARCH ?(.*)$/i', $item['line'], $m ) ) {
+                $uids = array_merge( $uids, array_map( 'intval', preg_split( '/\s+/', trim( $m[1] ), -1, PREG_SPLIT_NO_EMPTY ) ) );
+            }
+        }
+        $uids = array_slice( array_values( array_filter( array_unique( $uids ), static fn( $u ) => $u > $last ) ), 0, 500 );
+        sort( $uids );
+        foreach ( array_chunk( $uids, 50 ) as $chunk ) {
+            $heads = sp_imap_command( $conn, 'UID FETCH ' . implode( ',', $chunk ) . ' (UID BODY.PEEK[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID AUTO-SUBMITTED)])' );
+            foreach ( $heads['items'] as $item ) {
+                if ( ! preg_match( '/UID (\d+)/', $item['line'], $u )
+                        || ! preg_match( '/\[#(\d+)-([a-z0-9]{6})\]/i', $item['data'], $ref )
+                        || preg_match( '/^Auto-Submitted:\s*auto-/mi', $item['data'] ) ) {
+                    continue;
+                }
+                $msg = sp_msg_get( (int) $ref[1] );
+                if ( ! $msg || ! hash_equals( $msg->token, strtolower( $ref[2] ) ) ) {
+                    continue;
+                }
+                $mid  = preg_match( '/^Message-ID:\s*(\S+)/mi', $item['data'], $x ) ? mb_substr( $x[1], 0, 250 ) : 'uid-' . $u[1] . '-' . $key;
+                $seen = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}sp_message_entries WHERE email_message_id = %s", $mid ) );
+                // Anything already filed, and copies of the society's own mail,
+                // are skipped. A reply from a different address than the
+                // original still counts: the reference proves which
+                // conversation it belongs to, and people do write back from a
+                // spouse's or a work account.
+                $from = preg_match( '/^From:\s*(.+)$/mi', $item['data'], $f ) ? $f[1] : '';
+                $addr = preg_match( '/<?([^\s<>"]+@[^\s<>"]+)>?\s*$/', $from, $fe ) ? strtolower( $fe[1] ) : '';
+                $ours = array_map( 'strtolower', array_filter( [ sp_msg_reply_to(), (string) ( sp_settings()['email_from_email'] ?? '' ), (string) get_option( 'admin_email' ) ] ) );
+                if ( $seen || in_array( $addr, $ours, true ) ) {
+                    continue;
+                }
+                $full = sp_imap_command( $conn, 'UID FETCH ' . (int) $u[1] . ' (UID BODY.PEEK[]<0.200000>)' );
+                $text = sp_msg_email_text( (string) ( $full['items'][0]['data'] ?? '' ) );
+                if ( '' === $text ) {
+                    continue;
+                }
+                $who = trim( preg_replace( '/<[^>]*>|"/', '', $from ) ) ?: $msg->sender_name;
+                sp_msg_add_entry( (int) $msg->id, 'in', $text, 0, $who, $mid );
+                $wpdb->update( $wpdb->prefix . 'sp_messages', [
+                    'status'        => 'research' === $msg->status ? 'research' : ( $msg->assigned_to ? 'assigned' : 'new' ),
+                    'waiting_since' => current_time( 'mysql' ),
+                    'reminded_at'   => null,
+                    'escalated_at'  => null,
+                ], [ 'id' => (int) $msg->id ] );
+                $filed++;
+                $to = $msg->assigned_to && ( $au = get_userdata( (int) $msg->assigned_to ) ) ? [ sp_real_email( $au->user_email ) ] : sp_msg_topic_emails( sp_msg_topic( (string) $msg->topic ) );
+                if ( 'research' === $msg->status ) {
+                    $to = sp_form_recipient_list( (string) sp_msg_settings()['research_emails'] );
+                }
+                sp_msg_mail(
+                    array_filter( $to ),
+                    /* translators: 1: sender, 2: subject */
+                    sprintf( __( '%1$s wrote back: %2$s', 'societypress' ), $msg->sender_name ?: $msg->sender_email, $msg->subject ),
+                    __( 'A reply came in', 'societypress' ),
+                    sp_msg_quote_html( $msg, $text ) . '<p><a href="' . esc_url( sp_msg_admin_url( (int) $msg->id ) ) . '">' . esc_html__( 'Open the conversation', 'societypress' ) . '</a></p>'
+                );
+            }
+            $state[ $key ] = [ 'validity' => $validity, 'uid' => max( $chunk ) ];
+        }
+    }
+    sp_imap_command( $conn, 'LOGOUT' );
+    fclose( $conn['fp'] );
+    update_option( 'sp_msg_mailbox_state', $state, false );
+    update_option( 'sp_msg_mailbox_last', [ 'time' => time(), 'filed' => $filed, 'error' => '' ], false );
+    return $filed;
+}
+
+/**
+ * Remind whoever has an unanswered message, then tell the person named for
+ * escalation.
+ */
+function sp_msg_send_reminders(): void {
+    global $wpdb;
+    $s      = sp_msg_settings();
+    $remind = max( 1, (int) $s['remind_days'] );
+    $escal  = max( $remind, (int) $s['escalate_days'] );
+    $now    = current_time( 'timestamp' );
+    $rows   = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sp_messages WHERE status IN ('new','assigned','research') AND waiting_since IS NOT NULL" );
+    foreach ( $rows as $msg ) {
+        $days = ( $now - strtotime( $msg->waiting_since ) ) / DAY_IN_SECONDS;
+        $link = '<p><a href="' . esc_url( sp_msg_admin_url( (int) $msg->id ) ) . '">' . esc_html__( 'Open it', 'societypress' ) . '</a></p>';
+        if ( $days >= $remind && ! $msg->reminded_at ) {
+            if ( 'research' === $msg->status ) {
+                $to = sp_form_recipient_list( (string) $s['research_emails'] );
+                $link = '<p><a href="' . esc_url( sp_msg_done_url( $msg ) ) . '">' . esc_html__( 'Click here once it has been answered', 'societypress' ) . '</a></p>';
+            } else {
+                $au = $msg->assigned_to ? get_userdata( (int) $msg->assigned_to ) : null;
+                $to = $au ? [ sp_real_email( $au->user_email ) ] : sp_msg_topic_emails( sp_msg_topic( (string) $msg->topic ) );
+            }
+            sp_msg_mail(
+                array_filter( $to ),
+                /* translators: 1: number of days, 2: subject */
+                sprintf( __( 'Waiting %1$d days for an answer: %2$s', 'societypress' ), (int) $days, $msg->subject ),
+                __( 'Still waiting for an answer', 'societypress' ),
+                /* translators: %s: sender */
+                '<p>' . esc_html( sprintf( __( '%s is still waiting for an answer.', 'societypress' ), $msg->sender_name ?: $msg->sender_email ) ) . '</p>' . $link
+            );
+            $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'reminded_at' => current_time( 'mysql' ) ], [ 'id' => (int) $msg->id ] );
+            sp_msg_add_entry( (int) $msg->id, 'event', __( 'Reminder sent.', 'societypress' ) );
+        }
+        $boss = (int) $s['escalate_user'] ? get_userdata( (int) $s['escalate_user'] ) : null;
+        if ( $days >= $escal && ! $msg->escalated_at && $boss ) {
+            sp_msg_mail(
+                [ sp_real_email( $boss->user_email ) ],
+                /* translators: 1: number of days, 2: subject */
+                sprintf( __( 'Unanswered for %1$d days: %2$s', 'societypress' ), (int) $days, $msg->subject ),
+                __( 'A message is still unanswered', 'societypress' ),
+                /* translators: 1: sender, 2: number of days */
+                '<p>' . esc_html( sprintf( __( '%1$s has waited %2$d days for an answer.', 'societypress' ), $msg->sender_name ?: $msg->sender_email, (int) $days ) ) . '</p>'
+                    . '<p><a href="' . esc_url( sp_msg_admin_url( (int) $msg->id ) ) . '">' . esc_html__( 'Open it', 'societypress' ) . '</a></p>'
+            );
+            $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'escalated_at' => current_time( 'mysql' ) ], [ 'id' => (int) $msg->id ] );
+            /* translators: %s: name */
+            sp_msg_add_entry( (int) $msg->id, 'event', sprintf( __( '%s was told it is still unanswered.', 'societypress' ), $boss->display_name ) );
+        }
+    }
+}
+
+add_action( 'sp_messages_hourly', static function () {
+    if ( ! sp_module_enabled( 'messages' ) ) {
+        return;
+    }
+    sp_msg_check_mailbox();
+    sp_msg_send_reminders();
+} );
+add_action( 'init', static function () {
+    if ( ! wp_next_scheduled( 'sp_messages_hourly' ) ) {
+        wp_schedule_event( time() + 600, 'hourly', 'sp_messages_hourly' );
+    }
+} );
+
+/**
+ * Conversations waiting on someone, as this person can see them.
+ */
+function sp_msg_waiting_count( int $user_id = 0 ): int {
+    global $wpdb;
+    $user_id = $user_id ?: get_current_user_id();
+    if ( user_can( $user_id, 'sp_manage_communications' ) ) {
+        return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}sp_messages WHERE status IN ('new','assigned')" );
+    }
+    return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}sp_messages WHERE status IN ('new','assigned') AND assigned_to = %d", $user_id ) );
+}
+
+// ---------------------------------------------------------------------------
+// The Messages screen
+// ---------------------------------------------------------------------------
+
+/**
+ * People who can be given messages: anyone who can open the admin.
+ *
+ * @return WP_User[]
+ */
+function sp_msg_people(): array {
+    return array_values( array_filter(
+        get_users( [ 'orderby' => 'display_name', 'fields' => 'all', 'number' => 500, 'role__not_in' => [ 'subscriber' ] ] ),
+        static fn( $u ) => user_can( $u, 'sp_access_admin' )
+    ) );
+}
+
+function sp_msg_status_label( string $status ): string {
+    $labels = [
+        'new'      => __( 'Needs someone', 'societypress' ),
+        'assigned' => __( 'Waiting for a reply', 'societypress' ),
+        'research' => __( 'With research', 'societypress' ),
+        'answered' => __( 'Answered', 'societypress' ),
+        'closed'   => __( 'Closed', 'societypress' ),
+    ];
+    return $labels[ $status ] ?? $status;
+}
+
+add_action( 'admin_init', static function () {
+    if ( 'sp-messages' !== ( $_GET['page'] ?? '' ) || 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || empty( $_POST['sp_msg_action'] ) ) {
+        return;
+    }
+    global $wpdb;
+    $action = sanitize_key( $_POST['sp_msg_action'] );
+    $me     = get_current_user_id();
+
+    if ( 'settings' === $action ) {
+        check_admin_referer( 'sp_msg_settings' );
+        if ( ! current_user_can( 'sp_manage_communications' ) ) {
+            wp_die( esc_html__( 'Permission denied.', 'societypress' ) );
+        }
+        $old    = sp_msg_settings();
+        $topics = [];
+        foreach ( (array) wp_unslash( $_POST['topics'] ?? [] ) as $t ) {
+            $name = sanitize_text_field( $t['name'] ?? '' );
+            if ( '' !== $name ) {
+                $topics[] = [ 'name' => $name, 'users' => array_values( array_filter( array_map( 'absint', (array) ( $t['users'] ?? [] ) ) ) ), 'emails' => sp_email_list_string( (string) ( $t['emails'] ?? '' ) ) ];
+            }
+        }
+        $password = (string) wp_unslash( $_POST['mailbox_password'] ?? '' );
+        update_option( 'sp_messages_settings', [
+            'forms'            => $old['forms'],
+            'topics'           => $topics ?: $old['topics'],
+            'research_emails'  => sp_email_list_string( (string) wp_unslash( $_POST['research_emails'] ?? '' ) ),
+            'research_words'   => sanitize_textarea_field( wp_unslash( $_POST['research_words'] ?? '' ) ),
+            'ack_subject'      => sanitize_text_field( wp_unslash( $_POST['ack_subject'] ?? '' ) ) ?: $old['ack_subject'],
+            'ack_body'         => sanitize_textarea_field( wp_unslash( $_POST['ack_body'] ?? '' ) ) ?: $old['ack_body'],
+            'remind_days'      => max( 1, absint( $_POST['remind_days'] ?? 3 ) ),
+            'escalate_days'    => max( 1, absint( $_POST['escalate_days'] ?? 5 ) ),
+            'escalate_user'    => absint( $_POST['escalate_user'] ?? 0 ),
+            'mailbox_email'    => sanitize_email( wp_unslash( $_POST['mailbox_email'] ?? '' ) ),
+            'mailbox_host'     => sanitize_text_field( wp_unslash( $_POST['mailbox_host'] ?? '' ) ),
+            'mailbox_password' => '' !== $password ? sp_encrypt( $password ) : $old['mailbox_password'],
+        ], false );
+        wp_safe_redirect( admin_url( 'admin.php?page=sp-messages&view=settings&saved=1' ) );
+        exit;
+    }
+
+    $msg = sp_msg_get( absint( $_POST['message_id'] ?? 0 ) );
+    check_admin_referer( 'sp_msg_' . ( $msg ? $msg->id : 0 ) );
+    if ( ! $msg || ! sp_msg_user_can( $msg ) ) {
+        wp_die( esc_html__( 'Permission denied.', 'societypress' ) );
+    }
+    $back = sp_msg_admin_url( (int) $msg->id );
+    switch ( $action ) {
+        case 'reply':
+            $text = trim( sanitize_textarea_field( wp_unslash( $_POST['reply'] ?? '' ) ) );
+            if ( '' === $text ) {
+                break;
+            }
+            $sent = sp_msg_send_reply( $msg, $text, $me );
+            if ( is_wp_error( $sent ) ) {
+                set_transient( 'sp_msg_error_' . $me, $sent->get_error_message(), 60 );
+                $back = add_query_arg( 'msg_error', 1, $back );
+            } else {
+                $back = add_query_arg( 'sent', 1, $back );
+            }
+            break;
+        case 'note':
+            $text = trim( sanitize_textarea_field( wp_unslash( $_POST['note'] ?? '' ) ) );
+            if ( '' !== $text ) {
+                $u = wp_get_current_user();
+                sp_msg_add_entry( (int) $msg->id, 'note', $text, $me, $u->display_name );
+            }
+            break;
+        case 'assign':
+            sp_msg_assign( $msg, absint( $_POST['assign_to'] ?? 0 ), $me );
+            break;
+        case 'research':
+            $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'status' => 'research', 'is_research' => 1, 'waiting_since' => current_time( 'mysql' ), 'reminded_at' => null ], [ 'id' => (int) $msg->id ] );
+            /* translators: %s: name */
+            sp_msg_add_entry( (int) $msg->id, 'event', sprintf( __( '%s marked this as a research question.', 'societypress' ), wp_get_current_user()->display_name ), $me );
+            $first = (string) $wpdb->get_var( $wpdb->prepare( "SELECT body FROM {$wpdb->prefix}sp_message_entries WHERE message_id = %d AND kind = 'in' ORDER BY id LIMIT 1", $msg->id ) );
+            sp_msg_send_to_research( sp_msg_get( (int) $msg->id ), $first );
+            break;
+        case 'not_research':
+            $wpdb->update( $wpdb->prefix . 'sp_messages', [ 'status' => $msg->assigned_to ? 'assigned' : 'new', 'is_research' => 0, 'waiting_since' => current_time( 'mysql' ), 'reminded_at' => null ], [ 'id' => (int) $msg->id ] );
+            /* translators: %s: name */
+            sp_msg_add_entry( (int) $msg->id, 'event', sprintf( __( '%s said this is not a research question.', 'societypress' ), wp_get_current_user()->display_name ), $me );
+            break;
+        case 'close':
+        case 'reopen':
+            $wpdb->update( $wpdb->prefix . 'sp_messages', [
+                'status'        => 'close' === $action ? 'closed' : ( $msg->assigned_to ? 'assigned' : 'new' ),
+                'waiting_since' => 'close' === $action ? null : current_time( 'mysql' ),
+            ], [ 'id' => (int) $msg->id ] );
+            sp_msg_add_entry( (int) $msg->id, 'event', sprintf(
+                'close' === $action ? /* translators: %s: name */ __( '%s closed this.', 'societypress' ) : /* translators: %s: name */ __( '%s reopened this.', 'societypress' ),
+                wp_get_current_user()->display_name
+            ), $me );
+            break;
+    }
+    wp_safe_redirect( $back );
+    exit;
+} );
+
+function sp_render_messages_page(): void {
+    if ( ! sp_module_enabled( 'messages' ) ) {
+        echo '<div class="wrap"><h1>' . esc_html__( 'Messages', 'societypress' ) . '</h1><p>' . esc_html__( 'Messages is switched off under Settings, Features.', 'societypress' ) . '</p></div>';
+        return;
+    }
+    if ( 'settings' === ( $_GET['view'] ?? '' ) && current_user_can( 'sp_manage_communications' ) ) {
+        sp_render_messages_settings();
+        return;
+    }
+    $msg = isset( $_GET['message'] ) ? sp_msg_get( absint( $_GET['message'] ) ) : null;
+    if ( $msg && sp_msg_user_can( $msg ) ) {
+        sp_render_message_view( $msg );
+        return;
+    }
+
+    global $wpdb;
+    $all    = current_user_can( 'sp_manage_communications' );
+    $me     = get_current_user_id();
+    $tabs   = [
+        'waiting'  => [ __( 'Waiting for an answer', 'societypress' ), "status IN ('new','assigned')" ],
+        'research' => [ __( 'With research', 'societypress' ), "status = 'research'" ],
+        'answered' => [ __( 'Answered', 'societypress' ), "status = 'answered'" ],
+        'closed'   => [ __( 'Closed', 'societypress' ), "status = 'closed'" ],
+        'all'      => [ __( 'All', 'societypress' ), '1=1' ],
+    ];
+    $tab    = isset( $tabs[ $_GET['tab'] ?? '' ] ) ? sanitize_key( $_GET['tab'] ) : 'waiting';
+    $mine   = $all ? '' : $wpdb->prepare( ' AND assigned_to = %d', $me );
+    $rows   = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sp_messages WHERE {$tabs[ $tab ][1]}{$mine} ORDER BY updated_at DESC LIMIT 200" );
+    ?>
+    <div class="wrap sp-messages">
+        <h1 class="wp-heading-inline"><?php esc_html_e( 'Messages', 'societypress' ); ?></h1>
+        <?php if ( $all ) : ?>
+            <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-messages&view=settings' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Settings', 'societypress' ); ?></a>
+        <?php endif; ?>
+        <p class="description"><?php esc_html_e( 'Messages people sent through your website\'s contact form. Reply from here so everyone can see what was answered.', 'societypress' ); ?></p>
+        <ul class="subsubsub">
+            <?php
+            $links = [];
+            foreach ( $tabs as $key => [ $label, $where ] ) {
+                $n       = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}sp_messages WHERE {$where}{$mine}" );
+                $links[] = '<li><a href="' . esc_url( admin_url( 'admin.php?page=sp-messages&tab=' . $key ) ) . '"' . ( $tab === $key ? ' class="current"' : '' ) . '>' . esc_html( $label ) . ' <span class="count">(' . number_format_i18n( $n ) . ')</span></a></li>';
+            }
+            echo implode( ' | ', $links ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped above.
+            ?>
+        </ul>
+        <table class="widefat striped">
+            <thead><tr>
+                <th><?php esc_html_e( 'From', 'societypress' ); ?></th>
+                <th><?php esc_html_e( 'Subject', 'societypress' ); ?></th>
+                <th><?php esc_html_e( 'Topic', 'societypress' ); ?></th>
+                <th><?php esc_html_e( 'Assigned to', 'societypress' ); ?></th>
+                <th><?php esc_html_e( 'Status', 'societypress' ); ?></th>
+                <th><?php esc_html_e( 'Last activity', 'societypress' ); ?></th>
+            </tr></thead>
+            <tbody>
+            <?php if ( ! $rows ) : ?>
+                <tr><td colspan="6"><?php esc_html_e( 'Nothing here.', 'societypress' ); ?></td></tr>
+            <?php endif; ?>
+            <?php foreach ( $rows as $r ) : $au = $r->assigned_to ? get_userdata( (int) $r->assigned_to ) : null; ?>
+                <tr>
+                    <td><?php echo esc_html( $r->sender_name ?: $r->sender_email ); ?></td>
+                    <td><a href="<?php echo esc_url( sp_msg_admin_url( (int) $r->id ) ); ?>"><strong><?php echo esc_html( $r->subject ); ?></strong></a></td>
+                    <td><?php echo esc_html( $r->is_research ? __( 'Research', 'societypress' ) : $r->topic ); ?></td>
+                    <td><?php echo esc_html( $au ? $au->display_name : '—' ); ?></td>
+                    <td><?php echo esc_html( sp_msg_status_label( $r->status ) ); ?></td>
+                    <td><?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( get_gmt_from_date( $r->updated_at ) ) ) ); ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php
+}
+
+function sp_render_message_view( object $msg ): void {
+    global $wpdb;
+    $entries = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_message_entries WHERE message_id = %d ORDER BY id", $msg->id ) );
+    $au      = $msg->assigned_to ? get_userdata( (int) $msg->assigned_to ) : null;
+    $nonce   = 'sp_msg_' . (int) $msg->id;
+    $error   = isset( $_GET['msg_error'] ) ? get_transient( 'sp_msg_error_' . get_current_user_id() ) : '';
+    $when    = static fn( $mysql ) => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( get_gmt_from_date( $mysql ) ) );
+    ?>
+    <div class="wrap sp-messages sp-message-view">
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-messages' ) ); ?>">&larr; <?php esc_html_e( 'All messages', 'societypress' ); ?></a></p>
+        <h1><?php echo esc_html( $msg->subject ); ?></h1>
+        <p>
+            <?php
+            /* translators: 1: sender name, 2: email, 3: status, 4: assignee */
+            echo esc_html( sprintf( __( 'From %1$s %2$s. %3$s. Assigned to %4$s.', 'societypress' ),
+                $msg->sender_name, $msg->sender_email ? '<' . $msg->sender_email . '>' : '',
+                sp_msg_status_label( $msg->status ), $au ? $au->display_name : __( 'nobody', 'societypress' ) ) );
+            ?>
+        </p>
+        <?php if ( isset( $_GET['sent'] ) ) : ?>
+            <div class="notice notice-success"><p><?php esc_html_e( 'Your reply was sent and saved.', 'societypress' ); ?></p></div>
+        <?php elseif ( $error ) : ?>
+            <div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div>
+        <?php endif; ?>
+
+        <div class="sp-message-thread">
+            <?php foreach ( $entries as $e ) : ?>
+                <div class="sp-message-entry sp-message-<?php echo esc_attr( $e->kind ); ?>">
+                    <p class="sp-message-meta"><strong><?php
+                        $labels = [
+                            /* translators: %s: name */
+                            'in'    => __( '%s wrote', 'societypress' ),
+                            /* translators: %s: name */
+                            'out'   => __( '%s replied', 'societypress' ),
+                            /* translators: %s: name */
+                            'note'  => __( 'Note from %s (not sent)', 'societypress' ),
+                            'event' => '%s',
+                        ];
+                        echo esc_html( 'event' === $e->kind ? '' : sprintf( $labels[ $e->kind ] ?? '%s', $e->author_name ?: $msg->sender_name ) );
+                    ?></strong> <span class="description"><?php echo esc_html( $when( $e->created_at ) ); ?></span></p>
+                    <div><?php echo nl2br( esc_html( $e->body ) ); ?></div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+        <?php if ( is_email( $msg->sender_email ) ) : ?>
+        <form method="post" class="sp-message-reply">
+            <?php wp_nonce_field( $nonce ); ?>
+            <input type="hidden" name="message_id" value="<?php echo (int) $msg->id; ?>">
+            <input type="hidden" name="sp_msg_action" value="reply">
+            <h2><label for="sp-msg-reply">
+                <?php
+                /* translators: %s: sender name */
+                echo esc_html( sprintf( __( 'Reply to %s', 'societypress' ), $msg->sender_name ?: $msg->sender_email ) );
+                ?>
+            </label></h2>
+            <textarea id="sp-msg-reply" name="reply" rows="8" class="large-text" required></textarea>
+            <p class="description"><?php esc_html_e( 'Sent from the society\'s email address with your name at the bottom. Their message is quoted below it.', 'societypress' ); ?></p>
+            <p><button type="submit" class="button button-primary"><?php esc_html_e( 'Send reply', 'societypress' ); ?></button></p>
+        </form>
+        <?php endif; ?>
+
+        <div class="sp-message-tools">
+            <form method="post">
+                <?php wp_nonce_field( $nonce ); ?>
+                <input type="hidden" name="message_id" value="<?php echo (int) $msg->id; ?>">
+                <input type="hidden" name="sp_msg_action" value="assign">
+                <label for="sp-msg-assign"><strong><?php esc_html_e( 'Who should answer it', 'societypress' ); ?></strong></label><br>
+                <select id="sp-msg-assign" name="assign_to">
+                    <option value="0"><?php esc_html_e( '— Nobody yet —', 'societypress' ); ?></option>
+                    <?php foreach ( sp_msg_people() as $p ) : ?>
+                        <option value="<?php echo (int) $p->ID; ?>" <?php selected( (int) $msg->assigned_to, (int) $p->ID ); ?>><?php echo esc_html( $p->display_name ); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="button"><?php esc_html_e( 'Assign', 'societypress' ); ?></button>
+            </form>
+
+            <form method="post">
+                <?php wp_nonce_field( $nonce ); ?>
+                <input type="hidden" name="message_id" value="<?php echo (int) $msg->id; ?>">
+                <input type="hidden" name="sp_msg_action" value="note">
+                <label for="sp-msg-note"><strong><?php esc_html_e( 'Add a note for the other volunteers', 'societypress' ); ?></strong></label><br>
+                <textarea id="sp-msg-note" name="note" rows="2" class="large-text"></textarea>
+                <button type="submit" class="button"><?php esc_html_e( 'Save note', 'societypress' ); ?></button>
+            </form>
+
+            <form method="post" class="sp-message-buttons">
+                <?php wp_nonce_field( $nonce ); ?>
+                <input type="hidden" name="message_id" value="<?php echo (int) $msg->id; ?>">
+                <?php if ( 'research' === $msg->status ) : ?>
+                    <button type="submit" name="sp_msg_action" value="not_research" class="button"><?php esc_html_e( 'This is not a research question', 'societypress' ); ?></button>
+                <?php elseif ( 'closed' !== $msg->status ) : ?>
+                    <button type="submit" name="sp_msg_action" value="research" class="button"><?php esc_html_e( 'Send to research', 'societypress' ); ?></button>
+                <?php endif; ?>
+                <?php if ( 'closed' === $msg->status ) : ?>
+                    <button type="submit" name="sp_msg_action" value="reopen" class="button"><?php esc_html_e( 'Reopen', 'societypress' ); ?></button>
+                <?php else : ?>
+                    <button type="submit" name="sp_msg_action" value="close" class="button"><?php esc_html_e( 'Close (no reply needed)', 'societypress' ); ?></button>
+                <?php endif; ?>
+            </form>
+        </div>
+    </div>
+    <?php
+}
+
+function sp_render_messages_settings(): void {
+    global $wpdb;
+    $s      = sp_msg_settings();
+    $people = sp_msg_people();
+    $forms  = $wpdb->get_results( "SELECT id, title FROM {$wpdb->prefix}sp_qn_items WHERE kind = 'form' ORDER BY title" );
+    $topics = array_merge( (array) $s['topics'], [ [ 'name' => '', 'users' => [], 'emails' => '' ] ] );
+    $last   = (array) get_option( 'sp_msg_mailbox_last', [] );
+    ?>
+    <div class="wrap sp-messages">
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-messages' ) ); ?>">&larr; <?php esc_html_e( 'Messages', 'societypress' ); ?></a></p>
+        <h1><?php esc_html_e( 'Messages settings', 'societypress' ); ?></h1>
+        <?php if ( isset( $_GET['saved'] ) ) : ?>
+            <div class="notice notice-success"><p><?php esc_html_e( 'Saved.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+        <form method="post">
+            <?php wp_nonce_field( 'sp_msg_settings' ); ?>
+            <input type="hidden" name="sp_msg_action" value="settings">
+
+            <h2><?php esc_html_e( 'Which forms come here', 'societypress' ); ?></h2>
+            <p>
+                <?php
+                $names = array_map( static fn( $f ) => $f->title, array_filter( $forms, static fn( $f ) => in_array( (int) $f->id, array_map( 'intval', $s['forms'] ), true ) ) );
+                echo esc_html( $names
+                    /* translators: %s: form names */
+                    ? sprintf( __( 'Now: %s.', 'societypress' ), implode( ', ', $names ) )
+                    : __( 'None yet.', 'societypress' ) );
+                ?>
+                <?php esc_html_e( 'To add a form, open it under Forms & Surveys and tick "Send to Messages".', 'societypress' ); ?>
+            </p>
+
+            <h2><?php esc_html_e( 'Topics and who answers them', 'societypress' ); ?></h2>
+            <p class="description"><?php esc_html_e( 'If the form asks "What is this about?", each answer that matches a topic goes to that topic\'s people. Everything else goes to the first topic. The first person ticked is assigned; everyone ticked is told.', 'societypress' ); ?></p>
+            <table class="widefat striped sp-msg-topics">
+                <thead><tr><th><?php esc_html_e( 'Topic', 'societypress' ); ?></th><th><?php esc_html_e( 'People', 'societypress' ); ?></th><th><?php esc_html_e( 'Other email addresses', 'societypress' ); ?></th></tr></thead>
+                <tbody>
+                <?php foreach ( $topics as $i => $t ) : ?>
+                    <tr>
+                        <td><input type="text" name="topics[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr( $t['name'] ); ?>" placeholder="<?php esc_attr_e( 'Add a topic', 'societypress' ); ?>"></td>
+                        <td><select name="topics[<?php echo (int) $i; ?>][users][]" multiple size="4">
+                            <?php foreach ( $people as $p ) : ?>
+                                <option value="<?php echo (int) $p->ID; ?>" <?php selected( in_array( (int) $p->ID, array_map( 'intval', (array) $t['users'] ), true ) ); ?>><?php echo esc_html( $p->display_name ); ?></option>
+                            <?php endforeach; ?>
+                        </select></td>
+                        <td><input type="text" class="regular-text" name="topics[<?php echo (int) $i; ?>][emails]" value="<?php echo esc_attr( $t['emails'] ); ?>"></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            <p class="description"><?php esc_html_e( 'To remove a topic, empty its name and save.', 'societypress' ); ?></p>
+
+            <h2><?php esc_html_e( 'Research questions', 'societypress' ); ?></h2>
+            <p>
+                <label for="sp-msg-research-emails"><strong><?php esc_html_e( 'Send research questions to', 'societypress' ); ?></strong></label><br>
+                <input type="text" id="sp-msg-research-emails" name="research_emails" class="large-text" value="<?php echo esc_attr( $s['research_emails'] ); ?>" placeholder="research@example.org">
+                <span class="description"><?php esc_html_e( 'Separate several addresses with commas. Every address gets every research question.', 'societypress' ); ?></span>
+            </p>
+            <p>
+                <label for="sp-msg-research-words"><strong><?php esc_html_e( 'Words that mark a research question', 'societypress' ); ?></strong></label><br>
+                <textarea id="sp-msg-research-words" name="research_words" rows="6" class="large-text"><?php echo esc_textarea( $s['research_words'] ); ?></textarea>
+                <span class="description"><?php esc_html_e( 'One per line. A message with any of these goes to research. If one is wrong, open it and click "This is not a research question".', 'societypress' ); ?></span>
+            </p>
+
+            <h2><?php esc_html_e( 'The "we received your message" email', 'societypress' ); ?></h2>
+            <p>
+                <label for="sp-msg-ack-subject"><strong><?php esc_html_e( 'Subject', 'societypress' ); ?></strong></label><br>
+                <input type="text" id="sp-msg-ack-subject" name="ack_subject" class="large-text" value="<?php echo esc_attr( $s['ack_subject'] ); ?>">
+            </p>
+            <p>
+                <label for="sp-msg-ack-body"><strong><?php esc_html_e( 'Message', 'societypress' ); ?></strong></label><br>
+                <textarea id="sp-msg-ack-body" name="ack_body" rows="6" class="large-text"><?php echo esc_textarea( $s['ack_body'] ); ?></textarea>
+                <span class="description"><?php esc_html_e( '{name} becomes their name, {subject} their subject and {society} your society\'s name.', 'societypress' ); ?></span>
+            </p>
+
+            <h2><?php esc_html_e( 'Reminders', 'societypress' ); ?></h2>
+            <p>
+                <label><?php esc_html_e( 'Remind the person answering after', 'societypress' ); ?>
+                    <input type="number" name="remind_days" min="1" max="60" value="<?php echo (int) $s['remind_days']; ?>"> <?php esc_html_e( 'days', 'societypress' ); ?></label>
+            </p>
+            <p>
+                <label><?php esc_html_e( 'Then tell', 'societypress' ); ?>
+                    <select name="escalate_user">
+                        <option value="0"><?php esc_html_e( '— Nobody —', 'societypress' ); ?></option>
+                        <?php foreach ( $people as $p ) : ?>
+                            <option value="<?php echo (int) $p->ID; ?>" <?php selected( (int) $s['escalate_user'], (int) $p->ID ); ?>><?php echo esc_html( $p->display_name ); ?></option>
+                        <?php endforeach; ?>
+                    </select></label>
+                <label><?php esc_html_e( 'after', 'societypress' ); ?>
+                    <input type="number" name="escalate_days" min="1" max="90" value="<?php echo (int) $s['escalate_days']; ?>"> <?php esc_html_e( 'days', 'societypress' ); ?></label>
+            </p>
+
+            <h2><?php esc_html_e( 'Where replies come back', 'societypress' ); ?></h2>
+            <p class="description"><?php esc_html_e( 'When someone answers your reply, it goes to this mailbox, and SocietyPress files it under the right conversation once an hour. It only reads the mailbox. Leave these empty to use the mailbox set up under Send Email, Bounced email.', 'societypress' ); ?></p>
+            <?php if ( ! empty( $last['time'] ) ) : ?>
+                <p class="description"><?php
+                    echo esc_html( ! empty( $last['error'] )
+                        /* translators: 1: date, 2: error */
+                        ? sprintf( __( 'Last check %1$s failed: %2$s', 'societypress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last['time'] ), $last['error'] )
+                        /* translators: %s: date */
+                        : sprintf( __( 'Last checked %s.', 'societypress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last['time'] ) ) );
+                ?></p>
+            <?php endif; ?>
+            <p>
+                <label for="sp-msg-mailbox"><strong><?php esc_html_e( 'Mailbox address', 'societypress' ); ?></strong></label><br>
+                <input type="email" id="sp-msg-mailbox" name="mailbox_email" class="regular-text" value="<?php echo esc_attr( $s['mailbox_email'] ); ?>" placeholder="<?php echo esc_attr( sp_bounce_mailbox()['email'] ); ?>">
+            </p>
+            <p>
+                <label for="sp-msg-mailbox-password"><strong><?php esc_html_e( 'Mailbox password', 'societypress' ); ?></strong></label><br>
+                <input type="password" id="sp-msg-mailbox-password" name="mailbox_password" class="regular-text" autocomplete="new-password" placeholder="<?php echo $s['mailbox_password'] ? esc_attr__( 'Saved. Leave blank to keep it.', 'societypress' ) : ''; ?>">
+            </p>
+            <p>
+                <label for="sp-msg-mailbox-host"><strong><?php esc_html_e( 'Mail server', 'societypress' ); ?></strong></label><br>
+                <input type="text" id="sp-msg-mailbox-host" name="mailbox_host" class="regular-text" value="<?php echo esc_attr( $s['mailbox_host'] ); ?>" placeholder="mail.example.org">
+            </p>
+            <p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save', 'societypress' ); ?></button></p>
+        </form>
+    </div>
+    <?php
+}
+
+add_action( 'admin_head', static function () {
+    if ( 'sp-messages' !== ( $_GET['page'] ?? '' ) ) {
+        return;
+    }
+    echo '<style>
+        .sp-message-thread { max-width: 760px; }
+        .sp-message-entry { background: #fff; border: 1px solid #dcdcde; border-radius: 4px; padding: 4px 16px 12px; margin: 0 0 12px; }
+        .sp-message-out { border-left: 4px solid #2271b1; }
+        .sp-message-note { background: #fcf9e8; }
+        .sp-message-event { background: transparent; border: 0; padding: 0 16px; color: #50575e; }
+        .sp-message-event .sp-message-meta { margin: 0; }
+        .sp-message-reply, .sp-message-tools form { max-width: 760px; margin: 0 0 16px; }
+        .sp-message-buttons .button { margin-right: 8px; }
+        .sp-msg-topics select { min-width: 220px; }
+    </style>';
+} );
+
+// ============================================================================
 // PDF PREVIEW PICTURES — made in the browser when the server can't
 //
 // WHY: WordPress pictures a PDF's first page only when the host has Imagick
@@ -124737,7 +125918,7 @@ function sp_rest_health_check(): WP_REST_Response {
         'event_registrations', 'event_reminders', 'event_slots',
         'event_speaker_assignments', 'event_speakers', 'events',
         'group_members', 'groups', 'help_requests', 'help_responses',
-        'ical_feeds', 'library_categories', 'library_issues', 'library_items', 'member_meta',
+        'ical_feeds', 'message_entries', 'messages', 'library_categories', 'library_issues', 'library_items', 'member_meta',
         'member_choices', 'member_contacts', 'member_notes', 'member_payments', 'member_relationships',
         'member_research_areas', 'member_surnames', 'members',
         'membership_tiers', 'newsletters', 'order_items', 'orders',
@@ -149696,6 +150877,12 @@ function sp_qn_handle_settings_save(): void {
     }
     $item = sp_qn_get( $id );
     sp_qn_sync_page( $item, sanitize_title( wp_unslash( $_POST['slug'] ?? '' ) ) );
+    if ( 'form' === $item->kind && sp_module_enabled( 'messages' ) ) {
+        $msg_settings          = sp_msg_settings();
+        $feeds                 = array_values( array_diff( array_map( 'intval', (array) $msg_settings['forms'] ), [ $id ] ) );
+        $msg_settings['forms'] = empty( $_POST['sp_msg_inbox'] ) ? $feeds : array_merge( $feeds, [ $id ] );
+        update_option( 'sp_messages_settings', $msg_settings, false );
+    }
 
     if ( ! empty( $_POST['is_new'] ) ) {
         $then = 'paste' === ( $_POST['then'] ?? '' ) ? '&paste=1' : '';
@@ -149880,6 +151067,13 @@ function sp_qn_render_settings_page(): void {
                 <label for="sp-qn-notify-emails"><strong><?php esc_html_e( 'Email me when someone answers', 'societypress' ); ?></strong> <span class="description"><?php esc_html_e( '(optional)', 'societypress' ); ?></span></label><br>
                 <input type="text" id="sp-qn-notify-emails" name="notify_emails" class="large-text" value="<?php echo esc_attr( (string) $val( 'notify_emails' ) ); ?>" placeholder="<?php esc_attr_e( 'secretary@example.org', 'societypress' ); ?>">
                 <p class="description"><?php esc_html_e( 'Leave empty for no emails. To tell several people, separate their addresses with commas.', 'societypress' ); ?></p>
+                <?php if ( 'form' === $kind && sp_module_enabled( 'messages' ) ) : ?>
+                    <p>
+                        <label><input type="checkbox" name="sp_msg_inbox" value="1" <?php checked( $item && sp_msg_form_feeds_inbox( (int) $item->id ) ); ?>>
+                        <?php esc_html_e( 'Send to Messages', 'societypress' ); ?></label><br>
+                        <span class="description"><?php esc_html_e( 'For a contact form: each message lands in Messages, the sender is told it arrived, and your volunteers answer it there so everyone can see it was answered. The people under Messages, Settings are told instead of the addresses above, which are used only if no one is set there.', 'societypress' ); ?></span>
+                    </p>
+                <?php endif; ?>
             </div>
 
             <?php if ( $folders ) : ?>
@@ -151266,7 +152460,14 @@ add_action( 'template_redirect', function () {
         ] );
     }
     setcookie( 'sp_qn_done_' . (int) $item->id, '1', time() + YEAR_IN_SECONDS, COOKIEPATH ?: '/', COOKIE_DOMAIN, is_ssl(), true );
-    sp_qn_notify( $item, $answers, $anon ? 0 : $uid );
+    // A form sent to Messages becomes a conversation there instead of a
+    // plain notice, and its answer counts as read: Messages tracks it now.
+    if ( 'form' === $item->kind && sp_msg_form_feeds_inbox( (int) $item->id ) ) {
+        $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}sp_qn_responses SET is_read = 1 WHERE item_id = %d AND is_read = 0 ORDER BY id DESC LIMIT 1", (int) $item->id ) );
+        sp_msg_from_form( $item, $answers, $uid );
+    } else {
+        sp_qn_notify( $item, $answers, $anon ? 0 : $uid );
+    }
 
     $back = wp_validate_redirect( esc_url_raw( wp_unslash( $_POST['sp_qn_return'] ?? '' ) ), get_permalink( (int) $item->page_id ) );
     if ( sp_qn_invited_user( $item ) ) {
@@ -151338,16 +152539,29 @@ function sp_qn_notify( object $item, array $answers, int $uid ): void {
             }
         }
     }
-    $html = '<p>' . esc_html( '' !== $name
-        ? sprintf( /* translators: %s: person's name */ __( '%s has answered.', 'societypress' ), $name )
-        : ( $anon ? __( 'Someone has answered (this survey is anonymous).', 'societypress' ) : __( 'Someone has answered.', 'societypress' ) ) ) . '</p>';
+    // WHY separate wording for forms: "has answered" is survey language, and
+    // on a contact form it read as though somebody had replied to the sender.
+    if ( 'form' === $item->kind ) {
+        $html = '<p>' . esc_html( '' !== $name
+            /* translators: 1: person's name, 2: form title */
+            ? sprintf( __( '%1$s sent the %2$s form. Nobody has replied yet.', 'societypress' ), $name, $item->title )
+            /* translators: %s: form title */
+            : sprintf( __( 'Someone sent the %s form. Nobody has replied yet.', 'societypress' ), $item->title ) ) . '</p>';
+    } else {
+        $html = '<p>' . esc_html( '' !== $name
+            ? sprintf( /* translators: %s: person's name */ __( '%s has answered.', 'societypress' ), $name )
+            : ( $anon ? __( 'Someone has answered (this survey is anonymous).', 'societypress' ) : __( 'Someone has answered.', 'societypress' ) ) ) . '</p>';
+    }
     $html .= '<table cellpadding="6" style="border-collapse:collapse;width:100%;">';
     foreach ( $answers as $a ) {
         $html .= '<tr><td style="border-bottom:1px solid #eee;font-weight:600;vertical-align:top;">' . esc_html( $a['prompt'] ) . '</td><td style="border-bottom:1px solid #eee;">' . nl2br( esc_html( sp_qn_answer_text( $a['type'], $a['answer'] ) ) ) . '</td></tr>';
     }
     $html .= '</table>';
-    /* translators: %s: form or survey title */
-    $subject = sprintf( __( 'New answer: %s', 'societypress' ), $item->title );
+    $subject = 'form' === $item->kind && '' !== $name
+        /* translators: 1: person's name, 2: form title */
+        ? sprintf( __( 'New message from %1$s (%2$s)', 'societypress' ), $name, $item->title )
+        /* translators: %s: form or survey title */
+        : sprintf( __( 'New answer: %s', 'societypress' ), $item->title );
     $headers = [];
     if ( $who && ! empty( $who->user_email ) && 'form' === $item->kind ) {
         $headers[] = 'Reply-To: ' . $who->display_name . ' <' . $who->user_email . '>';

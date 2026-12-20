@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.257] — 2026-12-20
+
+**Messages: your contact form becomes an inbox the whole team can see.** Until now, a contact form emailed one volunteer, and nobody else could tell whether a message was answered, by whom, or what was said.
+
+- Tick **Send to Messages** on your contact form. Each message becomes a conversation under **Newsletters & Email → Messages**.
+- The person who wrote in gets an email right away saying their message arrived.
+- Messages go to the right volunteer by topic, and can be handed to someone else.
+- Replies are written on the website, sent from the society's address, and kept. When the person writes back, their answer is filed under the same conversation.
+- Research questions are spotted by words like "research" and "need help" and sent to your research volunteers, who can mark them answered without an account.
+- Anything left unanswered gets a reminder, then goes to the person you choose.
+- Contact form notices no longer say "Someone has answered", which read as though somebody had replied. They now say who sent the form and that nobody has replied yet.
+
 ## [1.5.256] — 2026-12-20
 
 **Every PDF gets a preview picture, on any web host.** WordPress shows a picture of a PDF's first page only when the web server has an add-on called Imagick, and many hosts don't. Without it, every PDF in the Media Library was a plain document icon and newsletter covers had to be made by hand.

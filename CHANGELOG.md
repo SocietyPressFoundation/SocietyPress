@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.246] — 2026-12-19
+
+**The no-email filter moved into the Members list's first menu.** Pick "No Email (active members)" or "No Email (all records)" and click Filter. It replaces the checkbox added in 1.5.244.
+
+**Page numbers stay above the list.** On a narrower window, the page numbers slid down beside the Members list and squeezed it. The list now keeps its full width. Other lists with filters get the same fix.
+
 ## [1.5.245] — 2026-12-19
 
 **Choose how people pay for each event.** Every event now has three checkboxes: by card online, in person when the event begins, and by mailed check. Check only the card box to require payment in advance. New events start with card and in person checked.

@@ -20,6 +20,10 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.247] — 2026-12-19
+
+**List non-active members who have no email address.** The Members list's first menu now has "No Email (non-active members)", next to the choices for active members and all records. It covers everyone who isn't active or in the grace period: expired, lapsed, pending, inactive and deceased.
+
 ## [1.5.246] — 2026-12-19
 
 **The no-email filter moved into the Members list's first menu.** Pick "No Email (active members)" or "No Email (all records)" and click Filter. It replaces the checkbox added in 1.5.244.

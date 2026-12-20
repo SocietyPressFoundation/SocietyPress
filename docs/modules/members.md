@@ -41,7 +41,7 @@ There's no button to send one member a reminder on demand. To nudge someone, ema
 ## How to find members without an email address
 
 1. Go to **Members**.
-2. In the first menu, pick **No Email (active members)** or **No Email (all records)**.
+2. In the first menu, pick **No Email (active members)**, **No Email (non-active members)** or **No Email (all records)**.
 3. Click **Filter**.
 
 **Print / PDF** prints the same list, for a mailing or phone calls.

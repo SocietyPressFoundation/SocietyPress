@@ -104,7 +104,7 @@ groups, and what they're researching.
 - Record member-to-member **relationships** (spouse, family, referral)
 - Import from CSV — the importer understands 86+ EasyNetSites column
   mappings plus a generic format, with live preview and auto field-mapping
-- Show only members without an email address, active or all, combined with
+- Show only members without an email address (active, non-active or all), combined with
   the plan, group and type filters, then print the list
 - Export any filtered view to CSV with live-count confirmation
 - Perform bulk operations (status change, group assignment, delete) on

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.246
+ * Version:     1.5.247
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.246' );
+define( 'SOCIETYPRESS_VERSION', '1.5.247' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -10437,8 +10437,9 @@ function sp_member_list_views(): array {
         ],
         // Active on its own as well: that's the list that gets letters instead.
         __( 'No Email Address', 'societypress' ) => [
-            'view_no_email_active' => __( 'No Email (active members)', 'societypress' ),
-            'view_no_email'        => __( 'No Email (all records)', 'societypress' ),
+            'view_no_email_active'     => __( 'No Email (active members)', 'societypress' ),
+            'view_no_email_not_active' => __( 'No Email (non-active members)', 'societypress' ),
+            'view_no_email'            => __( 'No Email (all records)', 'societypress' ),
         ],
         __( 'Other', 'societypress' ) => [
             'pending'       => __( 'Pending', 'societypress' ),
@@ -10514,6 +10515,9 @@ function sp_member_list_view_where( string $view ): ?string {
             return 'NOT ( ' . SP_REAL_EMAIL_SQL . ' )';
         case 'view_no_email_active':
             return "m.status IN ('active','grace') AND NOT ( " . SP_REAL_EMAIL_SQL . ' )';
+        case 'view_no_email_not_active':
+            // Everyone the active view leaves out, so the two add up to all records.
+            return "m.status NOT IN ('active','grace') AND NOT ( " . SP_REAL_EMAIL_SQL . ' )';
         case 'view_lifetime':
             return 'm.lifetime = 1';
         case 'view_birthdays':
@@ -45170,7 +45174,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.246',
+            'version'     => '1.5.247',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45178,7 +45182,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.246',
+            'version'     => '1.5.247',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45186,7 +45190,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.246',
+            'version'     => '1.5.247',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45194,7 +45198,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.246',
+            'version'     => '1.5.247',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45202,7 +45206,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.246',
+            'version'     => '1.5.247',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

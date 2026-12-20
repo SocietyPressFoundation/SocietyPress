@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.252] — 2026-12-20
+
+**Shared inboxes get one copy.** When two members share an email address, Send Email now sends one copy that greets them both: "Dear Jo and John".
+
+- The recipient count shows the number of emails that will go out.
+- If one of them has opted out, the other still gets the email.
+- A message with personal details, such as an expiration date, still goes to each person separately.
+- Both member records stay as they are.
+
 ## [1.5.251] — 2026-12-19
 
 **Adding a booking by hand does more.** "Add Walk-in" on an event is now "Add a Booking", for people who phone, write or turn up at the door.

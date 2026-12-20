@@ -31,6 +31,12 @@ Type these into the body and each recipient sees their own:
 - `{{display_name}}` — full name as shown on the site
 - `{{organization_name}}` — your society's name
 
+## When members share an email address
+
+Couples often share one inbox. They get one copy, and `{{first_name}}` greets them both: "Jo and John". If one of them has opted out, the other still gets the email.
+
+A message with personal details, such as `{{expiration_date}}` or `{{tier}}`, goes to each person separately.
+
 ## How opt-outs work
 
 A member who ticks "Do not send me any email" in My Account (or whom you mark that way on their record, under Preferences) is left out of every email automatically. Mailing-list subscribers get a one-click unsubscribe link at the bottom of each email.
@@ -45,7 +51,7 @@ For a notice everyone must get — an emergency, a quorum call — tick **Send e
 
 ## If something looks wrong
 
-**Fewer people received it than expected.** Opted-out members are left out, and "All Active Members" leaves out lapsed and inactive ones. A member with no email address on file can't receive anything. The count beside each Recipients choice shows the real number before you send.
+**Fewer people received it than expected.** Opted-out members are left out, and "All Active Members" leaves out lapsed and inactive ones. A member with no email address on file can't receive anything. Members who share an email address get one copy between them. The count beside each Recipients choice shows the real number before you send.
 
 **Emails not arriving at all.** Check your site can send email — "Lost your password?" on the sign-in page with your own address is the quickest test. If that never arrives, see [Email Setup](email-setup.md). Some hosts also limit how much mail a site can send in an hour.
 

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.251
+ * Version:     1.5.252
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.251' );
+define( 'SOCIETYPRESS_VERSION', '1.5.252' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -45539,7 +45539,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.251',
+            'version'     => '1.5.252',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45547,7 +45547,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.251',
+            'version'     => '1.5.252',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45555,7 +45555,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.251',
+            'version'     => '1.5.252',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45563,7 +45563,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.251',
+            'version'     => '1.5.252',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45571,7 +45571,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.251',
+            'version'     => '1.5.252',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -98328,7 +98328,7 @@ function sp_handle_blast_compose_post(): void {
         }
 
         // Count recipients (honoring the opt-out override for critical notices)
-        $total_recipients = sp_blast_count_recipients( $recipient_type, $recipient_filter, (bool) $override_optout );
+        $total_recipients = sp_blast_count_recipients( $recipient_type, $recipient_filter, (bool) $override_optout, ! sp_blast_has_personal_tags( $subject . ' ' . $body ) );
 
         $data = [
             'subject'          => $subject,
@@ -98783,13 +98783,8 @@ function sp_render_blast_email_compose_page(): void {
     }
     $picked_people = sp_blast_picked_people( (array) $selected_members );
 
-    // Total active members who haven't opted out (for the "all" count)
-    $all_count = (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM {$prefix}members m
-         JOIN {$wpdb->users} u ON m.user_id = u.ID
-         WHERE m.status = 'active' AND m.blast_email_opt_out = 0
-         AND " . SP_SENDABLE_EMAIL_SQL
-    );
+    // Emails an "all members" send would produce: no opt-outs, shared inboxes once.
+    $all_count = sp_blast_count_recipients( 'all_members', null );
 
     ?>
     <style>
@@ -98991,6 +98986,7 @@ function sp_render_blast_email_compose_page(): void {
                                 <p class="description"><?php esc_html_e( 'For a one-time email to a few people who are not in any group. You can also tick people on the Members list and choose Email selected.', 'societypress' ); ?></p>
                             </div>
                         </fieldset>
+                        <p class="description"><?php esc_html_e( 'People who share an email address get one copy that greets them all by name. If your message includes personal details, such as an expiration date, each person gets their own.', 'societypress' ); ?></p>
                         <?php
                         // Optional tier limit for the all-members / status segments
                         // (e.g. "Renewal Due" narrowed to specific tiers). Shown
@@ -100034,66 +100030,86 @@ function sp_blast_picked_people( array $ids ): array {
     return $people;
 }
 
-function sp_blast_count_recipients( string $recipient_type, ?string $recipient_filter, bool $include_optout = false ): int {
-    global $wpdb;
-    $prefix = $wpdb->prefix . 'sp_';
-
-    // Base: active members with a valid email. Normally we exclude members who
-    // opted out of blast email; $include_optout overrides that for genuinely
-    // critical org-wide notices (the unsubscribe link is still sent).
-    $optout_clause = $include_optout ? '' : ' AND m.blast_email_opt_out = 0';
-    $base_where = "m.status = 'active'{$optout_clause}
-                   AND " . SP_SENDABLE_EMAIL_SQL;
-
-    if ( $recipient_type === 'group' && $recipient_filter ) {
-        $filter = json_decode( $recipient_filter, true );
-        if ( ! empty( $filter['group_ids'] ) ) {
-            $ids = implode( ',', array_map( 'intval', $filter['group_ids'] ) );
-            return (int) $wpdb->get_var(
-                "SELECT COUNT(DISTINCT m.user_id) FROM {$prefix}members m
-                 JOIN {$wpdb->users} u ON m.user_id = u.ID
-                 JOIN {$prefix}group_members gm ON m.user_id = gm.user_id
-                 WHERE {$base_where} AND gm.group_id IN ({$ids})"
-            );
-        }
-    }
-
-    if ( $recipient_type === 'tier' && $recipient_filter ) {
-        $filter = json_decode( $recipient_filter, true );
-        if ( ! empty( $filter['tier_ids'] ) ) {
-            $ids = implode( ',', array_map( 'intval', $filter['tier_ids'] ) );
-            return (int) $wpdb->get_var(
-                "SELECT COUNT(*) FROM {$prefix}members m
-                 JOIN {$wpdb->users} u ON m.user_id = u.ID
-                 WHERE {$base_where} AND m.tier_id IN ({$ids})"
-            );
-        }
-    }
-
+function sp_blast_count_recipients( string $recipient_type, ?string $recipient_filter, bool $include_optout = false, bool $one_per_inbox = true ): int {
     if ( $recipient_type === 'mailing_list_subscribers' ) {
         return sp_subscriber_confirmed_count();
     }
 
-    if ( $recipient_type === 'members' ) {
-        $ids = sp_blast_picked_ids( $recipient_filter );
-        if ( ! $ids ) {
-            return 0;
-        }
-        return (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$prefix}members m
-             JOIN {$wpdb->users} u ON m.user_id = u.ID
-             WHERE " . sp_blast_picked_where( $include_optout ) . ' AND m.user_id IN (' . implode( ',', $ids ) . ')'
-        );
+    // WHY count the real list: shared inboxes get one copy, so the number of
+    // members is not the number of emails. A separate COUNT query would drift.
+    return count( sp_blast_get_recipients( $recipient_type, $recipient_filter, 0, PHP_INT_MAX, $include_optout, $one_per_inbox ) );
+}
+
+/**
+ * The inbox an account's email really lands in.
+ *
+ * WHY: WordPress allows one account per address, so the importer gives a
+ *      second person at the same address a tagged one (jo+sp2@example.com).
+ *      Only our own +sp<number> tag is removed; any other +tag is the
+ *      member's own choice and stays.
+ */
+function sp_blast_inbox_address( string $email ): string {
+    return (string) preg_replace( '/\+sp\d+@/i', '@', trim( $email ) );
+}
+
+/**
+ * Whether a message says something only one member should read.
+ *
+ * WHY: a couple can share "Dear Jo and John", but not one expiration date.
+ *      A message with details like these goes to each person separately.
+ */
+function sp_blast_has_personal_tags( string $content ): bool {
+    return (bool) preg_match( '/\{\{(email|tier|status|join_date|expiration_date|days_until_expiration|days)\}\}/', $content );
+}
+
+/**
+ * Turn a list of members into a list of inboxes.
+ *
+ * The first member at an inbox stands for it, and carries everyone's names for
+ * the greeting. Nothing is changed in the database.
+ *
+ * @param array $rows          Member recipients.
+ * @param bool  $one_per_inbox False keeps one entry per member.
+ * @return array
+ */
+function sp_blast_collapse_inboxes( array $rows, bool $one_per_inbox = true ): array {
+    $inboxes = [];
+    foreach ( $rows as $row ) {
+        $row->email = sp_blast_inbox_address( (string) $row->email );
+        $key        = $one_per_inbox ? strtolower( $row->email ) : 'member-' . (int) $row->user_id;
+        $inboxes[ $key ][] = $row;
     }
 
-    // Default: all active members, plus any status-segment clause (renewal_due,
-    // recently_joined, birthday_month) and an optional tier limit, both layered
-    // onto the active base.
-    return (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM {$prefix}members m
-         JOIN {$wpdb->users} u ON m.user_id = u.ID
-         WHERE {$base_where}" . sp_blast_segment_clause( $recipient_type ) . sp_blast_tier_clause( $recipient_filter )
-    );
+    $recipients = [];
+    foreach ( $inboxes as $people ) {
+        $lead = $people[0];
+        if ( count( $people ) > 1 ) {
+            // WHY case-insensitive: imported names are often in capitals, and
+            // one person entered twice should not be greeted twice.
+            $join = static function ( array $names ): string {
+                $unique = [];
+                foreach ( array_filter( array_map( 'trim', $names ) ) as $name ) {
+                    $unique[ mb_strtolower( $name ) ] ??= $name;
+                }
+                return wp_sprintf( '%l', array_values( $unique ) );
+            };
+            $first     = array_map( static fn( $p ) => (string) $p->first_name, $people );
+            $last      = array_map( static fn( $p ) => (string) $p->last_name, $people );
+            $preferred = array_map( static fn( $p ) => (string) ( $p->preferred_name ?: $p->first_name ), $people );
+            $full      = array_map( static fn( $p ) => trim( $p->first_name . ' ' . $p->last_name ), $people );
+            $display   = array_map( static fn( $p ) => (string) $p->display_name, $people );
+
+            $lead->shared_names = [
+                'first_name'     => $join( $first ),
+                'last_name'      => $join( $last ),
+                'preferred_name' => $join( $preferred ),
+                'full_name'      => $join( $full ),
+                'display_name'   => $join( $display ),
+            ];
+        }
+        $recipients[] = $lead;
+    }
+    return $recipients;
 }
 
 /**
@@ -100109,7 +100125,7 @@ function sp_blast_count_recipients( string $recipient_type, ?string $recipient_f
  * @param int         $limit            Batch size.
  * @return array Array of recipient objects.
  */
-function sp_blast_get_recipients( string $recipient_type, ?string $recipient_filter, int $offset = 0, int $limit = 50, bool $include_optout = false ): array {
+function sp_blast_get_recipients( string $recipient_type, ?string $recipient_filter, int $offset = 0, int $limit = 50, bool $include_optout = false, bool $one_per_inbox = true ): array {
     global $wpdb;
     $prefix = $wpdb->prefix . 'sp_';
 
@@ -100117,21 +100133,27 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
     $base_where = "m.status = 'active'{$optout_clause}
                    AND " . SP_SENDABLE_EMAIL_SQL;
 
-    $base_select = "SELECT DISTINCT m.user_id, u.user_email AS email, m.first_name, m.last_name, u.display_name
+    $base_select = "SELECT DISTINCT m.user_id, u.user_email AS email, m.first_name, m.last_name, m.preferred_name, u.display_name
                     FROM {$prefix}members m
                     JOIN {$wpdb->users} u ON m.user_id = u.ID";
+
+    // WHY slice here and not with LIMIT: two people at one inbox can fall in
+    // different batches, so the whole list is combined before it is cut up.
+    $slice = static fn( $rows ): array => array_slice(
+        sp_blast_collapse_inboxes( (array) $rows, $one_per_inbox ),
+        $offset,
+        $limit
+    );
 
     if ( $recipient_type === 'group' && $recipient_filter ) {
         $filter = json_decode( $recipient_filter, true );
         if ( ! empty( $filter['group_ids'] ) ) {
             $ids = implode( ',', array_map( 'intval', $filter['group_ids'] ) );
-            return $wpdb->get_results( $wpdb->prepare(
+            return $slice( $wpdb->get_results(
                 "{$base_select}
                  JOIN {$prefix}group_members gm ON m.user_id = gm.user_id
                  WHERE {$base_where} AND gm.group_id IN ({$ids})
-                 ORDER BY m.last_name ASC
-                 LIMIT %d OFFSET %d",
-                $limit, $offset
+                 ORDER BY m.last_name ASC, m.user_id ASC"
             ) );
         }
     }
@@ -100140,12 +100162,10 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
         $filter = json_decode( $recipient_filter, true );
         if ( ! empty( $filter['tier_ids'] ) ) {
             $ids = implode( ',', array_map( 'intval', $filter['tier_ids'] ) );
-            return $wpdb->get_results( $wpdb->prepare(
+            return $slice( $wpdb->get_results(
                 "{$base_select}
                  WHERE {$base_where} AND m.tier_id IN ({$ids})
-                 ORDER BY m.last_name ASC
-                 LIMIT %d OFFSET %d",
-                $limit, $offset
+                 ORDER BY m.last_name ASC, m.user_id ASC"
             ) );
         }
     }
@@ -100155,12 +100175,10 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
         if ( ! $ids ) {
             return [];
         }
-        return $wpdb->get_results( $wpdb->prepare(
+        return $slice( $wpdb->get_results(
             "{$base_select}
              WHERE " . sp_blast_picked_where( $include_optout ) . ' AND m.user_id IN (' . implode( ',', $ids ) . ")
-             ORDER BY m.last_name ASC
-             LIMIT %d OFFSET %d",
-            $limit, $offset
+             ORDER BY m.last_name ASC, m.user_id ASC"
         ) );
     }
 
@@ -100184,12 +100202,10 @@ function sp_blast_get_recipients( string $recipient_type, ?string $recipient_fil
 
     // Default: all active members, plus any status-segment clause and optional
     // tier limit.
-    return $wpdb->get_results( $wpdb->prepare(
+    return $slice( $wpdb->get_results(
         "{$base_select}
          WHERE {$base_where}" . sp_blast_segment_clause( $recipient_type ) . sp_blast_tier_clause( $recipient_filter ) . "
-         ORDER BY m.last_name ASC
-         LIMIT %d OFFSET %d",
-        $limit, $offset
+         ORDER BY m.last_name ASC, m.user_id ASC"
     ) );
 }
 
@@ -100215,6 +100231,13 @@ function sp_blast_process_merge_tags( string $body, object $recipient ): string 
     // subject and the body are processed separately.
     static $members = [];
     $uid = (int) ( $recipient->user_id ?? 0 );
+
+    // One copy for a shared inbox greets everyone there. These go in first,
+    // before the single member's own details fill the same tags.
+    foreach ( (array) ( $recipient->shared_names ?? [] ) as $tag => $names ) {
+        $body = str_replace( [ '{{' . $tag . '}}', '{' . $tag . '}' ], $names, $body );
+    }
+
     if ( $uid > 0 ) {
         if ( ! array_key_exists( $uid, $members ) ) {
             $members[ $uid ] = $wpdb->get_row( $wpdb->prepare(
@@ -100458,7 +100481,8 @@ function sp_blast_email_send_batch( int $blast_id, int $offset ): void {
         $blast->recipient_filter,
         $offset,
         $batch_size,
-        ! empty( $blast->override_optout )
+        ! empty( $blast->override_optout ),
+        ! sp_blast_has_personal_tags( $blast->subject . ' ' . $blast->body )
     );
 
     if ( empty( $recipients ) ) {

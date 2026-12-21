@@ -1324,24 +1324,32 @@ $sp_section_locked = function ( $section ) {
                     $user->ID
                 ) );
 
-                // WHY: For each surname, count how many OTHER active members are
+                // WHY: For each surname, count how many OTHER members are
                 // researching the same or similar surnames. This is the connective
                 // tissue of a genealogical society — "You're not the only one
                 // researching Smiths in Sample County."
+                //
+                // The count uses the Surname Research page's own matching and
+                // status rules, because the count links to that page. If the two
+                // disagreed, "5 other members" would open a page showing 3.
                 $surname_similar_counts = [];
+                $surname_registry_url   = function_exists( 'sp_get_template_page_url' )
+                    ? sp_get_template_page_url( 'sp-surnames' )
+                    : '';
+                $surname_can_match      = function_exists( 'sp_surname_match_clause' )
+                    && function_exists( 'sp_surname_status_clause' );
                 foreach ( $surnames as $sn ) {
                     $count = 0;
-                    if ( $sn->soundex_code || $sn->metaphone_code ) {
+                    if ( $surname_can_match ) {
+                        list( $match_sql, $match_params ) = sp_surname_match_clause( $sn->surname, 's', true );
+                        $status_sql = sp_surname_status_clause( 'm' );
                         $count = (int) $wpdb->get_var( $wpdb->prepare(
                             "SELECT COUNT(DISTINCT s.user_id)
                              FROM {$wpdb->prefix}sp_member_surnames s
                              INNER JOIN {$wpdb->prefix}sp_members m ON s.user_id = m.user_id
-                             WHERE m.status = 'active'
-                               AND s.user_id != %d
-                               AND (s.soundex_code = %s OR s.metaphone_code = %s)",
-                            $user->ID,
-                            $sn->soundex_code ?: '',
-                            $sn->metaphone_code ?: ''
+                             WHERE {$match_sql} AND {$status_sql}
+                               AND s.user_id != %d",
+                            ...array_merge( $match_params, [ $user->ID ] )
                         ) );
                     }
                     $surname_similar_counts[ $sn->id ] = $count;
@@ -1386,17 +1394,33 @@ $sp_section_locked = function ( $section ) {
                                 if ( $sim_count > 0 ) : ?>
                                     <span class="sp-surname-similar">
                                         <?php
-                                        printf(
+                                        $sim_text = sprintf(
                                             /* translators: %d: number of other members researching similar surnames */
-                                            esc_html( _n(
+                                            _n(
                                                 '%d other member is researching a similar surname',
                                                 '%d other members are researching similar surnames',
                                                 $sim_count,
                                                 'societypress'
-                                            ) ),
+                                            ),
                                             $sim_count
                                         );
-                                        ?>
+                                        // WHY a link: a number alone is a dead end. The
+                                        // Surname Research page lists who they are, with a
+                                        // Contact button that never reveals an address.
+                                        // No page published, no link to nowhere.
+                                        if ( $surname_registry_url ) :
+                                            $sim_url = add_query_arg(
+                                                [
+                                                    'sp_surname' => rawurlencode( $sn->surname ),
+                                                    'sp_fuzzy'   => '1',
+                                                ],
+                                                $surname_registry_url
+                                            ) . '#sp-surnames';
+                                            ?>
+                                            <a href="<?php echo esc_url( $sim_url ); ?>"><?php echo esc_html( $sim_text ); ?></a>
+                                        <?php else : ?>
+                                            <?php echo esc_html( $sim_text ); ?>
+                                        <?php endif; ?>
                                     </span>
                                 <?php endif; ?>
                                 <?php if ( ! $sp_section_locked( 'surnames' ) ) : ?>

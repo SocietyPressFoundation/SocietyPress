@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.259] — 2026-12-20
+
+### Fixed
+- On My Account, "5 other members are researching similar surnames" is now a link. It opens the Surname Research page already searched for that surname, so you see who those members are and can message them with the Contact button. If your site has no Surname Research page, the line stays plain text.
+- That count now follows the same rules as the Surname Research page (alternate spellings, sound-alike matches, and the setting for lapsed members), so the number matches what the page shows.
+
 ## [1.5.258] — 2026-12-20
 
 ### Fixed

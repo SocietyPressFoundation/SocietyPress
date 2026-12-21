@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.263] — 2026-12-21
+
+### Changed
+- The Property ID box on Site Basics now accepts the whole address of your Google Analytics reports, copied from your browser. Pasting the address is easier than finding the number, and the Settings menu's "Google Analytics" choice then opens exactly the same page.
+
 ## [1.5.262] — 2026-12-21
 
 ### Changed

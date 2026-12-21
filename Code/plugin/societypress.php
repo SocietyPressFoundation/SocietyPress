@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.262
+ * Version:     1.5.263
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.262' );
+define( 'SOCIETYPRESS_VERSION', '1.5.263' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -11650,10 +11650,26 @@ function sp_google_analytics_url(): string {
     if ( empty( $settings['analytics_google_id'] ) ) {
         return '';
     }
-    $property = preg_replace( '/\D/', '', (string) ( $settings['analytics_property_id'] ?? '' ) );
+    $property = sp_analytics_property_ref( (string) ( $settings['analytics_property_id'] ?? '' ) );
     return '' !== $property
-        ? 'https://analytics.google.com/analytics/web/#/p' . $property . '/reports/intelligenthome'
+        ? 'https://analytics.google.com/analytics/web/#/' . $property . '/reports/intelligenthome'
         : 'https://analytics.google.com/analytics/web/';
+}
+
+/**
+ * Reduce whatever was pasted into the Property ID box to the piece Google
+ * puts in its report addresses: "a30507818p310445808" from a full address,
+ * or "p310445808" from a bare number. '' when nothing usable is there.
+ */
+function sp_analytics_property_ref( string $pasted ): string {
+    $pasted = trim( $pasted );
+    if ( preg_match( '/a(\d{4,15})p(\d{4,15})/i', $pasted, $m ) ) {
+        return 'a' . $m[1] . 'p' . $m[2];
+    }
+    if ( preg_match( '/^p?(\d{4,15})$/i', $pasted, $m ) ) {
+        return 'p' . $m[1];
+    }
+    return '';
 }
 
 // The menu row points at an admin page so it can live in the editable sidebar
@@ -36370,12 +36386,12 @@ add_action( 'admin_init', function () {
             printf(
                 '<label for="sp-analytics-property-id" class="sp-field-label">%s</label>'
                 . '<input type="text" id="sp-analytics-property-id" name="societypress_settings[analytics_property_id]" '
-                . 'value="%s" class="regular-text" inputmode="numeric" placeholder="123456789">',
+                . 'value="%s" class="regular-text" placeholder="123456789">',
                 esc_html__( 'Property ID (optional)', 'societypress' ),
                 esc_attr( $settings['analytics_property_id'] ?? '' )
             );
             echo '<p class="description">'
-               . esc_html__( 'Lets "Google Analytics" in the Settings menu open your reports directly. In Google Analytics, click Admin (the gear), then Property details, and copy the number shown as Property ID.', 'societypress' )
+               . esc_html__( 'Lets "Google Analytics" in the Settings menu open your reports directly. The easiest way: open your reports in Google Analytics, copy the whole address from the top of your browser, and paste it here. The Property ID number from Admin, Property details, works too.', 'societypress' )
                . '</p>';
             echo '</div>';
 
@@ -38446,9 +38462,10 @@ function sp_sanitize_settings( array $input ): array {
         // Analytics — Google Analytics
         'analytics_google_id'     => fn() => preg_match( '/^(G|UA|GT)-[A-Z0-9-]+$/i', $input['analytics_google_id'] ?? '' )
                                               ? sanitize_text_field( $input['analytics_google_id'] ) : '',
-        // Digits only: it goes into the report link's path. People often copy
-        // it with the "p" Google shows in its own addresses, so that is dropped.
-        'analytics_property_id'   => fn() => preg_match( '/^p?(\d{4,15})$/i', trim( (string) ( $input['analytics_property_id'] ?? '' ) ), $m ) ? $m[1] : '',
+        // Stored as Google's own address piece ("a30507818p310445808" or
+        // "p310445808"). Volunteers paste the whole report address from their
+        // browser, or just the number, and both reduce to that piece.
+        'analytics_property_id'   => fn() => sp_analytics_property_ref( (string) ( $input['analytics_property_id'] ?? '' ) ),
         'analytics_exclude_admins'=> fn() => ! empty( $input['analytics_exclude_admins'] ) ? 1 : 0,
 
         // Login Notices (Privacy tab) — preserve newlines so paragraph splits
@@ -46036,7 +46053,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.262',
+            'version'     => '1.5.263',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46044,7 +46061,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.262',
+            'version'     => '1.5.263',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46052,7 +46069,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.262',
+            'version'     => '1.5.263',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46060,7 +46077,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.262',
+            'version'     => '1.5.263',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46068,7 +46085,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.262',
+            'version'     => '1.5.263',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

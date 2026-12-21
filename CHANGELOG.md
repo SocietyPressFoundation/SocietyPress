@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.258] — 2026-12-20
+
+### Fixed
+- Messages now finds the sender's name and email on contact forms that ask for them in plain text boxes ("Your Name", "Your Email Address") instead of a contact question. Before this, those senders got no "we received your message" email and replies had no address to go to.
+
 ## [1.5.257] — 2026-12-20
 
 **Messages: your contact form becomes an inbox the whole team can see.** Until now, a contact form emailed one volunteer, and nobody else could tell whether a message was answered, by whom, or what was said.

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.260
+ * Version:     1.5.262
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.260' );
+define( 'SOCIETYPRESS_VERSION', '1.5.262' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -175,6 +175,7 @@ register_activation_hook( __FILE__, function () {
             'store_intro_text'             => '',
             // Analytics — Google Analytics integration
             'analytics_google_id'          => '',
+            'analytics_property_id'        => '',
             'analytics_exclude_admins'     => 1,
             // Login notices — society-specific privacy/acceptable-use text
             // shown above the login form and in the post-login acknowledgment.
@@ -1267,7 +1268,7 @@ function sp_create_tables(): void {
         start_time            TIME                NULL,
         end_time              TIME                NULL,
         end_date              DATE                NULL,
-        time_mode             VARCHAR(10)         NOT NULL DEFAULT 'span',
+        day_hours             LONGTEXT            NULL,
         location_name         VARCHAR(255)        NULL,
         location_address      VARCHAR(500)        NULL,
         is_virtual            TINYINT(1)          NOT NULL DEFAULT 0,
@@ -8164,10 +8165,11 @@ function sp_user_can_view_event( object $event, ?int $user_id = null ): bool {
 //
 // WHY: A library closed for renovations, or a two-day seminar, covers several
 //      days. end_date is NULL for ordinary one-day events, so every existing
-//      event keeps working untouched. time_mode says what the times mean:
-//        'span'  — start time on the first day, end time on the last day
-//                  (closed Dec 26 at 5 PM until Jan 4 at 9 AM)
-//        'daily' — the same hours on every day (9 to 4 each day)
+//      event keeps working untouched. Each day of a multi-day event can have
+//      its own hours (the library opens late on Saturday), so day_hours holds
+//      them as JSON: { "2026-12-26": { "start": "17:00:00", "end": "" }, … }.
+//      A day with no entry uses the event's main start and end times; a day
+//      with both blank is all day.
 
 /**
  * The last day an event covers, as Y-m-d.
@@ -8194,46 +8196,90 @@ function sp_event_last_day_sql( string $alias = 'e' ): string {
 }
 
 /**
+ * Every day an event covers, with that day's hours, as
+ * [ 'Y-m-d' => [ 'start' => 'H:i:s' or '', 'end' => 'H:i:s' or '' ], … ].
+ */
+function sp_event_day_hours( object $event ): array {
+    $saved = json_decode( (string) ( $event->day_hours ?? '' ), true );
+    $saved = is_array( $saved ) ? $saved : [];
+    $days  = [];
+    $last  = sp_event_end_ymd( $event );
+    for ( $ymd = (string) $event->event_date; $ymd <= $last; $ymd = date( 'Y-m-d', strtotime( $ymd . ' +1 day' ) ) ) {
+        $days[ $ymd ] = isset( $saved[ $ymd ] ) && is_array( $saved[ $ymd ] )
+            ? [ 'start' => (string) ( $saved[ $ymd ]['start'] ?? '' ), 'end' => (string) ( $saved[ $ymd ]['end'] ?? '' ) ]
+            : [ 'start' => (string) ( $event->start_time ?? '' ), 'end' => (string) ( $event->end_time ?? '' ) ];
+    }
+    return $days;
+}
+
+/**
+ * One day's hours in words: "9:00 AM – 4:00 PM", "From 5:00 PM",
+ * "Until 9:00 AM", or "" for all day.
+ */
+function sp_event_hours_label( array $hours, string $time_format = 'g:i A' ): string {
+    $start = '' !== $hours['start'] ? sp_format_wall_clock( $hours['start'], $time_format ) : '';
+    $end   = '' !== $hours['end'] ? sp_format_wall_clock( $hours['end'], $time_format ) : '';
+    if ( $start && $end ) {
+        return $start . ' – ' . $end;
+    }
+    if ( $start ) {
+        /* translators: %s: time */
+        return sprintf( __( 'From %s', 'societypress' ), $start );
+    }
+    if ( $end ) {
+        /* translators: %s: time */
+        return sprintf( __( 'Until %s', 'societypress' ), $end );
+    }
+    return '';
+}
+
+/**
+ * Each day of a multi-day event on its own line ("Saturday, December 26:
+ * 10:00 AM – 2:00 PM"), or [] when every day has the same hours.
+ */
+function sp_event_day_hours_lines( object $event, string $date_format = 'l, F j', string $time_format = 'g:i A' ): array {
+    $days = sp_event_day_hours( $event );
+    if ( count( $days ) < 2 || 1 === count( array_unique( array_map( 'wp_json_encode', $days ) ) ) ) {
+        return [];
+    }
+    $lines = [];
+    foreach ( $days as $ymd => $hours ) {
+        $label   = sp_event_hours_label( $hours, $time_format );
+        $lines[] = sp_format_wall_clock( $ymd . ' 12:00:00', $date_format ) . ': '
+            . ( '' !== $label ? $label : __( 'All day', 'societypress' ) );
+    }
+    return $lines;
+}
+
+/**
  * Two display lines for an event's date and time: [ 'date' => …, 'time' => … ].
  *
  * WHY one helper: the event page, lists, widgets and emails must all describe
- *      a multi-day event the same way, in words a reader can't misread.
+ *      a multi-day event the same way.
  */
 function sp_event_when_parts( object $event, string $date_format = 'l, F j, Y', string $time_format = 'g:i A' ): array {
     $start_ymd = (string) $event->event_date;
     $end_ymd   = sp_event_end_ymd( $event );
-    $start_t   = ! empty( $event->start_time ) ? sp_format_wall_clock( (string) $event->start_time, $time_format ) : '';
-    $end_t     = ! empty( $event->end_time ) ? sp_format_wall_clock( (string) $event->end_time, $time_format ) : '';
     $start_d   = sp_format_wall_clock( $start_ymd . ' 12:00:00', $date_format );
 
     if ( $end_ymd === $start_ymd ) {
-        $time = $start_t;
-        if ( $start_t && $end_t ) {
-            $time .= ' – ' . $end_t;
+        $time = ! empty( $event->start_time ) ? sp_format_wall_clock( (string) $event->start_time, $time_format ) : '';
+        if ( $time && ! empty( $event->end_time ) ) {
+            $time .= ' – ' . sp_format_wall_clock( (string) $event->end_time, $time_format );
         }
         return [ 'date' => $start_d, 'time' => $time ];
     }
 
-    $end_d = sp_format_wall_clock( $end_ymd . ' 12:00:00', $date_format );
+    $date = $start_d . ' – ' . sp_format_wall_clock( $end_ymd . ' 12:00:00', $date_format );
+    $days = sp_event_day_hours( $event );
 
-    if ( 'daily' === ( $event->time_mode ?? 'span' ) || ( ! $start_t && ! $end_t ) ) {
-        $time = '';
-        if ( $start_t && $end_t ) {
-            /* translators: %1$s: start time, %2$s: end time */
-            $time = sprintf( __( '%1$s – %2$s each day', 'societypress' ), $start_t, $end_t );
-        } elseif ( $start_t ) {
-            /* translators: %s: start time */
-            $time = sprintf( __( 'Starts at %s each day', 'societypress' ), $start_t );
-        }
-        return [ 'date' => $start_d . ' – ' . $end_d, 'time' => $time ];
+    if ( 1 === count( array_unique( array_map( 'wp_json_encode', $days ) ) ) ) {
+        $label = sp_event_hours_label( reset( $days ), $time_format );
+        /* translators: %s: hours, e.g. "9:00 AM – 4:00 PM" */
+        return [ 'date' => $date, 'time' => '' !== $label ? sprintf( __( '%s each day', 'societypress' ), $label ) : '' ];
     }
 
-    return [
-        /* translators: %s: first day, with its start time when one is set */
-        'date' => sprintf( __( 'From %s', 'societypress' ), $start_t ? sprintf( __( '%1$s at %2$s', 'societypress' ), $start_d, $start_t ) : $start_d ),
-        /* translators: %s: last day, with its end time when one is set */
-        'time' => sprintf( __( 'until %s', 'societypress' ), $end_t ? sprintf( __( '%1$s at %2$s', 'societypress' ), $end_d, $end_t ) : $end_d ),
-    ];
+    return [ 'date' => $date, 'time' => __( 'Hours vary by day', 'societypress' ) ];
 }
 
 /**
@@ -8241,12 +8287,53 @@ function sp_event_when_parts( object $event, string $date_format = 'l, F j, Y', 
  */
 function sp_event_when_text( object $event, string $date_format = 'l, F j, Y', string $time_format = 'g:i A' ): string {
     $parts = sp_event_when_parts( $event, $date_format, $time_format );
-    if ( '' === $parts['time'] ) {
-        return $parts['date'];
+    return '' === $parts['time'] ? $parts['date'] : $parts['date'] . ', ' . $parts['time'];
+}
+
+/**
+ * Per-day hours moved to a new first day, keeping each day's place in the
+ * run (the second day's hours stay on the second day). Used by repeats and
+ * when a series moves its first date.
+ */
+function sp_event_shift_day_hours( ?string $json, string $from_ymd, string $to_ymd ): ?string {
+    $days = json_decode( (string) $json, true );
+    if ( ! is_array( $days ) || ! $days ) {
+        return null;
     }
-    return sp_event_is_multiday( $event ) && 'daily' !== ( $event->time_mode ?? 'span' )
-        ? $parts['date'] . ' ' . $parts['time']
-        : $parts['date'] . ', ' . $parts['time'];
+    $offset  = (int) round( ( strtotime( $to_ymd ) - strtotime( $from_ymd ) ) / DAY_IN_SECONDS );
+    $shifted = [];
+    foreach ( $days as $ymd => $hours ) {
+        $shifted[ date( 'Y-m-d', strtotime( $ymd . ' ' . ( $offset >= 0 ? '+' : '' ) . $offset . ' days' ) ) ] = $hours;
+    }
+    return wp_json_encode( $shifted );
+}
+
+/**
+ * The per-day hours from the event form, as JSON for the day_hours column,
+ * or null for a one-day event. Only days inside the event's dates are kept,
+ * so shortening an event drops the days it no longer covers.
+ */
+function sp_event_day_hours_from_post(): ?string {
+    // phpcs:disable WordPress.Security.NonceVerification.Missing -- called from the nonce-checked event save
+    $first = sanitize_text_field( wp_unslash( $_POST['event_date'] ?? '' ) );
+    $last  = sanitize_text_field( wp_unslash( $_POST['event_end_date'] ?? '' ) );
+    $raw   = isset( $_POST['event_day_hours'] ) && is_array( $_POST['event_day_hours'] ) ? wp_unslash( $_POST['event_day_hours'] ) : [];
+    // phpcs:enable
+    if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $first ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $last ) || $last <= $first ) {
+        return null;
+    }
+    $clean_time = static function ( $t ): string {
+        $t = sanitize_text_field( (string) $t );
+        return preg_match( '/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $t ) ? substr( $t . ':00', 0, 8 ) : '';
+    };
+    $days = [];
+    for ( $ymd = $first; $ymd <= $last; $ymd = date( 'Y-m-d', strtotime( $ymd . ' +1 day' ) ) ) {
+        $days[ $ymd ] = [
+            'start' => $clean_time( $raw[ $ymd ]['start'] ?? '' ),
+            'end'   => $clean_time( $raw[ $ymd ]['end'] ?? '' ),
+        ];
+    }
+    return wp_json_encode( $days );
 }
 
 function sp_event_visibility_sql( string $alias = 'e', ?int $user_id = null ): string {
@@ -9639,6 +9726,21 @@ add_action( 'admin_menu', function () {
         'sp_render_settings_website_page'
     );
 
+    // A menu row that opens the society's Google Analytics reports. Only
+    // shown once a Measurement ID is saved: with none there is nothing in
+    // Google to look at. The page itself never renders; admin_init sends the
+    // click on to Google (see sp_google_analytics_url()).
+    if ( '' !== sp_google_analytics_url() ) {
+        sp_add_admin_page(
+            'societypress',
+            __( 'Google Analytics — SocietyPress', 'societypress' ),
+            __( 'Google Analytics', 'societypress' ),
+            'manage_options',
+            'sp-google-analytics',
+            '__return_null'
+        );
+    }
+
     sp_add_admin_page(
         'societypress',
         __( 'Organization Settings — SocietyPress', 'societypress' ),
@@ -10047,6 +10149,7 @@ function sp_get_menu_capability_map(): array {
 
         // Settings — admin-only (sp_manage_settings)
         'sp-settings-website'      => 'sp_manage_settings',
+        'sp-google-analytics'      => 'sp_manage_settings',
         // The page slug is sp-settings-organization; 'sp-settings-org' is the
         // register_setting() group name and never matched a menu item, which
         // left this screen stuck on manage_options for delegated staff.
@@ -11531,6 +11634,58 @@ add_action( 'wp_head', function () {
 
 }, 5 );
 
+
+/**
+ * Where the Settings menu's "Google Analytics" row goes, or '' when the site
+ * has no Measurement ID.
+ *
+ * WHY two shapes: Google addresses a property's reports by its numeric
+ *      Property ID. With it saved we open that property's home report; with
+ *      only the Measurement ID we open Analytics' front door, which shows
+ *      the last property the person viewed (right for a single-property
+ *      account, and still one click from the right place otherwise).
+ */
+function sp_google_analytics_url(): string {
+    $settings = sp_settings();
+    if ( empty( $settings['analytics_google_id'] ) ) {
+        return '';
+    }
+    $property = preg_replace( '/\D/', '', (string) ( $settings['analytics_property_id'] ?? '' ) );
+    return '' !== $property
+        ? 'https://analytics.google.com/analytics/web/#/p' . $property . '/reports/intelligenthome'
+        : 'https://analytics.google.com/analytics/web/';
+}
+
+// The menu row points at an admin page so it can live in the editable sidebar
+// like every other row. Arriving there forwards to Google before any output.
+add_action( 'admin_init', function () {
+    if ( 'sp-google-analytics' !== ( $_GET['page'] ?? '' ) ) {
+        return;
+    }
+    $url = sp_google_analytics_url();
+    if ( '' === $url || ! current_user_can( sp_get_menu_capability_map()['sp-google-analytics'] ?? 'manage_options' ) ) {
+        wp_safe_redirect( admin_url( 'admin.php?page=sp-settings-website' ) );
+        exit;
+    }
+    // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- fixed Google host, built above
+    wp_redirect( $url );
+    exit;
+} );
+
+// Google opens in a new tab so the admin stays where the volunteer left it.
+add_action( 'admin_footer', function () {
+    if ( '' === sp_google_analytics_url() ) {
+        return;
+    }
+    ?>
+    <script>
+    document.querySelectorAll('a[href$="page=sp-google-analytics"]').forEach(function (a) {
+        a.target = '_blank';
+        a.rel = 'noopener';
+    });
+    </script>
+    <?php
+} );
 
 // ============================================================================
 // FRONTEND: ADMIN BAR TOGGLE + LOAD DASHICONS
@@ -15766,7 +15921,7 @@ function sp_default_menu_config(): array {
               'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports', 'sp-record-check' ] ],
 
             [ 'id' => 'settings', 'label' => __( 'Settings', 'societypress' ), 'icon' => 'dashicons-admin-generic',
-              'items' => [ 'sp-settings-website', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'sp-settings-security', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
+              'items' => [ 'sp-settings-website', 'sp-google-analytics', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'sp-settings-security', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
                            // Screens that change the admin itself rather than the
                            // public site. Kept apart from the Website group so the
                            // two kinds of "appearance" never sit side by side again.
@@ -36207,6 +36362,23 @@ add_action( 'admin_init', function () {
                . esc_html__( 'Your Google Analytics 4 Measurement ID (starts with G-). Leave blank to disable tracking.', 'societypress' )
                . '</p>';
 
+            // WHY a second number: the Measurement ID only names the tracking
+            // tag. Google's report pages are addressed by the Property ID, so
+            // without it the Settings menu link can only open Analytics' front
+            // door, which shows whichever property the volunteer viewed last.
+            echo '<div class="sp-mt-8">';
+            printf(
+                '<label for="sp-analytics-property-id" class="sp-field-label">%s</label>'
+                . '<input type="text" id="sp-analytics-property-id" name="societypress_settings[analytics_property_id]" '
+                . 'value="%s" class="regular-text" inputmode="numeric" placeholder="123456789">',
+                esc_html__( 'Property ID (optional)', 'societypress' ),
+                esc_attr( $settings['analytics_property_id'] ?? '' )
+            );
+            echo '<p class="description">'
+               . esc_html__( 'Lets "Google Analytics" in the Settings menu open your reports directly. In Google Analytics, click Admin (the gear), then Property details, and copy the number shown as Property ID.', 'societypress' )
+               . '</p>';
+            echo '</div>';
+
             echo '<div class="sp-mt-8">';
             echo '<input type="hidden" name="societypress_settings[analytics_exclude_admins]" value="0">';
             printf(
@@ -38274,6 +38446,9 @@ function sp_sanitize_settings( array $input ): array {
         // Analytics — Google Analytics
         'analytics_google_id'     => fn() => preg_match( '/^(G|UA|GT)-[A-Z0-9-]+$/i', $input['analytics_google_id'] ?? '' )
                                               ? sanitize_text_field( $input['analytics_google_id'] ) : '',
+        // Digits only: it goes into the report link's path. People often copy
+        // it with the "p" Google shows in its own addresses, so that is dropped.
+        'analytics_property_id'   => fn() => preg_match( '/^p?(\d{4,15})$/i', trim( (string) ( $input['analytics_property_id'] ?? '' ) ), $m ) ? $m[1] : '',
         'analytics_exclude_admins'=> fn() => ! empty( $input['analytics_exclude_admins'] ) ? 1 : 0,
 
         // Login Notices (Privacy tab) — preserve newlines so paragraph splits
@@ -38567,7 +38742,7 @@ function sp_sanitize_settings( array $input ): array {
             'social_tiktok', 'social_x',
             'breadcrumbs_enabled', 'breadcrumb_home_label', 'breadcrumb_separator',
             'page_approval_required',
-            'analytics_google_id', 'analytics_exclude_admins',
+            'analytics_google_id', 'analytics_property_id', 'analytics_exclude_admins',
         ]);
     }
 
@@ -45861,7 +46036,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.260',
+            'version'     => '1.5.262',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45869,7 +46044,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.260',
+            'version'     => '1.5.262',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45877,7 +46052,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.260',
+            'version'     => '1.5.262',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45885,7 +46060,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.260',
+            'version'     => '1.5.262',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45893,7 +46068,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.260',
+            'version'     => '1.5.262',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -59406,7 +59581,7 @@ add_action( 'admin_init', function () {
         'end_date'             => ( ! empty( $_POST['event_end_date'] )
                                     && sanitize_text_field( wp_unslash( $_POST['event_end_date'] ) ) > sanitize_text_field( wp_unslash( $_POST['event_date'] ?? '' ) ) )
                                   ? sanitize_text_field( wp_unslash( $_POST['event_end_date'] ) ) : null,
-        'time_mode'            => 'daily' === ( $_POST['event_time_mode'] ?? '' ) ? 'daily' : 'span',
+        'day_hours'            => sp_event_day_hours_from_post(),
         'location_name'        => sanitize_text_field( wp_unslash( $_POST['event_location_name'] ?? '' ) ),
         'location_address'     => sanitize_textarea_field( wp_unslash( $_POST['event_location_address'] ?? '' ) ),
         'is_virtual'           => ! empty( $_POST['event_is_virtual'] ) ? 1 : 0,
@@ -59596,7 +59771,9 @@ add_action( 'admin_init', function () {
                 if ( ! empty( $data['end_date'] ) ) {
                     $snap_days             = (int) round( ( strtotime( $data['end_date'] ) - strtotime( $data['event_date'] ) ) / DAY_IN_SECONDS );
                     $snap_row['end_date']  = date( 'Y-m-d', strtotime( $snapped . ' +' . $snap_days . ' days' ) );
+                    $snap_row['day_hours'] = sp_event_shift_day_hours( $data['day_hours'] ?? null, $data['event_date'], $snapped );
                     $data['end_date']      = $snap_row['end_date'];
+                    $data['day_hours']     = $snap_row['day_hours'];
                 }
                 $wpdb->update( $events_table, $snap_row, [ 'id' => $event_id ] );
                 $data['event_date'] = $snapped;
@@ -59991,19 +60168,16 @@ function sp_render_event_edit_page(): void {
                     </td>
                 </tr>
 
-                <tr class="sp-event-time-mode-row">
-                    <th scope="row"><?php esc_html_e( 'The Times Mean', 'societypress' ); ?></th>
+                <tr class="sp-event-day-hours-row">
+                    <th scope="row"><?php esc_html_e( 'Hours Each Day', 'societypress' ); ?></th>
                     <td>
-                        <fieldset>
-                            <label>
-                                <input type="radio" name="event_time_mode" value="span" <?php checked( 'daily' !== $val( 'time_mode' ) ); ?>>
-                                <?php esc_html_e( 'Starts on the first day, ends on the last day (example: closed from Friday at 5 PM until Monday at 9 AM)', 'societypress' ); ?>
-                            </label><br>
-                            <label>
-                                <input type="radio" name="event_time_mode" value="daily" <?php checked( 'daily' === $val( 'time_mode' ) ); ?>>
-                                <?php esc_html_e( 'The same hours every day (example: 9 AM to 4 PM each day)', 'societypress' ); ?>
-                            </label>
-                        </fieldset>
+                        <?php
+                        // Rows are drawn by the script below from these saved
+                        // hours, so they follow the dates as they are changed.
+                        $saved_day_hours = $event && sp_event_is_multiday( $event ) ? sp_event_day_hours( $event ) : [];
+                        ?>
+                        <div id="sp-event-day-hours" data-saved="<?php echo esc_attr( wp_json_encode( (object) $saved_day_hours ) ); ?>"></div>
+                        <p class="description"><?php esc_html_e( 'Each day starts with the Start Time and End Time above. Change only the days that are different. Leave both times blank for a day that runs all day.', 'societypress' ); ?></p>
                     </td>
                 </tr>
 
@@ -61168,23 +61342,71 @@ function sp_render_event_edit_page(): void {
     (function() {
         'use strict';
 
-        // ---- Multi-day: the "times mean" choice only matters once there's a last day ----
-        var endDateInput = document.getElementById('event_end_date');
+        // ---- Multi-day: one row of hours per day ----
+        // Rows follow the dates as they change. A day the volunteer hasn't
+        // touched keeps following the main Start/End Time; a day they changed
+        // keeps its own hours.
+        var endDateInput   = document.getElementById('event_end_date');
         var startDateInput = document.getElementById('event_date');
-        var timeModeRow  = document.querySelector('.sp-event-time-mode-row');
-        if (endDateInput && timeModeRow) {
-            var syncTimeMode = function() {
-                timeModeRow.classList.toggle('sp-hidden', !endDateInput.value || (startDateInput && endDateInput.value <= startDateInput.value));
+        var mainStart      = document.getElementById('event_start_time');
+        var mainEnd        = document.getElementById('event_end_time');
+        var dayHoursBox    = document.getElementById('sp-event-day-hours');
+        var dayHoursRow    = document.querySelector('.sp-event-day-hours-row');
+        if (endDateInput && startDateInput && dayHoursBox && dayHoursRow) {
+            var dayHours = {};
+            var saved = JSON.parse(dayHoursBox.getAttribute('data-saved') || '{}');
+            Object.keys(saved).forEach(function(ymd) {
+                dayHours[ymd] = { start: (saved[ymd].start || '').slice(0, 5), end: (saved[ymd].end || '').slice(0, 5), touched: true };
+            });
+            var addDay = function(ymd) {
+                var d = new Date(ymd + 'T12:00:00Z');
+                d.setUTCDate(d.getUTCDate() + 1);
+                return d.toISOString().slice(0, 10);
             };
-            endDateInput.addEventListener('input', syncTimeMode);
-            if (startDateInput) {
-                startDateInput.addEventListener('input', function() {
-                    endDateInput.min = startDateInput.value;
-                    syncTimeMode();
+            var timeInput = function(ymd, key) {
+                var input = document.createElement('input');
+                input.type = 'time';
+                input.name = 'event_day_hours[' + ymd + '][' + key + ']';
+                input.value = dayHours[ymd][key];
+                input.className = 'sp-event-edit-slot-time';
+                input.addEventListener('input', function() {
+                    dayHours[ymd][key] = input.value;
+                    dayHours[ymd].touched = true;
                 });
+                return input;
+            };
+            var drawDays = function() {
                 endDateInput.min = startDateInput.value;
-            }
-            syncTimeMode();
+                var first = startDateInput.value, last = endDateInput.value;
+                var multi = first && last && last > first;
+                dayHoursRow.classList.toggle('sp-hidden', !multi);
+                dayHoursBox.textContent = '';
+                if (!multi) { return; }
+                var table = document.createElement('table');
+                table.className = 'sp-event-day-hours-table';
+                for (var ymd = first, guard = 0; ymd <= last && guard < 400; ymd = addDay(ymd), guard++) {
+                    if (!dayHours[ymd] || !dayHours[ymd].touched) {
+                        dayHours[ymd] = { start: mainStart ? mainStart.value : '', end: mainEnd ? mainEnd.value : '', touched: false };
+                    }
+                    var tr = document.createElement('tr');
+                    var label = document.createElement('th');
+                    label.scope = 'row';
+                    label.textContent = new Date(ymd + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+                    var from = document.createElement('td');
+                    from.appendChild(timeInput(ymd, 'start'));
+                    var dash = document.createElement('td');
+                    dash.textContent = '–';
+                    var to = document.createElement('td');
+                    to.appendChild(timeInput(ymd, 'end'));
+                    tr.append(label, from, dash, to);
+                    table.appendChild(tr);
+                }
+                dayHoursBox.appendChild(table);
+            };
+            [startDateInput, endDateInput, mainStart, mainEnd].forEach(function(el) {
+                if (el) { el.addEventListener('input', drawDays); }
+            });
+            drawDays();
         }
 
         // ---- Virtual event toggle: show/hide the meeting URL field ----
@@ -65490,7 +65712,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
     $cal_where[] = sp_event_visibility_sql( 'e' );
 
     $cal_sql = "SELECT e.id, e.title, e.slug, e.event_date, e.start_time,
-                       e.end_time, e.end_date, e.time_mode,
+                       e.end_time, e.end_date, e.day_hours,
                        e.notice_only, e.external_url,
                        c.name AS category_name, c.color AS category_color
                 FROM {$events_table} e
@@ -65506,18 +65728,15 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
         // at Dec 30 sees the library is closed that day.
         $first_ymd = max( (string) $ce->event_date, $month_start );
         $last_ymd  = min( sp_event_end_ymd( $ce ), $month_end );
-        $is_daily  = 'daily' === ( $ce->time_mode ?? 'span' );
+        $ce_days   = sp_event_day_hours( $ce );
         for ( $ymd = $first_ymd; $ymd <= $last_ymd; $ymd = date( 'Y-m-d', strtotime( $ymd . ' +1 day' ) ) ) {
             $cell = clone $ce;
-            // Span events: start time on the first day, "until" time on the
-            // last, nothing in between. Daily events: the start time each day.
-            $cell->cal_time = '';
-            if ( $is_daily || $ymd === (string) $ce->event_date ) {
-                $cell->cal_time = $ce->start_time ? sp_format_wall_clock( $ce->start_time, 'g:iA' ) : '';
-            } elseif ( $ymd === sp_event_end_ymd( $ce ) && $ce->end_time ) {
-                /* translators: %s: time a multi-day event ends on its last day */
-                $cell->cal_time = sprintf( __( 'until %s', 'societypress' ), sp_format_wall_clock( $ce->end_time, 'g:iA' ) );
-            }
+            // Each day shows its own start time, or "Until 9:00AM" on a day
+            // that only has an end time.
+            $hours          = $ce_days[ $ymd ] ?? [ 'start' => '', 'end' => '' ];
+            $cell->cal_time = '' !== $hours['start']
+                ? sp_format_wall_clock( $hours['start'], 'g:iA' )
+                : ( '' !== $hours['end'] ? sp_event_hours_label( $hours, 'g:iA' ) : '' );
             $events_by_day[ (int) substr( $ymd, 8, 2 ) ][] = $cell;
         }
     }
@@ -66869,7 +67088,18 @@ function sp_render_event_detail( string $slug, array $settings ): void {
                 <span class="sp-detail-icon">&#128197;</span>
                 <div>
                     <strong><?php echo esc_html( $date_display ); ?></strong>
-                    <?php if ( $time_display ) : ?>
+                    <?php
+                    // When the hours differ day to day, list every day instead
+                    // of the "Hours vary by day" summary.
+                    $day_hour_lines = sp_event_day_hours_lines( $event );
+                    if ( $day_hour_lines ) :
+                        foreach ( $day_hour_lines as $day_hour_line ) :
+                            ?>
+                        <br><span class="sp-detail-secondary"><?php echo esc_html( $day_hour_line ); ?></span>
+                            <?php
+                        endforeach;
+                    elseif ( $time_display ) :
+                        ?>
                         <br><span class="sp-detail-secondary"><?php echo esc_html( $time_display ); ?></span>
                     <?php endif; ?>
                 </div>
@@ -76299,7 +76529,7 @@ function sp_ajax_regenerate_occurrences(): void {
             'end_date'             => sp_event_is_multiday( $parent )
                                       ? date( 'Y-m-d', strtotime( $date . ' +' . (int) round( ( strtotime( sp_event_end_ymd( $parent ) ) - strtotime( $parent->event_date ) ) / DAY_IN_SECONDS ) . ' days' ) )
                                       : null,
-            'time_mode'            => $parent->time_mode ?? 'span',
+            'day_hours'            => sp_event_shift_day_hours( $parent->day_hours ?? null, (string) $parent->event_date, $date ),
             'start_time'           => $parent->start_time,
             'end_time'             => $parent->end_time,
             'location_name'        => $parent->location_name,
@@ -76642,7 +76872,7 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
                 // The run of days is the date itself, so it shows even when times are hidden.
                 $when_parts = sp_event_when_parts( $event, 'F j, Y' );
                 $date_str   = $when_parts['date'];
-                $time_str   = $show_time || 'span' === ( $event->time_mode ?? 'span' ) ? $when_parts['time'] : '';
+                $time_str   = $show_time ? $when_parts['time'] : '';
             } elseif ( $show_time && $event->start_time ) {
                 $time_str = sp_format_wall_clock( $event->start_time, 'g:i A' );
                 if ( $event->end_time ) {
@@ -80064,46 +80294,45 @@ function sp_ical_escape_text( string $text ): string {
 function sp_ical_build_dt_lines( object $event ): array {
     $event_date = $event->event_date; // YYYY-MM-DD
     $tz         = wp_timezone();
+    $utc        = new DateTimeZone( 'UTC' );
+    $days       = sp_event_day_hours( $event );
+    $first      = reset( $days );
+    $last_ymd   = sp_event_end_ymd( $event );
+    $last       = $days[ $last_ymd ];
+    $uniform    = 1 === count( array_unique( array_map( 'wp_json_encode', $days ) ) );
 
-    if ( ! empty( $event->start_time ) ) {
-        // Timed event — convert site-local time to UTC for the .ics
-        $start_dt = new DateTime( $event_date . ' ' . $event->start_time, $tz );
-        $start_dt->setTimezone( new DateTimeZone( 'UTC' ) );
-
-        // Span events end on their last day; daily events end on the first
-        // day and repeat (RRULE below), so calendar apps show each day's hours.
-        $is_daily = 'daily' === ( $event->time_mode ?? 'span' );
-        $end_day  = $is_daily ? $event_date : sp_event_end_ymd( $event );
-        $rrule    = '';
-        if ( $is_daily && sp_event_is_multiday( $event ) ) {
-            $day_count = (int) round( ( strtotime( sp_event_end_ymd( $event ) ) - strtotime( $event_date ) ) / DAY_IN_SECONDS ) + 1;
-            $rrule     = 'RRULE:FREQ=DAILY;COUNT=' . $day_count;
-        }
-
-        if ( ! empty( $event->end_time ) ) {
-            $end_dt = new DateTime( $end_day . ' ' . $event->end_time, $tz );
-            $end_dt->setTimezone( new DateTimeZone( 'UTC' ) );
-        } else {
-            // No end time — default to 1 hour after start
-            $end_dt = clone $start_dt;
-            $end_dt->modify( '+1 hour' );
-        }
-
+    // Same hours every day of a multi-day event: one timed event that repeats
+    // daily, so calendar apps show each day's hours.
+    if ( '' !== $first['start'] && ( $uniform || ! sp_event_is_multiday( $event ) ) ) {
+        $start_dt = new DateTime( $event_date . ' ' . $first['start'], $tz );
+        $end_dt   = '' !== $first['end'] ? new DateTime( $event_date . ' ' . $first['end'], $tz ) : ( clone $start_dt )->modify( '+1 hour' );
+        $rrule    = sp_event_is_multiday( $event ) ? 'RRULE:FREQ=DAILY;COUNT=' . count( $days ) : '';
         return [
-            'dtstart' => 'DTSTART:' . $start_dt->format( 'Ymd\THis\Z' ),
-            'dtend'   => 'DTEND:' . $end_dt->format( 'Ymd\THis\Z' ),
+            'dtstart' => 'DTSTART:' . $start_dt->setTimezone( $utc )->format( 'Ymd\THis\Z' ),
+            'dtend'   => 'DTEND:' . $end_dt->setTimezone( $utc )->format( 'Ymd\THis\Z' ),
             'rrule'   => $rrule,
         ];
     }
 
-    // All-day event — use DATE format (no time component). DTEND is the day
-    // after the last day, so a multi-day event covers its whole run.
-    $date_val = str_replace( '-', '', $event_date );
-    $next_day = date( 'Ymd', strtotime( sp_event_end_ymd( $event ) . ' +1 day' ) );
+    // Hours that differ day to day: one block from the first day's start to
+    // the last day's end (a closure from Friday 5 PM until Monday 9 AM).
+    if ( '' !== $first['start'] || '' !== $last['end'] ) {
+        $start_dt = new DateTime( $event_date . ' ' . ( '' !== $first['start'] ? $first['start'] : '00:00:00' ), $tz );
+        $end_dt   = '' !== $last['end']
+            ? new DateTime( $last_ymd . ' ' . $last['end'], $tz )
+            : new DateTime( date( 'Y-m-d', strtotime( $last_ymd . ' +1 day' ) ) . ' 00:00:00', $tz );
+        return [
+            'dtstart' => 'DTSTART:' . $start_dt->setTimezone( $utc )->format( 'Ymd\THis\Z' ),
+            'dtend'   => 'DTEND:' . $end_dt->setTimezone( $utc )->format( 'Ymd\THis\Z' ),
+            'rrule'   => '',
+        ];
+    }
 
+    // All day — DATE format. DTEND is the day after the last day (exclusive
+    // end per RFC 5545), so a multi-day event covers its whole run.
     return [
-        'dtstart' => 'DTSTART;VALUE=DATE:' . $date_val,
-        'dtend'   => 'DTEND;VALUE=DATE:' . $next_day,
+        'dtstart' => 'DTSTART;VALUE=DATE:' . str_replace( '-', '', $event_date ),
+        'dtend'   => 'DTEND;VALUE=DATE:' . date( 'Ymd', strtotime( $last_ymd . ' +1 day' ) ),
         'rrule'   => '',
     ];
 }
@@ -80385,7 +80614,7 @@ add_action( 'template_redirect', function () {
     // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $visibility_sql is static
     $events = $wpdb->get_results( $wpdb->prepare(
         "SELECT e.id, e.title, e.slug, e.description, e.event_date,
-                e.start_time, e.end_time, e.end_date, e.time_mode, e.location_name, e.location_address,
+                e.start_time, e.end_time, e.end_date, e.day_hours, e.location_name, e.location_address,
                 e.is_virtual, e.virtual_url, e.external_url
          FROM {$prefix}events e
          WHERE e.status != 'cancelled'
@@ -155114,7 +155343,7 @@ function sp_ai_upcoming_events( int $limit = 6 ): string {
     $where = "WHERE status = 'scheduled' AND COALESCE(end_date, event_date) >= %s AND " . sp_event_visibility_sql( '' );
 
     $events = $wpdb->get_results( $wpdb->prepare(
-        "SELECT title, slug, event_date, start_time, end_time, end_date, time_mode, location_name
+        "SELECT title, slug, event_date, start_time, end_time, end_date, day_hours, location_name
            FROM {$wpdb->prefix}sp_events
           {$where}
        ORDER BY event_date ASC, start_time ASC

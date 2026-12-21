@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.262] — 2026-12-21
+
+### Changed
+- Each day of a multi-day event can now have its own hours. Once you fill in Last Day, the event form lists every day of the event. Each day starts with the event's Start Time and End Time, so you only change the days that are different. A day with both times blank runs all day. This replaces the "The Times Mean" choice from 1.5.260.
+- The event page lists each day's hours when they differ. Lists, widgets and emails say "Hours vary by day", and the monthly calendar shows each day's own start time.
+
+## [1.5.261] — 2026-12-21
+
+### Added
+- Settings now has a "Google Analytics" menu choice. It opens your society's Google Analytics reports in a new tab, and it appears once a Measurement ID is saved on Site Basics.
+- Site Basics has a new optional "Property ID" box under the Measurement ID. With it filled in, the menu choice opens your property's reports directly. Without it, the menu choice opens the Google Analytics home page. The hint under the box says where Google shows the number.
+
 ## [1.5.260] — 2026-12-20
 
 ### Added

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.259
+ * Version:     1.5.260
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.259' );
+define( 'SOCIETYPRESS_VERSION', '1.5.260' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1266,6 +1266,8 @@ function sp_create_tables(): void {
         event_date            DATE                NOT NULL,
         start_time            TIME                NULL,
         end_time              TIME                NULL,
+        end_date              DATE                NULL,
+        time_mode             VARCHAR(10)         NOT NULL DEFAULT 'span',
         location_name         VARCHAR(255)        NULL,
         location_address      VARCHAR(500)        NULL,
         is_virtual            TINYINT(1)          NOT NULL DEFAULT 0,
@@ -8154,6 +8156,97 @@ function sp_user_can_view_event( object $event, ?int $user_id = null ): bool {
         return in_array( $committee_id, sp_user_committee_ids( $user_id ), true );
     }
     return false;
+}
+
+// ============================================================================
+// MULTI-DAY EVENTS
+// ============================================================================
+//
+// WHY: A library closed for renovations, or a two-day seminar, covers several
+//      days. end_date is NULL for ordinary one-day events, so every existing
+//      event keeps working untouched. time_mode says what the times mean:
+//        'span'  — start time on the first day, end time on the last day
+//                  (closed Dec 26 at 5 PM until Jan 4 at 9 AM)
+//        'daily' — the same hours on every day (9 to 4 each day)
+
+/**
+ * The last day an event covers, as Y-m-d.
+ */
+function sp_event_end_ymd( object $event ): string {
+    $end = (string) ( $event->end_date ?? '' );
+    return ( '' !== $end && $end > (string) $event->event_date ) ? $end : (string) $event->event_date;
+}
+
+/**
+ * Whether an event covers more than one day.
+ */
+function sp_event_is_multiday( object $event ): bool {
+    return sp_event_end_ymd( $event ) !== (string) $event->event_date;
+}
+
+/**
+ * SQL for an event's last day. Upcoming lists compare against this so a
+ * closure already in progress keeps showing until it is over.
+ */
+function sp_event_last_day_sql( string $alias = 'e' ): string {
+    $p = '' !== $alias ? $alias . '.' : '';
+    return "COALESCE({$p}end_date, {$p}event_date)";
+}
+
+/**
+ * Two display lines for an event's date and time: [ 'date' => …, 'time' => … ].
+ *
+ * WHY one helper: the event page, lists, widgets and emails must all describe
+ *      a multi-day event the same way, in words a reader can't misread.
+ */
+function sp_event_when_parts( object $event, string $date_format = 'l, F j, Y', string $time_format = 'g:i A' ): array {
+    $start_ymd = (string) $event->event_date;
+    $end_ymd   = sp_event_end_ymd( $event );
+    $start_t   = ! empty( $event->start_time ) ? sp_format_wall_clock( (string) $event->start_time, $time_format ) : '';
+    $end_t     = ! empty( $event->end_time ) ? sp_format_wall_clock( (string) $event->end_time, $time_format ) : '';
+    $start_d   = sp_format_wall_clock( $start_ymd . ' 12:00:00', $date_format );
+
+    if ( $end_ymd === $start_ymd ) {
+        $time = $start_t;
+        if ( $start_t && $end_t ) {
+            $time .= ' – ' . $end_t;
+        }
+        return [ 'date' => $start_d, 'time' => $time ];
+    }
+
+    $end_d = sp_format_wall_clock( $end_ymd . ' 12:00:00', $date_format );
+
+    if ( 'daily' === ( $event->time_mode ?? 'span' ) || ( ! $start_t && ! $end_t ) ) {
+        $time = '';
+        if ( $start_t && $end_t ) {
+            /* translators: %1$s: start time, %2$s: end time */
+            $time = sprintf( __( '%1$s – %2$s each day', 'societypress' ), $start_t, $end_t );
+        } elseif ( $start_t ) {
+            /* translators: %s: start time */
+            $time = sprintf( __( 'Starts at %s each day', 'societypress' ), $start_t );
+        }
+        return [ 'date' => $start_d . ' – ' . $end_d, 'time' => $time ];
+    }
+
+    return [
+        /* translators: %s: first day, with its start time when one is set */
+        'date' => sprintf( __( 'From %s', 'societypress' ), $start_t ? sprintf( __( '%1$s at %2$s', 'societypress' ), $start_d, $start_t ) : $start_d ),
+        /* translators: %s: last day, with its end time when one is set */
+        'time' => sprintf( __( 'until %s', 'societypress' ), $end_t ? sprintf( __( '%1$s at %2$s', 'societypress' ), $end_d, $end_t ) : $end_d ),
+    ];
+}
+
+/**
+ * The same as sp_event_when_parts(), on one line.
+ */
+function sp_event_when_text( object $event, string $date_format = 'l, F j, Y', string $time_format = 'g:i A' ): string {
+    $parts = sp_event_when_parts( $event, $date_format, $time_format );
+    if ( '' === $parts['time'] ) {
+        return $parts['date'];
+    }
+    return sp_event_is_multiday( $event ) && 'daily' !== ( $event->time_mode ?? 'span' )
+        ? $parts['date'] . ' ' . $parts['time']
+        : $parts['date'] . ', ' . $parts['time'];
 }
 
 function sp_event_visibility_sql( string $alias = 'e', ?int $user_id = null ): string {
@@ -18034,7 +18127,7 @@ function sp_render_chair_dashboard_widget(): void {
              FROM {$wpdb->prefix}sp_events
              WHERE committee_id = %d
                AND status = 'scheduled'
-               AND event_date >= %s
+               AND COALESCE(end_date, event_date) >= %s
              ORDER BY event_date ASC, start_time ASC
              LIMIT 6",
             $c->id, $today
@@ -18881,7 +18974,7 @@ function sp_get_dashboard_tiles(): array {
                 $in = implode( ',', array_map( 'intval', $ids ) );
                 return (int) $wpdb->get_var( $wpdb->prepare(
                     "SELECT COUNT(*) FROM {$prefix}events
-                      WHERE committee_id IN ({$in}) AND status = 'scheduled' AND event_date >= %s",
+                      WHERE committee_id IN ({$in}) AND status = 'scheduled' AND COALESCE(end_date, event_date) >= %s",
                     $today
                 ) );
             },
@@ -19056,7 +19149,7 @@ function sp_get_dashboard_tiles(): array {
             'capability' => 'sp_manage_events',
             'url'        => static fn() => admin_url( 'admin.php?page=sp-events' ),
             'value'      => static fn() => $count(
-                "SELECT COUNT(*) FROM {$prefix}events WHERE event_date >= %s AND status = 'scheduled'", $today
+                "SELECT COUNT(*) FROM {$prefix}events WHERE COALESCE(end_date, event_date) >= %s AND status = 'scheduled'", $today
             ),
         ],
         'event_registrations' => [
@@ -20057,7 +20150,7 @@ function sp_render_dashboard_page_legacy(): void {
     $upcoming_events = $wpdb->get_results( $wpdb->prepare(
         "SELECT id, title, slug, event_date, start_time, location_name
          FROM {$prefix}events
-         WHERE event_date >= %s AND status = 'scheduled'
+         WHERE COALESCE(end_date, event_date) >= %s AND status = 'scheduled'
          ORDER BY event_date ASC, start_time ASC
          LIMIT 5",
         $today
@@ -27371,7 +27464,7 @@ function sp_render_chair_page(): void {
         "SELECT COUNT(*) FROM {$prefix}events
          WHERE committee_id IN ({$id_list})
            AND status = 'scheduled'
-           AND event_date >= %s",
+           AND COALESCE(end_date, event_date) >= %s",
         $today
     ) );
 
@@ -27412,7 +27505,7 @@ function sp_render_chair_page(): void {
          LEFT JOIN {$prefix}committees c ON c.id = e.committee_id
          WHERE e.committee_id IN ({$id_list})
            AND e.status = 'scheduled'
-           AND e.event_date >= %s
+           AND COALESCE(e.end_date, e.event_date) >= %s
          ORDER BY e.event_date ASC, e.start_time ASC
          LIMIT 5",
         $today
@@ -45768,7 +45861,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.259',
+            'version'     => '1.5.260',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -45776,7 +45869,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.259',
+            'version'     => '1.5.260',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -45784,7 +45877,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.259',
+            'version'     => '1.5.260',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -45792,7 +45885,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.259',
+            'version'     => '1.5.260',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -45800,7 +45893,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.259',
+            'version'     => '1.5.260',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -58667,15 +58760,11 @@ class SP_Events_List_Table extends WP_List_Table {
      *      Harold sees everywhere else on the site.
      */
     protected function column_event_date( $item ): string {
-        $date = sp_format_wall_clock( $item->event_date, get_option( 'date_format', 'F j, Y' ) );
-        $output = '<strong>' . esc_html( $date ) . '</strong>';
+        $parts  = sp_event_when_parts( $item, get_option( 'date_format', 'F j, Y' ), get_option( 'time_format', 'g:i A' ) );
+        $output = '<strong>' . esc_html( $parts['date'] ) . '</strong>';
 
-        if ( ! empty( $item->start_time ) ) {
-            $time_str = sp_format_wall_clock( $item->start_time, get_option( 'time_format', 'g:i A' ) );
-            if ( ! empty( $item->end_time ) ) {
-                $time_str .= ' – ' . sp_format_wall_clock( $item->end_time, get_option( 'time_format', 'g:i A' ) );
-            }
-            $output .= '<br><span class="sp-text-muted">' . esc_html( $time_str ) . '</span>';
+        if ( '' !== $parts['time'] ) {
+            $output .= '<br><span class="sp-text-muted">' . esc_html( $parts['time'] ) . '</span>';
         }
 
         return $output;
@@ -58877,10 +58966,10 @@ class SP_Events_List_Table extends WP_List_Table {
         // Timeframe filter (defaults to upcoming)
         $timeframe = $_GET['event_timeframe'] ?? 'upcoming';
         if ( $timeframe === 'upcoming' ) {
-            $where[]  = "e.event_date >= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s";
             $values[] = current_time( 'Y-m-d' );
         } elseif ( $timeframe === 'past' ) {
-            $where[]  = "e.event_date < %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) < %s";
             $values[] = current_time( 'Y-m-d' );
         }
         // 'all' — no date filter
@@ -59312,6 +59401,12 @@ add_action( 'admin_init', function () {
         'event_date'           => sanitize_text_field( wp_unslash( $_POST['event_date'] ?? '' ) ),
         'start_time'           => ! empty( $_POST['event_start_time'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_time'] ) ) : null,
         'end_time'             => ! empty( $_POST['event_end_time'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_time'] ) ) : null,
+        // An end date on or before the start date means a one-day event.
+        // Stored as NULL so ordinary events never carry a second date.
+        'end_date'             => ( ! empty( $_POST['event_end_date'] )
+                                    && sanitize_text_field( wp_unslash( $_POST['event_end_date'] ) ) > sanitize_text_field( wp_unslash( $_POST['event_date'] ?? '' ) ) )
+                                  ? sanitize_text_field( wp_unslash( $_POST['event_end_date'] ) ) : null,
+        'time_mode'            => 'daily' === ( $_POST['event_time_mode'] ?? '' ) ? 'daily' : 'span',
         'location_name'        => sanitize_text_field( wp_unslash( $_POST['event_location_name'] ?? '' ) ),
         'location_address'     => sanitize_textarea_field( wp_unslash( $_POST['event_location_address'] ?? '' ) ),
         'is_virtual'           => ! empty( $_POST['event_is_virtual'] ) ? 1 : 0,
@@ -59496,7 +59591,14 @@ add_action( 'admin_init', function () {
             // the two can never disagree.
             $snapped = sp_recurrence_first_date( $rule, $data['event_date'] );
             if ( $snapped !== $data['event_date'] ) {
-                $wpdb->update( $events_table, [ 'event_date' => $snapped ], [ 'id' => $event_id ] );
+                $snap_row = [ 'event_date' => $snapped ];
+                // A multi-day event keeps its length when the series moves its first day.
+                if ( ! empty( $data['end_date'] ) ) {
+                    $snap_days             = (int) round( ( strtotime( $data['end_date'] ) - strtotime( $data['event_date'] ) ) / DAY_IN_SECONDS );
+                    $snap_row['end_date']  = date( 'Y-m-d', strtotime( $snapped . ' +' . $snap_days . ' days' ) );
+                    $data['end_date']      = $snap_row['end_date'];
+                }
+                $wpdb->update( $events_table, $snap_row, [ 'id' => $event_id ] );
                 $data['event_date'] = $snapped;
                 $event_date_ts      = strtotime( $snapped );
             }
@@ -59877,6 +59979,31 @@ function sp_render_event_edit_page(): void {
                     <td>
                         <input type="time" id="event_end_time" name="event_end_time"
                                value="<?php echo esc_attr( $val( 'end_time' ) ); ?>">
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row"><label for="event_end_date"><?php esc_html_e( 'Last Day', 'societypress' ); ?></label></th>
+                    <td>
+                        <input type="date" id="event_end_date" name="event_end_date"
+                               value="<?php echo esc_attr( $val( 'end_date' ) ); ?>">
+                        <p class="description"><?php esc_html_e( 'Only for events that run more than one day, such as a two-day seminar or the library closed for renovations. Leave blank for a one-day event.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+
+                <tr class="sp-event-time-mode-row">
+                    <th scope="row"><?php esc_html_e( 'The Times Mean', 'societypress' ); ?></th>
+                    <td>
+                        <fieldset>
+                            <label>
+                                <input type="radio" name="event_time_mode" value="span" <?php checked( 'daily' !== $val( 'time_mode' ) ); ?>>
+                                <?php esc_html_e( 'Starts on the first day, ends on the last day (example: closed from Friday at 5 PM until Monday at 9 AM)', 'societypress' ); ?>
+                            </label><br>
+                            <label>
+                                <input type="radio" name="event_time_mode" value="daily" <?php checked( 'daily' === $val( 'time_mode' ) ); ?>>
+                                <?php esc_html_e( 'The same hours every day (example: 9 AM to 4 PM each day)', 'societypress' ); ?>
+                            </label>
+                        </fieldset>
                     </td>
                 </tr>
 
@@ -61040,6 +61167,25 @@ function sp_render_event_edit_page(): void {
     <script>
     (function() {
         'use strict';
+
+        // ---- Multi-day: the "times mean" choice only matters once there's a last day ----
+        var endDateInput = document.getElementById('event_end_date');
+        var startDateInput = document.getElementById('event_date');
+        var timeModeRow  = document.querySelector('.sp-event-time-mode-row');
+        if (endDateInput && timeModeRow) {
+            var syncTimeMode = function() {
+                timeModeRow.classList.toggle('sp-hidden', !endDateInput.value || (startDateInput && endDateInput.value <= startDateInput.value));
+            };
+            endDateInput.addEventListener('input', syncTimeMode);
+            if (startDateInput) {
+                startDateInput.addEventListener('input', function() {
+                    endDateInput.min = startDateInput.value;
+                    syncTimeMode();
+                });
+                endDateInput.min = startDateInput.value;
+            }
+            syncTimeMode();
+        }
 
         // ---- Virtual event toggle: show/hide the meeting URL field ----
         var virtualCheckbox = document.getElementById('event_is_virtual');
@@ -65333,7 +65479,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
     $month_start = sprintf( '%04d-%02d-01', $cal_year, $cal_mon );
     $month_end   = sprintf( '%04d-%02d-%02d', $cal_year, $cal_mon, $days_in );
 
-    $cal_where  = [ "e.status != 'cancelled'", "e.event_date >= %s", "e.event_date <= %s" ];
+    $cal_where  = [ "e.status != 'cancelled'", "COALESCE(e.end_date, e.event_date) >= %s", "e.event_date <= %s" ];
     $cal_params = [ $month_start, $month_end ];
 
     if ( $category_id > 0 ) {
@@ -65344,6 +65490,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
     $cal_where[] = sp_event_visibility_sql( 'e' );
 
     $cal_sql = "SELECT e.id, e.title, e.slug, e.event_date, e.start_time,
+                       e.end_time, e.end_date, e.time_mode,
                        e.notice_only, e.external_url,
                        c.name AS category_name, c.color AS category_color
                 FROM {$events_table} e
@@ -65355,8 +65502,24 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
     // ---- Build day → events lookup ----
     $events_by_day = [];
     foreach ( $cal_events as $ce ) {
-        $day = (int) substr( $ce->event_date, 8, 2 );
-        $events_by_day[ $day ][] = $ce;
+        // A multi-day event appears in every day it covers, so someone looking
+        // at Dec 30 sees the library is closed that day.
+        $first_ymd = max( (string) $ce->event_date, $month_start );
+        $last_ymd  = min( sp_event_end_ymd( $ce ), $month_end );
+        $is_daily  = 'daily' === ( $ce->time_mode ?? 'span' );
+        for ( $ymd = $first_ymd; $ymd <= $last_ymd; $ymd = date( 'Y-m-d', strtotime( $ymd . ' +1 day' ) ) ) {
+            $cell = clone $ce;
+            // Span events: start time on the first day, "until" time on the
+            // last, nothing in between. Daily events: the start time each day.
+            $cell->cal_time = '';
+            if ( $is_daily || $ymd === (string) $ce->event_date ) {
+                $cell->cal_time = $ce->start_time ? sp_format_wall_clock( $ce->start_time, 'g:iA' ) : '';
+            } elseif ( $ymd === sp_event_end_ymd( $ce ) && $ce->end_time ) {
+                /* translators: %s: time a multi-day event ends on its last day */
+                $cell->cal_time = sprintf( __( 'until %s', 'societypress' ), sp_format_wall_clock( $ce->end_time, 'g:iA' ) );
+            }
+            $events_by_day[ (int) substr( $ymd, 8, 2 ) ][] = $cell;
+        }
     }
 
     $today_str = current_time( 'Y-m-d' );
@@ -65518,8 +65681,8 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                                    style="background: <?php echo esc_attr( $color ); ?>;"
                                    title="<?php echo esc_attr( $ce->title ); ?>"<?php echo $link_target; ?>>
                                     <span class="sp-cal-event-title"><?php echo esc_html( $ce->title ); ?><?php if ( $is_external ) { echo ' <span aria-hidden="true">&#8599;</span><span class="screen-reader-text">' . esc_html__( '(opens in new tab)', 'societypress' ) . '</span>'; } ?></span>
-                                    <?php if ( $ce->start_time ) : ?>
-                                        <span class="sp-cal-event-time"><?php echo esc_html( sp_format_wall_clock( $ce->start_time, 'g:iA' ) ); ?></span>
+                                    <?php if ( $ce->cal_time ) : ?>
+                                        <span class="sp-cal-event-time"><?php echo esc_html( $ce->cal_time ); ?></span>
                                     <?php endif; ?>
                                 </a>
                                 <?php else : ?>
@@ -65527,8 +65690,8 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                                       style="background: <?php echo esc_attr( $color ); ?>;"
                                       title="<?php echo esc_attr( $ce->title ); ?>">
                                     <span class="sp-cal-event-title"><?php echo esc_html( $ce->title ); ?></span>
-                                    <?php if ( $ce->start_time ) : ?>
-                                        <span class="sp-cal-event-time"><?php echo esc_html( sp_format_wall_clock( $ce->start_time, 'g:iA' ) ); ?></span>
+                                    <?php if ( $ce->cal_time ) : ?>
+                                        <span class="sp-cal-event-time"><?php echo esc_html( $ce->cal_time ); ?></span>
                                     <?php endif; ?>
                                 </span>
                                 <?php endif; ?>
@@ -65922,31 +66085,31 @@ function sp_render_events_listing( array $settings ): void {
     $today = current_time( 'Y-m-d' );
     switch ( $timeframe ) {
         case '30days':
-            $where[]  = "e.event_date >= %s AND e.event_date <= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s AND e.event_date <= %s";
             $params[] = $today;
             $params[] = wp_date( 'Y-m-d', strtotime( '+30 days' ) );
             break;
         case '3months':
-            $where[]  = "e.event_date >= %s AND e.event_date <= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s AND e.event_date <= %s";
             $params[] = $today;
             $params[] = wp_date( 'Y-m-d', strtotime( '+3 months' ) );
             break;
         case '6months':
-            $where[]  = "e.event_date >= %s AND e.event_date <= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s AND e.event_date <= %s";
             $params[] = $today;
             $params[] = wp_date( 'Y-m-d', strtotime( '+6 months' ) );
             break;
         case '12months':
-            $where[]  = "e.event_date >= %s AND e.event_date <= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s AND e.event_date <= %s";
             $params[] = $today;
             $params[] = wp_date( 'Y-m-d', strtotime( '+12 months' ) );
             break;
         case 'all':
-            $where[]  = "e.event_date >= %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) >= %s";
             $params[] = $today;
             break;
         case 'past':
-            $where[]  = "e.event_date < %s";
+            $where[]  = "COALESCE(e.end_date, e.event_date) < %s";
             $params[] = $today;
             break;
     }
@@ -66163,14 +66326,11 @@ function sp_render_events_listing( array $settings ): void {
                 $day_name   = sp_format_wall_clock( $ev->event_date, 'D' );
                 $month_name = sp_format_wall_clock( $ev->event_date, 'M' );
 
-                // Build time string
-                $time_str = '';
-                if ( ! empty( $ev->start_time ) ) {
-                    $time_str = sp_format_wall_clock( $ev->start_time, 'g:i A' );
-                    if ( ! empty( $ev->end_time ) ) {
-                        $time_str .= ' – ' . sp_format_wall_clock( $ev->end_time, 'g:i A' );
-                    }
-                }
+                // Build time string. The date box shows the first day, so a
+                // multi-day event spells out its whole run here.
+                $time_str = sp_event_is_multiday( $ev )
+                    ? sp_event_when_text( $ev, 'D, M j', 'g:i A' )
+                    : sp_event_when_parts( $ev )['time'];
 
                 // Location string
                 $location = '';
@@ -66406,14 +66566,9 @@ function sp_render_event_detail( string $slug, array $settings ): void {
     // to the external event page. We don't redirect because showing the title,
     // date, and description is useful context — the user can click through when ready.
     if ( ! empty( $event->external_url ) ) {
-        $ext_date_display = sp_format_wall_clock( $event->event_date, 'l, F j, Y' );
-        $ext_time_display = '';
-        if ( ! empty( $event->start_time ) ) {
-            $ext_time_display = sp_format_wall_clock( $event->start_time, 'g:i A' );
-            if ( ! empty( $event->end_time ) ) {
-                $ext_time_display .= ' – ' . sp_format_wall_clock( $event->end_time, 'g:i A' );
-            }
-        }
+        $ext_when_parts   = sp_event_when_parts( $event );
+        $ext_date_display = $ext_when_parts['date'];
+        $ext_time_display = $ext_when_parts['time'];
         ?>
         <div class="sp-event-back">
             <a href="<?php echo esc_url( get_permalink() ); ?>">&larr; <?php esc_html_e( 'Back to Events', 'societypress' ); ?></a>
@@ -66472,7 +66627,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
     if ( ! empty( $event->notice_only ) ) {
         echo '<div class="sp-event-not-found">';
         echo '<h2>' . esc_html( $event->title ) . '</h2>';
-        echo '<p>' . esc_html( sp_format_wall_clock( $event->event_date, 'l, F j, Y' ) ) . '</p>';
+        echo '<p>' . esc_html( sp_event_when_text( $event ) ) . '</p>';
         echo '<p>' . esc_html__( 'This is a calendar notice — no additional details or registration are available.', 'societypress' ) . '</p>';
         echo '<p><a href="' . esc_url( get_permalink() ) . '">&larr; ' . esc_html__( 'Back to Events', 'societypress' ) . '</a></p>';
         echo '</div>';
@@ -66619,18 +66774,11 @@ function sp_render_event_detail( string $slug, array $settings ): void {
         $image_url = wp_get_attachment_image_url( $event->image_id, 'large' );
     }
 
-    // Format date
-    $date_ts      = strtotime( $event->event_date );
-    $date_display = date_i18n( 'l, F j, Y', $date_ts ); // e.g., "Saturday, March 14, 2026"
-
-    // Format time
-    $time_display = '';
-    if ( ! empty( $event->start_time ) ) {
-        $time_display = sp_format_wall_clock( $event->start_time, 'g:i A' );
-        if ( ! empty( $event->end_time ) ) {
-            $time_display .= ' – ' . sp_format_wall_clock( $event->end_time, 'g:i A' );
-        }
-    }
+    // Date on the first line, time on the second; multi-day events read
+    // "From … / until …" or "… – … / 9:00 AM – 4:00 PM each day".
+    $when_parts   = sp_event_when_parts( $event );
+    $date_display = $when_parts['date'];
+    $time_display = $when_parts['time'];
 
     // Build slot display data for the detail page
     // WHY: When an event has slots, we show them instead of (or alongside) the
@@ -74388,15 +74536,10 @@ add_action( 'wp_login', function ( $user_login, $user ) {
  * @return string HTML for the event details block.
  */
 function sp_email_event_details_block( object $event ): string {
-    $date_str = sp_format_wall_clock( $event->event_date, 'l, F j, Y' );
-
-    $time_str = '';
-    if ( $event->start_time ) {
-        $time_str = sp_format_wall_clock( $event->start_time, 'g:i A' );
-        if ( $event->end_time ) {
-            $time_str .= ' – ' . sp_format_wall_clock( $event->end_time, 'g:i A' );
-        }
-    }
+    // Registration emails describe the event's whole run, multi-day or not.
+    $when_parts = sp_event_when_parts( $event );
+    $date_str   = $when_parts['date'];
+    $time_str   = $when_parts['time'];
 
     $html = '<div style="background: #f6f7f7; border: 1px solid #e0e0e0; border-radius: 6px; padding: 16px; margin: 16px 0;">';
     $html .= '<p style="margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #1d2327;">' . esc_html( $event->title ) . '</p>';
@@ -76152,6 +76295,11 @@ function sp_ajax_regenerate_occurrences(): void {
             'category_id'          => $parent->category_id,
             'status'               => 'scheduled',
             'event_date'           => $date,
+            // Each repeat runs as many days as the original does.
+            'end_date'             => sp_event_is_multiday( $parent )
+                                      ? date( 'Y-m-d', strtotime( $date . ' +' . (int) round( ( strtotime( sp_event_end_ymd( $parent ) ) - strtotime( $parent->event_date ) ) / DAY_IN_SECONDS ) . ' days' ) )
+                                      : null,
+            'time_mode'            => $parent->time_mode ?? 'span',
             'start_time'           => $parent->start_time,
             'end_time'             => $parent->end_time,
             'location_name'        => $parent->location_name,
@@ -76424,7 +76572,7 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
     $window_days   = (int) ( $s['window_days'] ?? 0 );
 
     // Build the query — future, scheduled events the current viewer can see.
-    $where  = "WHERE e.event_date >= CURDATE() AND e.status = 'scheduled' AND " . sp_event_visibility_sql( 'e' );
+    $where  = "WHERE COALESCE(e.end_date, e.event_date) >= CURDATE() AND e.status = 'scheduled' AND " . sp_event_visibility_sql( 'e' );
     $params = [];
 
     // Upper date bound — when a window is set, list every event within it.
@@ -76490,7 +76638,12 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
             // any zone west of UTC (e.g. Oct 17 shows as Oct 16 in Central).
             $date_str   = sp_format_wall_clock( $event->event_date, 'F j, Y' );
             $time_str   = '';
-            if ( $show_time && $event->start_time ) {
+            if ( sp_event_is_multiday( $event ) ) {
+                // The run of days is the date itself, so it shows even when times are hidden.
+                $when_parts = sp_event_when_parts( $event, 'F j, Y' );
+                $date_str   = $when_parts['date'];
+                $time_str   = $show_time || 'span' === ( $event->time_mode ?? 'span' ) ? $when_parts['time'] : '';
+            } elseif ( $show_time && $event->start_time ) {
                 $time_str = sp_format_wall_clock( $event->start_time, 'g:i A' );
                 if ( $event->end_time ) {
                     $time_str .= ' – ' . sp_format_wall_clock( $event->end_time, 'g:i A' );
@@ -76585,7 +76738,10 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
             echo '</h4>';
 
             $meta_parts = [];
-            if ( $show_time && $event->start_time ) {
+            if ( sp_event_is_multiday( $event ) ) {
+                // The date block shows only the first day; spell out the run.
+                $meta_parts[] = '<span><span aria-hidden="true">📅</span> ' . esc_html( sp_event_when_text( $event, 'D, M j', 'g:i A' ) ) . '</span>';
+            } elseif ( $show_time && $event->start_time ) {
                 $time_str = sp_format_wall_clock( $event->start_time, 'g:i A' );
                 if ( $event->end_time ) {
                     $time_str .= ' – ' . sp_format_wall_clock( $event->end_time, 'g:i A' );
@@ -76595,7 +76751,7 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
             if ( $show_location && $event->location_name ) {
                 $meta_parts[] = '<span><span aria-hidden="true">📍</span> ' . esc_html( $event->location_name ) . '</span>';
             }
-            if ( ! $show_date ) {
+            if ( ! $show_date && ! sp_event_is_multiday( $event ) ) {
                 $meta_parts[] = '<span>📅 ' . esc_html( $full_date ) . '</span>';
             }
             if ( ! empty( $meta_parts ) ) {
@@ -79914,8 +80070,18 @@ function sp_ical_build_dt_lines( object $event ): array {
         $start_dt = new DateTime( $event_date . ' ' . $event->start_time, $tz );
         $start_dt->setTimezone( new DateTimeZone( 'UTC' ) );
 
+        // Span events end on their last day; daily events end on the first
+        // day and repeat (RRULE below), so calendar apps show each day's hours.
+        $is_daily = 'daily' === ( $event->time_mode ?? 'span' );
+        $end_day  = $is_daily ? $event_date : sp_event_end_ymd( $event );
+        $rrule    = '';
+        if ( $is_daily && sp_event_is_multiday( $event ) ) {
+            $day_count = (int) round( ( strtotime( sp_event_end_ymd( $event ) ) - strtotime( $event_date ) ) / DAY_IN_SECONDS ) + 1;
+            $rrule     = 'RRULE:FREQ=DAILY;COUNT=' . $day_count;
+        }
+
         if ( ! empty( $event->end_time ) ) {
-            $end_dt = new DateTime( $event_date . ' ' . $event->end_time, $tz );
+            $end_dt = new DateTime( $end_day . ' ' . $event->end_time, $tz );
             $end_dt->setTimezone( new DateTimeZone( 'UTC' ) );
         } else {
             // No end time — default to 1 hour after start
@@ -79926,16 +80092,19 @@ function sp_ical_build_dt_lines( object $event ): array {
         return [
             'dtstart' => 'DTSTART:' . $start_dt->format( 'Ymd\THis\Z' ),
             'dtend'   => 'DTEND:' . $end_dt->format( 'Ymd\THis\Z' ),
+            'rrule'   => $rrule,
         ];
     }
 
-    // All-day event — use DATE format (no time component)
+    // All-day event — use DATE format (no time component). DTEND is the day
+    // after the last day, so a multi-day event covers its whole run.
     $date_val = str_replace( '-', '', $event_date );
-    $next_day = date( 'Ymd', strtotime( $event_date . ' +1 day' ) );
+    $next_day = date( 'Ymd', strtotime( sp_event_end_ymd( $event ) . ' +1 day' ) );
 
     return [
         'dtstart' => 'DTSTART;VALUE=DATE:' . $date_val,
         'dtend'   => 'DTEND;VALUE=DATE:' . $next_day,
+        'rrule'   => '',
     ];
 }
 
@@ -80065,6 +80234,7 @@ add_action( 'template_redirect', function () {
         'DTSTAMP:' . $dtstamp,
         sp_ical_fold_line( $dt['dtstart'] ),
         sp_ical_fold_line( $dt['dtend'] ),
+        ...( $dt['rrule'] ? [ $dt['rrule'] ] : [] ),
         sp_ical_fold_line( 'SUMMARY:' . sp_ical_escape_text( $event->title ) ),
     ];
 
@@ -80215,12 +80385,12 @@ add_action( 'template_redirect', function () {
     // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $visibility_sql is static
     $events = $wpdb->get_results( $wpdb->prepare(
         "SELECT e.id, e.title, e.slug, e.description, e.event_date,
-                e.start_time, e.end_time, e.location_name, e.location_address,
+                e.start_time, e.end_time, e.end_date, e.time_mode, e.location_name, e.location_address,
                 e.is_virtual, e.virtual_url, e.external_url
          FROM {$prefix}events e
          WHERE e.status != 'cancelled'
          AND (e.notice_only = 0 OR e.notice_only IS NULL)
-         AND e.event_date >= %s
+         AND COALESCE(e.end_date, e.event_date) >= %s
          AND e.event_date <= %s
          {$visibility_sql}
          ORDER BY e.event_date ASC",
@@ -80267,6 +80437,9 @@ add_action( 'template_redirect', function () {
         $output .= "DTSTAMP:" . gmdate( 'Ymd\THis\Z' ) . "\r\n";
         $output .= sp_ical_fold_line( $dt['dtstart'] ) . "\r\n";
         $output .= sp_ical_fold_line( $dt['dtend'] ) . "\r\n";
+        if ( $dt['rrule'] ) {
+            $output .= $dt['rrule'] . "\r\n";
+        }
         $output .= sp_ical_fold_line( "SUMMARY:" . sp_ical_escape_text( $event->title ) ) . "\r\n";
 
         if ( $location ) {
@@ -99037,7 +99210,7 @@ function sp_blast_site_items( string $kind, string $search, int $only = 0 ): arr
         // can see them: the email goes to people outside that committee.
         $rows = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM {$p}events
-             WHERE event_date >= %s AND status = 'scheduled' AND visibility IN ('public','members_only')"
+             WHERE COALESCE(end_date, event_date) >= %s AND status = 'scheduled' AND visibility IN ('public','members_only')"
              . ( $match ? " AND {$match}" : '' ) . '
              ORDER BY event_date, start_time LIMIT 50',
             $today
@@ -124666,12 +124839,25 @@ function sp_parse_ical_feed( string $ical_content ): array {
         // ---- Parse DTEND (optional — falls back to DTSTART) ----
         $dt_end = sp_ical_parse_datetime( $props['DTEND'] ?? null, $site_tz );
 
+        // An all-day DTEND is the day after the last day (RFC 5545), so step
+        // back one. Anything ending on a later day becomes a multi-day event.
+        $end_date = null;
+        if ( $dt_end ) {
+            $last_day = null === $dt_end['time']
+                ? date( 'Y-m-d', strtotime( $dt_end['date'] . ' -1 day' ) )
+                : $dt_end['date'];
+            if ( $last_day > $dt_start['date'] ) {
+                $end_date = $last_day;
+            }
+        }
+
         // Build the event data array
         $event_data = [
             'uid'         => $uid,
             'title'       => $title,
             'description' => $description,
             'event_date'  => $dt_start['date'],
+            'end_date'    => $end_date,
             'start_time'  => $dt_start['time'], // null for all-day events
             'end_time'    => $dt_end ? $dt_end['time'] : null,
             'location'    => $location,
@@ -124970,6 +125156,7 @@ function sp_sync_ical_feed( int $feed_id ): array {
             'title'                => mb_substr( sanitize_text_field( $pe['title'] ), 0, 255 ),
             'description'          => wp_kses_post( $pe['description'] ),
             'event_date'           => $pe['event_date'],
+            'end_date'             => $pe['end_date'] ?? null,
             'start_time'           => $pe['start_time'],
             'end_time'             => $pe['end_time'],
             'location_name'        => mb_substr( sanitize_text_field( $pe['location'] ), 0, 255 ),
@@ -154753,7 +154940,7 @@ function sp_ai_format_search_results( array $results ): string {
                     $note = '';
                     if ( ! empty( $item->status ) && $item->status !== 'scheduled' && $item->status !== 'completed' ) {
                         $note = ' (' . strtoupper( (string) $item->status ) . ' — not happening on this date)';
-                    } elseif ( ! empty( $item->event_date ) && (string) $item->event_date < current_time( 'Y-m-d' ) ) {
+                    } elseif ( ! empty( $item->event_date ) && sp_event_end_ymd( $item ) < current_time( 'Y-m-d' ) ) {
                         $note = ' (already took place)';
                     }
                     $lines[] = trim( sprintf(
@@ -154924,10 +155111,10 @@ function sp_ai_upcoming_events( int $limit = 6 ): string {
     // can never mention a members-only event to a logged-out visitor.
     // WHY 'scheduled' only: a postponed event keeps its old date, and the
     // assistant would announce it as happening. Somebody drives over for it.
-    $where = "WHERE status = 'scheduled' AND event_date >= %s AND " . sp_event_visibility_sql( '' );
+    $where = "WHERE status = 'scheduled' AND COALESCE(end_date, event_date) >= %s AND " . sp_event_visibility_sql( '' );
 
     $events = $wpdb->get_results( $wpdb->prepare(
-        "SELECT title, slug, event_date, start_time, location_name
+        "SELECT title, slug, event_date, start_time, end_time, end_date, time_mode, location_name
            FROM {$wpdb->prefix}sp_events
           {$where}
        ORDER BY event_date ASC, start_time ASC
@@ -154944,10 +155131,13 @@ function sp_ai_upcoming_events( int $limit = 6 ): string {
     $lines       = [];
 
     foreach ( $events as $event ) {
-        $when = date_i18n( get_option( 'date_format' ), strtotime( (string) $event->event_date ) );
-
-        if ( ! empty( $event->start_time ) ) {
-            $when .= ' at ' . date_i18n( get_option( 'time_format' ), strtotime( (string) $event->event_date . ' ' . (string) $event->start_time ) );
+        if ( sp_event_is_multiday( $event ) ) {
+            $when = sp_event_when_text( $event, get_option( 'date_format' ), get_option( 'time_format' ) );
+        } else {
+            $when = date_i18n( get_option( 'date_format' ), strtotime( (string) $event->event_date ) );
+            if ( ! empty( $event->start_time ) ) {
+                $when .= ' at ' . date_i18n( get_option( 'time_format' ), strtotime( (string) $event->event_date . ' ' . (string) $event->start_time ) );
+            }
         }
 
         $link = ( $events_page && ! empty( $event->slug ) )
@@ -157431,7 +157621,7 @@ function sp_render_kiosks_page(): void {
     );
     $upcoming = $wpdb->get_results( $wpdb->prepare(
         "SELECT id, title, event_date, start_time, recurrence_parent_id, recurrence_rule FROM {$wpdb->prefix}sp_events
-         WHERE status = 'scheduled' AND event_date >= %s AND event_date <= %s AND visibility <> 'committee_only'
+         WHERE status = 'scheduled' AND COALESCE(end_date, event_date) >= %s AND event_date <= %s AND visibility <> 'committee_only'
          ORDER BY event_date, start_time LIMIT 300",
         wp_date( 'Y-m-d' ), wp_date( 'Y-m-d', strtotime( '+180 days' ) )
     ) );
@@ -158125,7 +158315,7 @@ add_action( 'rest_api_init', function () {
             $rows = $wpdb->get_results( $wpdb->prepare(
                 "SELECT * FROM {$wpdb->prefix}sp_events WHERE status = 'scheduled' AND registration_enabled = 1
                  AND ( notice_only = 0 OR notice_only IS NULL ) AND visibility IN ('public', 'members_only')
-                 AND event_date >= %s AND event_date <= %s ORDER BY event_date, start_time LIMIT 100",
+                 AND COALESCE(end_date, event_date) >= %s AND event_date <= %s ORDER BY event_date, start_time LIMIT 100",
                 wp_date( 'Y-m-d' ), wp_date( 'Y-m-d', strtotime( '+120 days' ) )
             ) );
             return rest_ensure_response( array_map( 'sp_kiosk_event_payload', $rows ) );

@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.260] — 2026-12-20
+
+### Added
+- Events can now run more than one day. Fill in the new "Last Day" box on the event form for a two-day seminar, or for the library closed during renovations. Leave it blank for an ordinary one-day event.
+- Once a Last Day is set, you choose what the times mean: "starts on the first day, ends on the last day" (closed from Friday at 5 PM until Monday at 9 AM), or "the same hours every day" (9 AM to 4 PM each day).
+- A multi-day event shows on every day it covers in the monthly calendar, and stays in upcoming-event lists and widgets until its last day has passed.
+- The event page, events list, admin list, registration emails and calendar subscriptions all show the full run of days. Events imported from another calendar keep their multi-day span, and repeating multi-day events repeat with the same length.
+
 ## [1.5.259] — 2026-12-20
 
 ### Fixed

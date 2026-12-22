@@ -271,7 +271,8 @@ $build = static function () use ( $wpdb, $p, $sql, $today, $year, $jan1, $dec31 
 
     // Library, files, email.
     $t = spnc_screen( 'sp-library-catalog' );
-    $add( 'Library Catalog: Total Items', spnc_beside( $t, 'Total Items' ) ?? spnc_beside( $t, 'Total Items', 'after' ), $library );
+    // The box's own move and close buttons sit between its title and its number.
+    $add( 'Library Catalog: Total Items', spnc_match( $t, '/^Total Items\n(?:.*\n){0,8}?([\d,]+)$/m' ), $library );
     $add( 'Library Catalog: items found', spnc_match( $t, '/^([\d,]+) items? found/m' ), $library );
     $t = spnc_screen( 'sp-documents' );
     $add( 'Documents', spnc_match( $t, '/([\d,]+) document\(s\)/' ), $sql( "SELECT COUNT(*) FROM {$p}documents" ) );

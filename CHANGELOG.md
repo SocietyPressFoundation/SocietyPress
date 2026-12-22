@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.265] — 2026-12-22
+
+### Changed
+- The summary boxes above the Library Catalog (Total Items, Collection Value, Media Types, By Media Type, By Acquisition, Recently Added) can now be hidden, moved and closed up. Untick a box under Screen Options to hide it, drag its title bar to move it, or click its title bar to close it up. Each person's choices are their own.
+- The boxes step aside while you search or filter the catalog, so your results sit at the top of the page.
+
 ## [1.5.264] — 2026-12-22
 
 ### Changed

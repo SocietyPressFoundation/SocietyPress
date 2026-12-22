@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.264
+ * Version:     1.5.265
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.264' );
+define( 'SOCIETYPRESS_VERSION', '1.5.265' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46053,7 +46053,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.264',
+            'version'     => '1.5.265',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46061,7 +46061,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.264',
+            'version'     => '1.5.265',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46069,7 +46069,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.264',
+            'version'     => '1.5.265',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46077,7 +46077,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.264',
+            'version'     => '1.5.265',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46085,7 +46085,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.264',
+            'version'     => '1.5.265',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -88248,6 +88248,141 @@ add_action( 'admin_init', function () {
 } );
 
 /**
+ * The summary boxes above the catalog list: heading, starting column, contents.
+ *
+ * WHY WordPress meta boxes, as on the SocietyPress dashboard: hiding one from
+ * Screen Options, dragging it, closing it, and remembering all three for each
+ * person come with WordPress.
+ *
+ * @return array<string,array{0:string,1:string,2:callable}>
+ */
+function sp_library_catalog_boxes(): array {
+    global $wpdb;
+    $table  = $wpdb->prefix . 'sp_library_items';
+    $number = static function ( string $kind, string $text ): void {
+        printf( '<div class="sp-catalog-stat-number sp-catalog-stat-number--%s">%s</div>', esc_attr( $kind ), esc_html( $text ) );
+    };
+    // WHY words and not a blank box: an empty one looks broken.
+    $rows = static function ( array $counts ): void {
+        if ( ! $counts ) {
+            echo '<p>' . esc_html__( 'Nothing to show yet.', 'societypress' ) . '</p>';
+        }
+        foreach ( $counts as $name => $count ) {
+            printf(
+                '<div class="sp-catalog-breakdown-row"><span>%s</span><strong>%s</strong></div>',
+                esc_html( (string) $name ),
+                esc_html( number_format_i18n( (int) $count ) )
+            );
+        }
+    };
+
+    $boxes = [
+        'total' => [ __( 'Total Items', 'societypress' ), 'normal', static function () use ( $wpdb, $table, $number ) {
+            $number( 'total', number_format_i18n( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ) ) );
+        } ],
+        'value' => [ __( 'Collection Value', 'societypress' ), 'side', static function () use ( $wpdb, $table, $number ) {
+            $number( 'value', sp_format_currency( (float) $wpdb->get_var( "SELECT COALESCE(SUM(item_value), 0) FROM {$table}" ) ) );
+        } ],
+        'types' => [ __( 'Media Types', 'societypress' ), 'column3', static function () use ( $number ) {
+            $number( 'types', number_format_i18n( count( sp_library_value_counts( 'media_type', 'media_type' ) ) ) );
+        } ],
+    ];
+
+    // "Available" only means something where items can leave the building.
+    if ( sp_library_lends() ) {
+        $boxes['available'] = [ __( 'Available', 'societypress' ), 'normal', static function () use ( $wpdb, $table, $number ) {
+            $number( 'available', number_format_i18n( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE available = 1" ) ) );
+        } ];
+    }
+
+    return $boxes + [
+        'by_media' => [ __( 'By Media Type', 'societypress' ), 'normal', static function () use ( $rows ) {
+            $rows( array_slice( sp_library_value_counts( 'media_type', 'media_type' ), 0, 10, true ) );
+        } ],
+        'by_acq' => [ __( 'By Acquisition', 'societypress' ), 'side', static function () use ( $wpdb, $table, $rows ) {
+            $found = $wpdb->get_results( "SELECT acq_code, COUNT(*) AS cnt FROM {$table} WHERE acq_code IS NOT NULL AND acq_code != '' GROUP BY acq_code ORDER BY cnt DESC LIMIT 10" );
+            $rows( array_column( $found, 'cnt', 'acq_code' ) );
+        } ],
+        'recent' => [ __( 'Recently Added', 'societypress' ), 'column3', static function () use ( $wpdb, $table ) {
+            $found = $wpdb->get_results( "SELECT title, author FROM {$table} ORDER BY created_at DESC LIMIT 5" );
+            if ( ! $found ) {
+                echo '<p>' . esc_html__( 'Nothing to show yet.', 'societypress' ) . '</p>';
+            }
+            foreach ( $found as $row ) {
+                echo '<div class="sp-catalog-recent-item"><strong>' . esc_html( wp_trim_words( $row->title, 8 ) ) . '</strong>';
+                if ( $row->author ) {
+                    echo '<br><span class="sp-catalog-recent-author">' . esc_html( $row->author ) . '</span>';
+                }
+                echo '</div>';
+            }
+        } ],
+    ];
+}
+
+/**
+ * Whether the catalog list is showing search results rather than everything.
+ *
+ * WHY the boxes step aside then: they describe the whole collection, and they
+ * would push the results the librarian asked for down the page.
+ */
+function sp_library_catalog_is_filtered(): bool {
+    foreach ( [ 's', 'media_type', 'shelf', 'acq_code', 'acq_year', 'added_from', 'added_to' ] as $key ) {
+        if ( ! empty( $_GET[ $key ] ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+sp_handle_screen_load( 'sp-library-catalog', static function () {
+    $screen = get_current_screen();
+    // WHY nothing is registered on a filtered list: Screen Options would offer
+    // tick boxes for boxes that are not there.
+    if ( ! $screen || sp_library_catalog_is_filtered() ) {
+        return;
+    }
+
+    foreach ( sp_library_catalog_boxes() as $key => [ $title, $column, $contents ] ) {
+        add_meta_box( 'sp_lib_' . $key, $title, $contents, $screen, $column );
+    }
+
+    wp_enqueue_script( 'postbox' );
+    wp_add_inline_script(
+        'postbox',
+        'jQuery( function() { postboxes.add_postbox_toggles( ' . wp_json_encode( $screen->id ) . ' ); } );'
+    );
+
+    $screen->add_help_tab( [
+        'id'      => 'sp-lib-boxes',
+        'title'   => __( 'Summary boxes', 'societypress' ),
+        'content' =>
+            '<p>' . esc_html__( 'Screen Options, at the top right of this page, lists the boxes above the catalog. Untick one to hide it and tick it again to bring it back.', 'societypress' ) . '</p>' .
+            '<p>' . esc_html__( 'To move a box, drag it by its title bar. To close a box up, click its title bar; click again to open it. Your choices change nothing for anybody else.', 'societypress' ) . '</p>',
+    ] );
+} );
+
+/**
+ * Print the summary boxes in their three columns.
+ */
+function sp_library_render_catalog_boxes(): void {
+    $screen = get_current_screen();
+    if ( ! $screen || sp_library_catalog_is_filtered() ) {
+        return;
+    }
+    ?>
+    <div class="sp-catalog-boxes metabox-holder">
+        <?php foreach ( [ 'normal', 'side', 'column3' ] as $i => $column ) : ?>
+            <div id="postbox-container-<?php echo (int) $i + 1; ?>" class="postbox-container">
+                <?php do_meta_boxes( $screen, $column, null ); ?>
+            </div>
+        <?php endforeach; ?>
+    </div>
+    <?php
+    wp_nonce_field( 'closedpostboxes', 'closedpostboxesnonce', false );
+    wp_nonce_field( 'meta-box-order', 'meta-box-order-nonce', false );
+}
+
+/**
  * Render: Library Catalog Admin Page
  *
  * WHY: WP_List_Table-style list showing all library items with search,
@@ -88363,51 +88498,36 @@ function sp_render_library_catalog_page(): void {
     //      but none exist in this function.
     ?>
     <style>
-    /* ---- Library Catalog: stats dashboard ---- */
-    .sp-catalog-stats-grid {
+    /* ---- Library Catalog: summary boxes ---- */
+    /* WHY a grid: WordPress floats its box columns only on its own screens. */
+    .sp-catalog-boxes {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 16px;
-        margin: 16px 0 24px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0 16px;
+        margin: 16px 0 0;
+        padding: 0;
     }
-    .sp-catalog-stat-card {
-        background: #fff;
-        border: 1px solid #c3c4c7;
-        border-radius: 4px;
-        padding: 16px;
+    .sp-catalog-boxes .postbox {
+        margin-bottom: 16px;
+    }
+    /* An emptied column still needs somewhere to drop a box. */
+    .is-dragging-metaboxes .sp-catalog-boxes .meta-box-sortables {
+        min-height: 80px;
+    }
+    @media screen and (max-width: 782px) {
+        .sp-catalog-boxes { grid-template-columns: minmax(0, 1fr); }
     }
     .sp-catalog-stat-number {
         font-size: 32px;
         font-weight: 700;
+        line-height: 1.3;
     }
-    /* Individual accent colors for each KPI tile */
+    /* Individual accent colors for each number */
     .sp-catalog-stat-number--total     { color: #2271b1; } /* WP admin blue  — total items   */
     .sp-catalog-stat-number--available { color: #0a6b2e; } /* green          — available      */
     .sp-catalog-stat-number--value     { color: #8a6500; } /* amber          — collection $   */
     .sp-catalog-stat-number--types     { color: #8c5bbd; } /* purple         — media type cnt */
-    .sp-catalog-stat-label {
-        color: #666;
-        font-size: 13px;
-    }
 
-    /* ---- Library Catalog: secondary breakdown panels ---- */
-    .sp-catalog-breakdown-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
-        gap: 16px;
-        margin-bottom: 24px;
-    }
-    .sp-catalog-breakdown-card {
-        background: #fff;
-        border: 1px solid #c3c4c7;
-        border-radius: 4px;
-        padding: 16px;
-    }
-    .sp-catalog-breakdown-card h3 {
-        margin: 0 0 10px;
-        font-size: 14px;
-        color: #1d2327;
-    }
     .sp-catalog-breakdown-row {
         display: flex;
         justify-content: space-between;
@@ -88510,94 +88630,7 @@ function sp_render_library_catalog_page(): void {
         <?php endif; ?>
         <hr class="wp-header-end">
 
-        <?php
-        // ---- Library Stats Dashboard ----
-        // WHY: At a glance, the librarian sees collection size, breakdown by
-        //      media type and acquisition method, total estimated value, and
-        //      most recent additions — no need to run reports or export.
-        $stats_total     = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$prefix}library_items" );
-        $stats_available = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$prefix}library_items WHERE available = 1" );
-        $stats_value     = (float) $wpdb->get_var( "SELECT COALESCE(SUM(item_value), 0) FROM {$prefix}library_items" );
-        $stats_by_media  = [];
-    foreach ( array_slice( sp_library_value_counts( 'media_type', 'media_type' ), 0, 10, true ) as $mt_name => $mt_cnt ) {
-        $stats_by_media[] = (object) [ 'media_type' => $mt_name, 'cnt' => $mt_cnt ];
-    }
-        $stats_by_acq    = $wpdb->get_results( "SELECT acq_code, COUNT(*) as cnt FROM {$prefix}library_items WHERE acq_code IS NOT NULL AND acq_code != '' GROUP BY acq_code ORDER BY cnt DESC LIMIT 10" );
-        $stats_recent    = $wpdb->get_results( "SELECT title, author, media_type, created_at FROM {$prefix}library_items ORDER BY created_at DESC LIMIT 5" );
-        ?>
-        <div class="sp-library-stats sp-catalog-stats-grid">
-            <div class="sp-catalog-stat-card">
-                <div class="sp-catalog-stat-number sp-catalog-stat-number--total"><?php echo number_format( $stats_total ); ?></div>
-                <div class="sp-catalog-stat-label"><?php esc_html_e( 'Total Items', 'societypress' ); ?></div>
-            </div>
-            <?php // "Available" only means something where items can leave the building. ?>
-            <?php if ( sp_library_lends() ) : ?>
-            <div class="sp-catalog-stat-card">
-                <div class="sp-catalog-stat-number sp-catalog-stat-number--available"><?php echo number_format( $stats_available ); ?></div>
-                <div class="sp-catalog-stat-label"><?php esc_html_e( 'Available', 'societypress' ); ?></div>
-            </div>
-            <?php endif; ?>
-            <div class="sp-catalog-stat-card">
-                <div class="sp-catalog-stat-number sp-catalog-stat-number--value"><?php echo esc_html( sp_format_currency( $stats_value ) ); ?></div>
-                <div class="sp-catalog-stat-label"><?php esc_html_e( 'Collection Value', 'societypress' ); ?></div>
-            </div>
-            <div class="sp-catalog-stat-card">
-                <div class="sp-catalog-stat-number sp-catalog-stat-number--types"><?php echo count( $media_types ); ?></div>
-                <div class="sp-catalog-stat-label"><?php esc_html_e( 'Media Types', 'societypress' ); ?></div>
-            </div>
-        </div>
-
-        <?php
-        // WHY each card is conditional: a breakdown of a field nobody has filled
-        //      in is a titled white box with nothing under it. The librarian
-        //      cannot tell whether that means "no data yet" or "this screen is
-        //      broken", and reasonably assumes the latter. A card earns its
-        //      place by having rows; the grid earns its place by having cards.
-        $has_media_breakdown = ! empty( $stats_by_media );
-        $has_acq_breakdown   = ! empty( $stats_by_acq );
-        $has_recent          = ! empty( $stats_recent );
-        $show_breakdowns     = ! $search && ! $media_filter && ! $shelf_filter && ! $acq_filter
-            && ( $has_media_breakdown || $has_acq_breakdown || $has_recent );
-        ?>
-        <?php if ( $show_breakdowns ) : ?>
-        <div class="sp-catalog-breakdown-grid">
-            <?php if ( $has_media_breakdown ) : ?>
-            <div class="sp-catalog-breakdown-card">
-                <h3><?php esc_html_e( 'By Media Type', 'societypress' ); ?></h3>
-                <?php foreach ( $stats_by_media as $row ) : ?>
-                    <div class="sp-catalog-breakdown-row">
-                        <span><?php echo esc_html( $row->media_type ); ?></span>
-                        <strong><?php echo number_format( $row->cnt ); ?></strong>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-            <?php endif; ?>
-            <?php if ( $has_acq_breakdown ) : ?>
-            <div class="sp-catalog-breakdown-card">
-                <h3><?php esc_html_e( 'By Acquisition', 'societypress' ); ?></h3>
-                <?php foreach ( $stats_by_acq as $row ) : ?>
-                    <div class="sp-catalog-breakdown-row">
-                        <span><?php echo esc_html( $row->acq_code ); ?></span>
-                        <strong><?php echo number_format( $row->cnt ); ?></strong>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-            <?php endif; ?>
-            <?php if ( $has_recent ) : ?>
-            <div class="sp-catalog-breakdown-card">
-                <h3><?php esc_html_e( 'Recently Added', 'societypress' ); ?></h3>
-                <?php foreach ( $stats_recent as $row ) : ?>
-                    <div class="sp-catalog-recent-item">
-                        <strong><?php echo esc_html( wp_trim_words( $row->title, 8 ) ); ?></strong>
-                        <?php if ( $row->author ) : ?>
-                            <br><span class="sp-catalog-recent-author"><?php echo esc_html( $row->author ); ?></span>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-            <?php endif; ?>
-        </div>
-        <?php endif; ?>
+        <?php sp_library_render_catalog_boxes(); ?>
 
         <!-- Search and filter bar -->
         <form method="get" class="sp-catalog-filter-form">

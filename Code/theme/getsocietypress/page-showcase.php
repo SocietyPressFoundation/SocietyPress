@@ -127,6 +127,11 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
                 ?>
                 <div class="showcase-theme-card showcase-society-card">
                     <?php
+                    // The picture repeats the button's link, so it is left out
+                    // of the tab order and hidden from screen readers.
+                    if ( $gsp_url ) {
+                        echo '<a href="' . esc_url( $gsp_url ) . '" tabindex="-1" aria-hidden="true">';
+                    }
                     echo get_the_post_thumbnail(
                         $society,
                         'large',
@@ -135,9 +140,14 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
                             'alt'   => sprintf( 'Homepage of %s', $society->post_title ),
                         )
                     );
+                    echo $gsp_url ? '</a>' : '';
                     ?>
                     <div class="showcase-theme-card__body">
-                        <h3 class="showcase-theme-card__name"><?php echo esc_html( $society->post_title ); ?></h3>
+                        <h3 class="showcase-theme-card__name"><?php
+                            echo $gsp_url
+                                ? '<a href="' . esc_url( $gsp_url ) . '">' . esc_html( $society->post_title ) . '</a>'
+                                : esc_html( $society->post_title );
+                        ?></h3>
                         <?php if ( $gsp_city ) : ?>
                             <p class="showcase-society-card__city"><?php echo esc_html( $gsp_city ); ?></p>
                         <?php endif; ?>
@@ -145,7 +155,7 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
                             <p class="showcase-theme-card__description"><?php echo esc_html( $gsp_uses ); ?></p>
                         <?php endif; ?>
                         <?php if ( $gsp_url ) : ?>
-                            <a href="<?php echo esc_url( $gsp_url ); ?>" class="btn btn-secondary" aria-label="<?php echo esc_attr( sprintf( 'Visit the %s site', $society->post_title ) ); ?>">Visit site</a>
+                            <a href="<?php echo esc_url( $gsp_url ); ?>" class="btn btn-primary" aria-label="<?php echo esc_attr( sprintf( 'Visit the %s site', $society->post_title ) ); ?>">Visit site</a>
                         <?php endif; ?>
                         <?php if ( $gsp_note ) : ?>
                             <p class="showcase-society-card__note"><?php echo esc_html( $gsp_note ); ?></p>

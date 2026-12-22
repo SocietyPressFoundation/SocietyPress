@@ -267,7 +267,7 @@ get_header();
 
         <p>
             <a class="btn btn-primary btn-lg" href="https://github.com/SocietyPressFoundation/SocietyPress/issues/new?template=theme-submission.yml">Submit a theme</a>
-            <a class="btn btn-secondary btn-lg" href="https://github.com/SocietyPressFoundation/SocietyPress/issues?q=is%3Aissue+label%3Atheme-submission">See the queue</a>
+            <a class="btn btn-outline btn-lg" href="https://github.com/SocietyPressFoundation/SocietyPress/issues?q=is%3Aissue+label%3Atheme-submission">See the queue</a>
         </p>
 
         <h3>How long does a review take?</h3>

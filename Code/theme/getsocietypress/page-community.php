@@ -153,7 +153,7 @@ get_header();
                     If this software helps your society, a donation — of any size — helps
                     keep the project going.
                 </p>
-                <a href="<?php echo esc_url( home_url( '/donate/' ) ); ?>" class="btn btn-secondary btn-sm">
+                <a href="<?php echo esc_url( home_url( '/donate/' ) ); ?>" class="btn btn-outline btn-sm">
                     Support the Project
                 </a>
             </div>

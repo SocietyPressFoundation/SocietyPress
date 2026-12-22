@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.265
+ * Version:     1.5.266
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.265' );
+define( 'SOCIETYPRESS_VERSION', '1.5.266' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46053,7 +46053,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.265',
+            'version'     => '1.5.266',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46061,7 +46061,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.265',
+            'version'     => '1.5.266',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46069,7 +46069,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.265',
+            'version'     => '1.5.266',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46077,7 +46077,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.265',
+            'version'     => '1.5.266',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46085,7 +46085,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.265',
+            'version'     => '1.5.266',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -51507,6 +51507,10 @@ function sp_search_terms( string $search ): array {
             // character is trimmed rather than searched for.
             $term = $match[1] !== '' ? $match[1] : ( $match[2] ?? '' );
             $term = trim( trim( $term ), '"' );
+            // "Bexar, Texas" means two words; the comma is in no record.
+            if ( $match[1] === '' ) {
+                $term = trim( $term, ',;' );
+            }
             if ( $term !== '' ) {
                 $terms[] = $term;
             }
@@ -82043,9 +82047,9 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             'title'       => [ 'li.title' ],
             'author'      => [ 'li.author' ],
             'subject'     => [ 'li.subject' ],
-            'location'    => [ 'li.geographic_location' ],
-            'call_number' => [ 'li.call_number' ],
-            'keyword'     => [ 'li.title', 'li.author', 'li.call_number', 'li.subject', 'li.geographic_location', 'li.surname', 'li.description' ],
+            'location'    => sp_library_place_columns(),
+            'call_number' => [ 'li.call_number', 'li.shelf_location' ],
+            'keyword'     => sp_library_keyword_columns(),
         ];
         $clause = sp_like_terms_clause( $search, $search_columns[ $search_field ] ?? $search_columns['keyword'] );
         if ( $clause !== '' ) {
@@ -87971,6 +87975,42 @@ function sp_library_added_boundary( string $day, int $plus_days = 0 ): string {
 }
 
 /**
+ * Everywhere a catalog record says what place it is about or where it is kept.
+ *
+ * WHY four columns: a book on Bexar County may have only "Texas" as its
+ * location and "Bexar" as its county, and many family files have no place
+ * except their shelf.
+ *
+ * WHY the added word: counties are stored as "Bexar", and people type
+ * "Bexar County".
+ *
+ * @return string[] For sp_like_terms_clause(); the items table is aliased li.
+ */
+function sp_library_place_columns(): array {
+    return [
+        'li.geographic_location',
+        'li.shelf_location',
+        "CONCAT( NULLIF( li.county, '' ), ' County' )",
+        'li.state',
+    ];
+}
+
+/**
+ * What a plain keyword search looks through, on the website and in the office.
+ *
+ * WHY donor and librarian notes are missing: the public can run this search,
+ * and a hit would give away what those private fields say.
+ *
+ * @return string[] For sp_like_terms_clause(); the items table is aliased li.
+ */
+function sp_library_keyword_columns(): array {
+    return array_merge(
+        [ 'li.title', 'li.author', 'li.subject', 'li.surname', 'li.description', 'li.call_number', 'li.publisher', 'li.publisher_location', 'li.isbn', 'li.lccn' ],
+        sp_library_place_columns()
+    );
+}
+
+/**
  * The back-end catalog's search, filters and sort, read from the address.
  *
  * WHY shared: the printed list has to be exactly the list on screen, and the
@@ -87999,7 +88039,7 @@ function sp_library_admin_list_query(): array {
     if ( $search ) {
         $clause = sp_like_terms_clause(
             $search,
-            [ 'li.title', 'li.author', 'li.call_number', 'li.acquisition_number', 'li.subject', 'li.surname' ]
+            array_merge( sp_library_keyword_columns(), [ 'li.acquisition_number', 'li.media_type', 'li.acq_code', 'li.donor', 'li.librarian_notes' ] )
         );
         if ( $clause !== '' ) {
             $where[] = $clause;
@@ -88636,7 +88676,7 @@ function sp_render_library_catalog_page(): void {
         <form method="get" class="sp-catalog-filter-form">
             <input type="hidden" name="page" value="sp-library-catalog">
             <div>
-                <input type="text" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php echo esc_attr__( 'Search title, author, call #, subject, surname…', 'societypress' ); ?>" class="sp-catalog-search-input">
+                <input type="text" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php echo esc_attr__( 'Search title, author, subject, place, notes…', 'societypress' ); ?>" class="sp-catalog-search-input">
             </div>
             <?php
             // Same rule as the public catalog: a dropdown whose only entry is
@@ -110150,17 +110190,17 @@ function sp_do_unified_search( string $query, int $per_module = 5 ): array {
     // to mean both words, so it follows the same rule as the catalog page.
     $library_clause = sp_like_terms_clause(
         $query,
-        [ 'title', 'author', 'call_number', 'subject', 'surname', 'description' ]
+        sp_library_keyword_columns()
     );
     $library_where  = $library_clause !== '' ? 'WHERE ' . $library_clause : 'WHERE 1 = 0';
 
     $library_total = (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM {$prefix}library_items {$library_where}"
+        "SELECT COUNT(*) FROM {$prefix}library_items li {$library_where}"
     );
 
     $library_items = $wpdb->get_results( $wpdb->prepare(
         "SELECT id, title, author, call_number, media_type
-         FROM {$prefix}library_items {$library_where}
+         FROM {$prefix}library_items li {$library_where}
          ORDER BY title ASC
          LIMIT %d",
         $per_module

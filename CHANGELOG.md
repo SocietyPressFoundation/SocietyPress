@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.266] — 2026-12-22
+
+### Fixed
+- The Location tab on the public Library Catalog now searches counties, states and shelf locations as well as the main place name. "Bexar", "Bexar County" and "Bexar, Texas" all find the books filed under that county.
+- The Call Number tab now searches shelf locations too, as its hint always said.
+- The Keyword tab, the site search and the catalog search in the back end now look through place, publisher, ISBN and LCCN as well. The back-end search also covers media type, how an item was acquired, donor and librarian notes. The public search never looks in donor or librarian notes.
+- A comma between search words no longer stops a search from finding anything.
+
 ## [1.5.265] — 2026-12-22
 
 ### Changed

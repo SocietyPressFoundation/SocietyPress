@@ -11,8 +11,9 @@
  *
  * Sections:
  * 1. Hero — "Showcase"
- * 2. Child Theme Gallery — 5 bundled looks, all included in the download
- * 3. Society Sites (coming soon) — invitation to be featured
+ * 2. Society gallery — hidden until the first card is published
+ * 3. Child Theme Gallery — 5 bundled looks, all included in the download
+ * 4. Invitation to be featured
  *
  * @package getsocietypress
  * @version 0.03d
@@ -74,6 +75,9 @@ $gsp_child_themes = array(
         'font'        => 'EB Garamond (serif)',
     ),
 );
+
+$gsp_gallery_preview = gsp_is_gallery_preview();
+$gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
 ?>
 
 <!-- ==========================================================================
@@ -84,16 +88,80 @@ $gsp_child_themes = array(
         <div class="page-hero__content">
             <h1 class="page-hero__title">Showcase</h1>
             <p class="page-hero__subtitle">
-                Five ready-to-use looks included in every download &mdash;
-                plus real society sites, as they come online.
+                <?php if ( $gsp_societies ) : ?>
+                    Real societies running SocietyPress, plus the five
+                    ready-to-use looks included in every download.
+                <?php else : ?>
+                    Five ready-to-use looks included in every download &mdash;
+                    plus real society sites, as they come online.
+                <?php endif; ?>
             </p>
         </div>
     </div>
 </section>
 
 
+<?php if ( $gsp_societies ) : ?>
 <!-- ==========================================================================
-     2. CHILD THEME GALLERY
+     2. SOCIETY GALLERY
+     ========================================================================== -->
+<section class="showcase-societies section">
+    <div class="container">
+
+        <div class="section-header">
+            <h2>Societies Using SocietyPress</h2>
+            <p>Visit their sites and see how they use it.</p>
+        </div>
+
+        <?php if ( $gsp_gallery_preview ) : ?>
+            <p class="showcase-societies__preview">Preview. Drafts are included, and only you see them.</p>
+        <?php endif; ?>
+
+        <div class="showcase-societies__grid">
+            <?php foreach ( $gsp_societies as $society ) : ?>
+                <?php
+                $gsp_city = get_post_meta( $society->ID, '_gsp_society_city', true );
+                $gsp_uses = get_post_meta( $society->ID, '_gsp_society_uses', true );
+                $gsp_url  = get_post_meta( $society->ID, '_gsp_society_url', true );
+                $gsp_note = get_post_meta( $society->ID, '_gsp_society_note', true );
+                ?>
+                <div class="showcase-theme-card showcase-society-card">
+                    <?php
+                    echo get_the_post_thumbnail(
+                        $society,
+                        'large',
+                        array(
+                            'class' => 'showcase-society-card__image',
+                            'alt'   => sprintf( 'Homepage of %s', $society->post_title ),
+                        )
+                    );
+                    ?>
+                    <div class="showcase-theme-card__body">
+                        <h3 class="showcase-theme-card__name"><?php echo esc_html( $society->post_title ); ?></h3>
+                        <?php if ( $gsp_city ) : ?>
+                            <p class="showcase-society-card__city"><?php echo esc_html( $gsp_city ); ?></p>
+                        <?php endif; ?>
+                        <?php if ( $gsp_uses ) : ?>
+                            <p class="showcase-theme-card__description"><?php echo esc_html( $gsp_uses ); ?></p>
+                        <?php endif; ?>
+                        <?php if ( $gsp_url ) : ?>
+                            <a href="<?php echo esc_url( $gsp_url ); ?>" class="btn btn-secondary" aria-label="<?php echo esc_attr( sprintf( 'Visit the %s site', $society->post_title ) ); ?>">Visit site</a>
+                        <?php endif; ?>
+                        <?php if ( $gsp_note ) : ?>
+                            <p class="showcase-society-card__note"><?php echo esc_html( $gsp_note ); ?></p>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+    </div>
+</section>
+<?php endif; ?>
+
+
+<!-- ==========================================================================
+     3. CHILD THEME GALLERY
      Each card shows the theme's name, palette, typography pairing, and a
      short description of who it suits. No real screenshots yet; palette
      chips carry the design story until screenshots exist.
@@ -159,7 +227,7 @@ $gsp_child_themes = array(
 
 
 <!-- ==========================================================================
-     3. SOCIETY SITES — coming soon, with a clear path to be featured
+     4. INVITATION — a clear path to be featured
      ========================================================================== -->
 <section class="showcase-sites section">
     <div class="container container--narrow">
@@ -174,15 +242,19 @@ $gsp_child_themes = array(
                 </svg>
             </div>
 
-            <h2>Society Sites, Coming Soon</h2>
+            <?php if ( $gsp_societies ) : ?>
+                <h2>Add Your Society</h2>
+            <?php else : ?>
+                <h2>Society Sites, Coming Soon</h2>
 
-            <p>
-                SocietyPress is new, and we're seeking early adopters.
-                As real societies go live, their sites will appear here
-                &mdash; complete with a short write-up of how they're
-                using the platform. Be one of the first and we'll
-                feature you prominently.
-            </p>
+                <p>
+                    SocietyPress is new, and we're seeking early adopters.
+                    As real societies go live, their sites will appear here
+                    &mdash; complete with a short write-up of how they're
+                    using the platform. Be one of the first and we'll
+                    feature you prominently.
+                </p>
+            <?php endif; ?>
 
             <p>
                 If your society is already running SocietyPress and

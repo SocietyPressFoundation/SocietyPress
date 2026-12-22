@@ -2157,6 +2157,7 @@ function gsp_add_site_tools_menu(): void {
     add_menu_page( 'Comments', 'Comments' . $bubble( $pending ), 'moderate_comments', 'edit-comments.php', '', 'dashicons-admin-comments', 5 );
     add_menu_page( 'Updates', 'Updates' . $bubble( $updates ), 'update_core', 'update-core.php', '', 'dashicons-update', 6 );
 
+    add_submenu_page( 'gsp-site-tools', 'Society gallery', 'Society gallery', 'manage_options', 'edit.php?post_type=gsp_society_site' );
     add_submenu_page( 'gsp-site-tools', 'Donations', 'Donations', 'manage_options', 'admin.php?page=sp-donations' );
     add_submenu_page( 'gsp-site-tools', 'Email subscribers', 'Email subscribers', 'manage_options', 'admin.php?page=sp-subscribers' );
 }
@@ -2200,6 +2201,7 @@ function gsp_render_site_tools_page(): void {
             [ 'All posts', admin_url( 'edit.php' ) ],
             [ sprintf( 'Comments to approve (%d)', $pending ), admin_url( 'edit-comments.php?comment_status=moderated' ) ],
             [ sprintf( 'WordPress updates (%d)', $updates ), admin_url( 'update-core.php' ) ],
+            [ 'Society gallery', admin_url( 'edit.php?post_type=gsp_society_site' ) ],
             [ 'Donations', admin_url( 'admin.php?page=sp-donations' ) ],
             [ 'Email subscribers', admin_url( 'admin.php?page=sp-subscribers' ) ],
             [ 'Forums', admin_url( 'edit.php?post_type=forum' ) ],
@@ -3084,3 +3086,140 @@ function gsp_drive_refresh( WP_REST_Request $request ) {
         'refresh_token' => $refresh,
     ] );
 }
+
+
+/*
+ * Society gallery — the cards at the top of /showcase/.
+ *
+ * WHY the cards live in the database and never in this theme: the theme is in
+ * a public repo, and no society gets named anywhere public until it has said
+ * yes in writing. The permission box below enforces that.
+ */
+function gsp_register_society_sites(): void {
+    register_post_type( 'gsp_society_site', [
+        'labels'       => [
+            'name'                  => 'Society gallery',
+            'singular_name'         => 'Society',
+            'add_new'               => 'Add a society',
+            'add_new_item'          => 'Add a society',
+            'edit_item'             => 'Edit society',
+            'search_items'          => 'Search societies',
+            'not_found'             => 'No societies yet.',
+            'featured_image'        => 'Homepage screenshot',
+            'set_featured_image'    => 'Choose a screenshot',
+            'remove_featured_image' => 'Remove screenshot',
+            'use_featured_image'    => 'Use as screenshot',
+        ],
+        // No page of its own: a society appears on /showcase/ and nowhere else.
+        'public'       => false,
+        'show_ui'      => true,
+        // Site tools adds the menu link, after SocietyPress clears the sidebar.
+        'show_in_menu' => false,
+        'supports'     => [ 'title', 'thumbnail', 'page-attributes' ],
+    ] );
+}
+add_action( 'init', 'gsp_register_society_sites' );
+
+function gsp_society_title_placeholder( $text, $post ) {
+    return 'gsp_society_site' === $post->post_type ? 'Name of the society' : $text;
+}
+add_filter( 'enter_title_here', 'gsp_society_title_placeholder', 10, 2 );
+
+function gsp_is_gallery_preview(): bool {
+    return isset( $_GET['gallery-preview'] ) && current_user_can( 'manage_options' );
+}
+
+/**
+ * The societies to show, in the order set on each card.
+ */
+function gsp_get_society_sites( bool $include_drafts = false ): array {
+    $args = [
+        'post_type'   => 'gsp_society_site',
+        'post_status' => $include_drafts ? [ 'publish', 'draft', 'pending' ] : 'publish',
+        'numberposts' => -1,
+        'orderby'     => [ 'menu_order' => 'ASC', 'title' => 'ASC' ],
+    ];
+    if ( ! $include_drafts ) {
+        // Checked again here so a card published by some other route, such as
+        // an import, still stays off the page without permission.
+        $args['meta_key']   = '_gsp_society_permission';
+        $args['meta_value'] = '1';
+    }
+    return get_posts( $args );
+}
+
+function gsp_add_society_box(): void {
+    add_meta_box( 'gsp-society-details', 'About this society', 'gsp_render_society_box', 'gsp_society_site', 'normal', 'high' );
+}
+add_action( 'add_meta_boxes_gsp_society_site', 'gsp_add_society_box' );
+
+function gsp_render_society_box( WP_Post $post ): void {
+    $value = static fn( string $key ): string => (string) get_post_meta( $post->ID, '_gsp_society_' . $key, true );
+    wp_nonce_field( 'gsp_society_save', 'gsp_society_nonce' );
+    ?>
+    <p>
+        <label for="gsp-society-city"><strong>City and state</strong></label>
+        <input type="text" class="widefat" id="gsp-society-city" name="gsp_society_city" value="<?php echo esc_attr( $value( 'city' ) ); ?>">
+    </p>
+    <p>
+        <label for="gsp-society-uses"><strong>What they use SocietyPress for, in one sentence</strong></label>
+        <textarea class="widefat" rows="2" id="gsp-society-uses" name="gsp_society_uses"><?php echo esc_textarea( $value( 'uses' ) ); ?></textarea>
+    </p>
+    <p>
+        <label for="gsp-society-url"><strong>Website address</strong></label>
+        <input type="url" class="widefat" id="gsp-society-url" name="gsp_society_url" placeholder="https://" value="<?php echo esc_attr( $value( 'url' ) ); ?>">
+    </p>
+    <p>
+        <label for="gsp-society-note"><strong>Disclosure (optional)</strong></label>
+        <input type="text" class="widefat" id="gsp-society-note" name="gsp_society_note" value="<?php echo esc_attr( $value( 'note' ) ); ?>">
+        <span class="description">Shown in small print on the card. Use it if you hold a role at this society.</span>
+    </p>
+    <p>
+        <label>
+            <input type="checkbox" name="gsp_society_permission" value="1" <?php checked( $value( 'permission' ), '1' ); ?>>
+            <strong>This society gave written permission to appear here</strong>
+        </label><br>
+        <span class="description">Without this, the card stays a draft.</span>
+    </p>
+    <p>
+        <a href="<?php echo esc_url( home_url( '/showcase/?gallery-preview=1' ) ); ?>" target="_blank" rel="noopener">Preview the gallery with drafts</a> (save first)
+    </p>
+    <?php
+}
+
+function gsp_society_form_submitted(): bool {
+    return isset( $_POST['gsp_society_nonce'] )
+        && wp_verify_nonce( sanitize_key( $_POST['gsp_society_nonce'] ), 'gsp_society_save' );
+}
+
+/**
+ * Keep a card in draft until permission is recorded.
+ */
+function gsp_hold_society_without_permission( array $data, array $postarr ): array {
+    if ( 'gsp_society_site' !== $data['post_type'] || ! in_array( $data['post_status'], [ 'publish', 'future', 'private' ], true ) ) {
+        return $data;
+    }
+    // Quick Edit does not send the box, so it goes by what was saved before.
+    $allowed = gsp_society_form_submitted()
+        ? ! empty( $_POST['gsp_society_permission'] )
+        : '1' === get_post_meta( (int) ( $postarr['ID'] ?? 0 ), '_gsp_society_permission', true );
+    if ( ! $allowed ) {
+        $data['post_status'] = 'draft';
+    }
+    return $data;
+}
+add_filter( 'wp_insert_post_data', 'gsp_hold_society_without_permission', 10, 2 );
+
+function gsp_save_society_box( int $post_id ): void {
+    if ( ! gsp_society_form_submitted() || wp_is_post_autosave( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+        return;
+    }
+    $post = wp_unslash( $_POST );
+    // wp_slash because update_post_meta strips a layer of slashes itself.
+    update_post_meta( $post_id, '_gsp_society_city', wp_slash( sanitize_text_field( $post['gsp_society_city'] ?? '' ) ) );
+    update_post_meta( $post_id, '_gsp_society_uses', wp_slash( sanitize_textarea_field( $post['gsp_society_uses'] ?? '' ) ) );
+    update_post_meta( $post_id, '_gsp_society_url', wp_slash( esc_url_raw( $post['gsp_society_url'] ?? '', [ 'https', 'http' ] ) ) );
+    update_post_meta( $post_id, '_gsp_society_note', wp_slash( sanitize_text_field( $post['gsp_society_note'] ?? '' ) ) );
+    update_post_meta( $post_id, '_gsp_society_permission', empty( $post['gsp_society_permission'] ) ? '0' : '1' );
+}
+add_action( 'save_post_gsp_society_site', 'gsp_save_society_box' );

@@ -4,7 +4,7 @@ Theme URI: https://societypress.net
 Author: SocietyPress Contributors
 Author URI: https://societypress.net
 Description: The official theme for societypress.net — the home of SocietyPress, a free, open-source WordPress platform for genealogical society administrators.
-Version: 1.1.48
+Version: 1.1.49
 License: GNU General Public License v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: getsocietypress
@@ -4378,6 +4378,45 @@ body.bbpress .page-content .container {
 
 .showcase-sites {
     background: var(--color-surface);
+}
+
+/* Society cards. WHY a capped column width: with one or two societies listed,
+   stretching columns would blow a single screenshot up to the full page. */
+.showcase-societies__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 380px));
+    justify-content: center;
+    gap: var(--spacing-xl);
+    margin-top: var(--spacing-2xl);
+}
+
+.showcase-society-card__image {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: top;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.showcase-society-card__city,
+.showcase-society-card__note {
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.showcase-society-card__city {
+    margin: 0 0 var(--spacing-md);
+}
+
+.showcase-society-card__note {
+    margin: var(--spacing-md) 0 0;
+}
+
+.showcase-societies__preview {
+    text-align: center;
+    font-weight: var(--font-weight-semibold);
 }
 
 .showcase-sites__content {

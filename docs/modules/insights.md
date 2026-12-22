@@ -49,6 +49,16 @@ Your society's year starts in the month set as **Period Starts** under **Setting
 | Lineage Programs | Applications received |
 | Paid Research | Cases opened |
 
+## Website Visitors
+
+**Reports → Website Visitors** shows how many people come to your website. You can look at the last 7, 30 or 90 days, or 12 months. It needs no Google account and no setup.
+
+You see visitors, pages viewed, a chart by day, your most-viewed pages, where people came from, and whether they used a phone, tablet or computer.
+
+A person counts once a day in each browser they use. Administrators and known robots are left out. SocietyPress keeps only totals, never who visited, and sets no cookie for this. Counting starts the day you update, so earlier visits aren't included.
+
+To stop counting, untick **Count visits to this website** under **Settings → Site Basics**.
+
 ## Records to Check
 
 **Reports → Records to Check** lists records that might have been typed wrong, and says why each one is there:

@@ -20,6 +20,13 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.267] — 2026-12-22
+
+### Added
+- Reports has a new screen, "Website Visitors". It shows how many people come to your website, a chart by day, your most-viewed pages, where people came from, and whether they used a phone, tablet or computer. Look at the last 7, 30 or 90 days, or 12 months.
+- It needs no Google account and no setup, and it works alongside Google Analytics. Counting starts when you update.
+- Only totals are kept, never who visited. Administrators and known robots are left out. To stop counting, untick "Count visits to this website" on Site Basics.
+
 ## [1.5.266] — 2026-12-22
 
 ### Fixed

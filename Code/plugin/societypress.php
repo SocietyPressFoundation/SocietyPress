@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.266
+ * Version:     1.5.267
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.266' );
+define( 'SOCIETYPRESS_VERSION', '1.5.267' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -177,6 +177,8 @@ register_activation_hook( __FILE__, function () {
             'analytics_google_id'          => '',
             'analytics_property_id'        => '',
             'analytics_exclude_admins'     => 1,
+            // Our own visitor totals, shown on Reports → Website Visitors
+            'visits_count'                 => 1,
             // Login notices — society-specific privacy/acceptable-use text
             // shown above the login form and in the post-login acknowledgment.
             // Defaults are starting points; every society should review and
@@ -3591,6 +3593,15 @@ function sp_create_tables(): void {
         PRIMARY KEY (id),
         KEY code_hash (code_hash),
         KEY kiosk_device_id (kiosk_device_id)
+    ) {$charset_collate};" );
+
+    // Website visitor totals: one row per day for each thing counted.
+    dbDelta( "CREATE TABLE {$prefix}visit_counts (
+        day   DATE             NOT NULL,
+        kind  VARCHAR(10)      NOT NULL,
+        name  VARCHAR(170)     NOT NULL DEFAULT '',
+        total INT(10) UNSIGNED NOT NULL DEFAULT 0,
+        PRIMARY KEY  (day,kind,name)
     ) {$charset_collate};" );
 
     // Library visitor log: who came in, when, and why. A guest register,
@@ -10145,6 +10156,7 @@ function sp_get_menu_capability_map(): array {
         // Reports
         'sp-reports'               => 'sp_view_reports',
         'sp-annual-report'         => 'sp_view_reports',
+        'sp-visitors'              => 'sp_view_reports',
         'sp-membership-reports'    => 'sp_view_reports',
 
         // Settings — admin-only (sp_manage_settings)
@@ -15934,7 +15946,7 @@ function sp_default_menu_config(): array {
                            'sp-move-from-ens', 'sp-import-ens-pages', 'sp-import-gallery' ] ],
 
             [ 'id' => 'reports', 'label' => __( 'Reports', 'societypress' ), 'icon' => 'dashicons-chart-bar',
-              'items' => [ 'sp-reports', 'sp-insights', 'sp-annual-report', 'sp-membership-reports', 'sp-record-check' ] ],
+              'items' => [ 'sp-reports', 'sp-insights', 'sp-visitors', 'sp-annual-report', 'sp-membership-reports', 'sp-record-check' ] ],
 
             [ 'id' => 'settings', 'label' => __( 'Settings', 'societypress' ), 'icon' => 'dashicons-admin-generic',
               'items' => [ 'sp-settings-website', 'sp-google-analytics', 'sp-settings-organization', 'sp-settings-membership', 'sp-settings-directory', 'sp-settings-events', 'sp-settings-payments', 'sp-settings-privacy', 'sp-settings-security', 'privacy-policy-guide.php', 'sp-settings-export', 'sp-settings-modules', 'sp-settings-ai', 'sp-kiosks', 'sp-user-access',
@@ -25710,6 +25722,506 @@ function sp_record_check_table( array $rows, bool $fine ): void {
     <?php endif;
 }
 
+
+// ============================================================================
+// WEBSITE VISITORS — how many people come to the site, and what they read
+//
+// WHY our own count next to Google Analytics: Google's reports need a Google
+//      account with access, and setting that up is beyond most volunteers.
+//      This works from the first day with nothing to set up.
+//
+// WHY only daily totals: "Tuesday, 41 visitors" answers every question this
+//      screen asks. No name, address or device is ever stored, so there is
+//      nothing here to protect, erase or ask permission for.
+//
+// WHY the browser reports the visit rather than PHP: it still counts when a
+//      page comes from a cache, and most robots never run the script.
+// ============================================================================
+
+/**
+ * Whether this site counts its visitors.
+ *
+ * WHY on when the setting is missing: a site that updated has never saved it.
+ */
+function sp_visits_counted(): bool {
+    return ! empty( sp_settings()['visits_count'] ?? 1 );
+}
+
+/**
+ * The address a page is counted under, without the site's domain.
+ *
+ * WHY the permalink for single pages: one page reached by several addresses
+ * must be one row in the report.
+ */
+function sp_visit_page_path(): string {
+    if ( is_search() ) {
+        return '/?s=';
+    }
+    $url   = is_singular() ? (string) get_permalink( get_queried_object_id() ) : (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' );
+    $parts = wp_parse_url( $url );
+    $path  = '/' . ltrim( rawurldecode( (string) ( $parts['path'] ?? '/' ) ), '/' );
+    if ( is_singular() && ! empty( $parts['query'] ) ) {
+        $path .= '?' . $parts['query'];
+    }
+    return mb_substr( sanitize_text_field( $path ), 0, 170 );
+}
+
+/**
+ * Proof that a page address came from this site.
+ *
+ * WHY not a nonce: those expire, and a cached page outlives them. This only
+ * has to stop strangers from filling the report with made-up pages.
+ */
+function sp_visit_signature( string $path ): string {
+    return substr( wp_hash( 'sp_visit|' . $path ), 0, 20 );
+}
+
+add_action( 'wp_footer', function () {
+    if ( ! sp_visits_counted() || is_404() || is_preview() || is_customize_preview() || current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    $path = sp_visit_page_path();
+    $data = [
+        'url'  => admin_url( 'admin-ajax.php' ),
+        'page' => $path,
+        'sig'  => sp_visit_signature( $path ),
+    ];
+    ?>
+    <script>
+    (function (v) {
+        if (navigator.webdriver || !window.FormData || !window.URL) return;
+
+        function send() {
+            var from = '', first = true, today = new Date().toDateString();
+            try { from = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
+            // A person counts once a day. Their own browser remembers the day,
+            // so the website never has to recognize anybody.
+            try {
+                first = localStorage.getItem('sp_last_visit') !== today;
+                localStorage.setItem('sp_last_visit', today);
+            } catch (e) {
+                first = from !== location.hostname;
+            }
+            var ua = navigator.userAgent, d = new FormData();
+            d.append('action', 'sp_count_visit');
+            d.append('page', v.page);
+            d.append('sig', v.sig);
+            if (first) {
+                d.append('first', '1');
+                d.append('from', from === location.hostname ? '' : from);
+                // An iPad says it is a Mac; only the touch screen tells.
+                d.append('device', /iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))
+                    ? 'tablet' : (/Mobi|iPhone|Android/i.test(ua) ? 'phone' : 'computer'));
+            }
+            if (!navigator.sendBeacon || !navigator.sendBeacon(v.url, d)) {
+                fetch(v.url, { method: 'POST', body: d, keepalive: true }).catch(function () {});
+            }
+        }
+
+        // Some browsers load a page before it is asked for. Wait until it is seen.
+        if (document.prerendering) {
+            document.addEventListener('prerenderingchange', send, { once: true });
+        } else {
+            send();
+        }
+    })(<?php echo wp_json_encode( $data ); ?>);
+    </script>
+    <?php
+}, 99 );
+
+/**
+ * Add one to a day's total.
+ *
+ * @param string $kind 'views', 'visitors', 'page', 'source' or 'device'.
+ * @param string $name Which page, source or device; blank for the plain totals.
+ */
+function sp_visit_add( string $kind, string $name = '' ): void {
+    global $wpdb;
+    $wpdb->query( $wpdb->prepare(
+        "INSERT INTO {$wpdb->prefix}sp_visit_counts (day, kind, name, total) VALUES (%s, %s, %s, 1)
+         ON DUPLICATE KEY UPDATE total = total + 1",
+        current_time( 'Y-m-d' ),
+        $kind,
+        $name
+    ) );
+}
+
+function sp_ajax_count_visit(): void {
+    global $wpdb;
+    $text  = static fn( string $key ): string => sanitize_text_field( wp_unslash( $_POST[ $key ] ?? '' ) );
+    $page  = $text( 'page' );
+    $agent = (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' );
+
+    if ( ! sp_visits_counted()
+        || current_user_can( 'manage_options' )
+        || ! hash_equals( sp_visit_signature( $page ), $text( 'sig' ) )
+        || $agent === ''
+        || preg_match( '/bot|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|monitor|preview|scan|curl|wget|python/i', $agent )
+    ) {
+        wp_die( '', '', [ 'response' => 204 ] );
+    }
+
+    // The table arrives with the first admin page load after an update, so a
+    // visit just before that must fail without filling the error log.
+    $quiet = $wpdb->suppress_errors();
+
+    sp_visit_add( 'views' );
+    sp_visit_add( 'page', $page );
+
+    if ( $text( 'first' ) === '1' ) {
+        sp_visit_add( 'visitors' );
+
+        $device = $text( 'device' );
+        sp_visit_add( 'device', in_array( $device, [ 'phone', 'tablet' ], true ) ? $device : 'computer' );
+
+        $from = (string) preg_replace( '/^www\./', '', strtolower( $text( 'from' ) ) );
+        if ( ! preg_match( '/^[a-z0-9][a-z0-9.-]{2,99}$/', $from ) ) {
+            $from = '';
+        }
+        // Anybody can claim to come from anywhere. A cap keeps a flood of
+        // invented names from filling the table.
+        if ( $from !== '' && 200 < (int) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}sp_visit_counts WHERE day = %s AND kind = 'source'",
+            current_time( 'Y-m-d' )
+        ) ) ) {
+            $from = 'other';
+        }
+        sp_visit_add( 'source', $from );
+    }
+
+    $wpdb->suppress_errors( $quiet );
+    wp_die( '', '', [ 'response' => 204 ] );
+}
+add_action( 'wp_ajax_sp_count_visit', 'sp_ajax_count_visit' );
+add_action( 'wp_ajax_nopriv_sp_count_visit', 'sp_ajax_count_visit' );
+
+// WHY only the details go: the longest report covers 12 months and the 12
+// before. The plain daily totals are two small rows a day and stay for good.
+add_action( 'sp_daily_maintenance', function () {
+    global $wpdb;
+    $wpdb->query( $wpdb->prepare(
+        "DELETE FROM {$wpdb->prefix}sp_visit_counts WHERE kind IN ( 'page', 'source', 'device' ) AND day < %s",
+        wp_date( 'Y-m-d', strtotime( '-25 months' ) )
+    ) );
+} );
+
+add_action( 'admin_menu', function () {
+    sp_add_admin_page(
+        'societypress',
+        __( 'Website Visitors — SocietyPress', 'societypress' ),
+        __( 'Website Visitors', 'societypress' ),
+        'sp_view_reports',
+        'sp-visitors',
+        'sp_render_visitors_page'
+    );
+}, 20 );
+
+/**
+ * A website's name the way people say it.
+ */
+function sp_visit_source_label( string $host ): string {
+    if ( $host === '' ) {
+        return __( 'Typed the address, used a bookmark or came from an app', 'societypress' );
+    }
+    if ( $host === 'other' ) {
+        return __( 'Other websites', 'societypress' );
+    }
+    $known = [
+        '/^(mail\.google\.com|com\.google\.android\.gm|outlook\.|mail\.yahoo\.|mail\.aol\.)/' => __( 'A link in an email', 'societypress' ),
+        '/(^|\.)google\.[a-z.]+$|^com\.google\./' => 'Google',
+        '/(^|\.)bing\.com$/'                      => 'Bing',
+        '/(^|\.)duckduckgo\.com$/'                => 'DuckDuckGo',
+        '/(^|\.)yahoo\.[a-z.]+$/'                 => 'Yahoo',
+        '/(^|\.)facebook\.com$|^com\.facebook\./' => 'Facebook',
+        '/(^|\.)instagram\.com$/'                 => 'Instagram',
+        '/(^|\.)youtube\.com$/'                   => 'YouTube',
+        '/^(t\.co|x\.com|twitter\.com)$/'         => 'X (Twitter)',
+        '/(^|\.)chatgpt\.com$/'                   => 'ChatGPT',
+    ];
+    foreach ( $known as $pattern => $label ) {
+        if ( preg_match( $pattern, $host ) ) {
+            return $label;
+        }
+    }
+    return $host;
+}
+
+/**
+ * A counted page's title, or its address when it no longer has one.
+ */
+function sp_visit_page_label( string $path ): string {
+    if ( $path === '/?s=' ) {
+        return __( 'Search results', 'societypress' );
+    }
+    $root = '/' . ltrim( trailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) ), '/' );
+    if ( $path === $root ) {
+        return __( 'Home page', 'societypress' );
+    }
+    $id = url_to_postid( sp_visit_page_url( $path ) );
+    return $id && get_the_title( $id ) !== '' ? wp_specialchars_decode( get_the_title( $id ), ENT_QUOTES ) : $path;
+}
+
+/**
+ * A counted page's full address. The path already includes any subfolder.
+ */
+function sp_visit_page_url( string $path ): string {
+    $home = wp_parse_url( home_url() );
+    return ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . $path;
+}
+
+function sp_render_visitors_page(): void {
+    if ( ! sp_user_can( 'reports' ) ) {
+        wp_die( esc_html__( 'You do not have permission to view this page.', 'societypress' ) );
+    }
+
+    global $wpdb;
+    $table   = $wpdb->prefix . 'sp_visit_counts';
+    $periods = [
+        7   => __( 'Last 7 days', 'societypress' ),
+        30  => __( 'Last 30 days', 'societypress' ),
+        90  => __( 'Last 90 days', 'societypress' ),
+        365 => __( 'Last 12 months', 'societypress' ),
+    ];
+    $days  = absint( $_GET['days'] ?? 30 );
+    $days  = isset( $periods[ $days ] ) ? $days : 30;
+    $today = new DateTimeImmutable( current_time( 'Y-m-d' ) );
+    $start = $today->modify( '-' . ( $days - 1 ) . ' days' );
+    $prior = $start->modify( "-{$days} days" );
+    $began = (string) $wpdb->get_var( "SELECT MIN(day) FROM {$table}" );
+
+    // Every day in the period, so a day with no visits shows as a gap.
+    $daily = [];
+    for ( $d = $start; $d <= $today; $d = $d->modify( '+1 day' ) ) {
+        $daily[ $d->format( 'Y-m-d' ) ] = [ 'visitors' => 0, 'views' => 0 ];
+    }
+    $before = [ 'visitors' => 0, 'views' => 0 ];
+    foreach ( $wpdb->get_results( $wpdb->prepare(
+        "SELECT day, kind, total FROM {$table} WHERE kind IN ( 'visitors', 'views' ) AND day >= %s",
+        $prior->format( 'Y-m-d' )
+    ) ) as $row ) {
+        if ( isset( $daily[ $row->day ] ) ) {
+            $daily[ $row->day ][ $row->kind ] = (int) $row->total;
+        } elseif ( $row->day < $start->format( 'Y-m-d' ) ) {
+            $before[ $row->kind ] += (int) $row->total;
+        }
+    }
+    $sum = [
+        'visitors' => array_sum( array_column( $daily, 'visitors' ) ),
+        'views'    => array_sum( array_column( $daily, 'views' ) ),
+    ];
+
+    // A year of single days is too fine to read, so it is drawn by month.
+    $bars = [];
+    foreach ( $daily as $day => $n ) {
+        $key = 365 === $days ? substr( $day, 0, 7 ) : $day;
+        $bars[ $key ] ??= [
+            'label'    => wp_date( 365 === $days ? 'F Y' : 'D, M j', strtotime( $day . ' 12:00:00 UTC' ), new DateTimeZone( 'UTC' ) ),
+            'visitors' => 0,
+            'views'    => 0,
+        ];
+        $bars[ $key ]['visitors'] += $n['visitors'];
+        $bars[ $key ]['views']    += $n['views'];
+    }
+    $bars = array_values( $bars );
+    $peak = max( 1, max( array_column( $bars, 'visitors' ) ) );
+
+    $top = static function ( string $kind, int $limit ) use ( $wpdb, $table, $start ): array {
+        return array_map( 'intval', array_column( $wpdb->get_results( $wpdb->prepare(
+            "SELECT name, SUM(total) AS n FROM {$table} WHERE kind = %s AND day >= %s GROUP BY name ORDER BY n DESC LIMIT %d",
+            $kind,
+            $start->format( 'Y-m-d' ),
+            $limit
+        ), ARRAY_A ), 'n', 'name' ) );
+    };
+
+    $sources = [];
+    foreach ( $top( 'source', 500 ) as $host => $n ) {
+        $label             = sp_visit_source_label( (string) $host );
+        $sources[ $label ] = ( $sources[ $label ] ?? 0 ) + $n;
+    }
+    arsort( $sources );
+
+    $device_names = [
+        'computer' => __( 'Computer', 'societypress' ),
+        'phone'    => __( 'Phone', 'societypress' ),
+        'tablet'   => __( 'Tablet', 'societypress' ),
+    ];
+    $devices = [];
+    foreach ( $top( 'device', 3 ) as $name => $n ) {
+        $devices[ $device_names[ $name ] ?? $name ] = $n;
+    }
+
+    // Comparing with days before counting began would show a rise that is
+    // only the counter being switched on.
+    $comparable = $began !== '' && $began <= $prior->format( 'Y-m-d' );
+    $change     = static function ( int $now, int $then ) use ( $comparable ): string {
+        if ( ! $comparable || ! $then ) {
+            return __( 'No earlier period to compare yet', 'societypress' );
+        }
+        $pct = (int) round( ( $now - $then ) / $then * 100 );
+        if ( 0 === $pct ) {
+            return __( 'About the same as the period before', 'societypress' );
+        }
+        return $pct > 0
+            /* translators: %s: percentage */
+            ? sprintf( __( 'Up %s%% from the period before', 'societypress' ), number_format_i18n( $pct ) )
+            /* translators: %s: percentage */
+            : sprintf( __( 'Down %s%% from the period before', 'societypress' ), number_format_i18n( abs( $pct ) ) );
+    };
+
+    $share_table = static function ( string $heading, array $rows ) use ( $sum ): void {
+        ?>
+        <div class="sp-visitors-panel">
+            <h2><?php echo esc_html( $heading ); ?></h2>
+            <?php if ( ! $rows ) : ?>
+                <p><?php esc_html_e( 'Nothing to show yet.', 'societypress' ); ?></p>
+            <?php else : ?>
+                <table class="widefat striped">
+                    <tbody>
+                        <?php foreach ( $rows as $label => $n ) : ?>
+                            <tr>
+                                <td><?php echo esc_html( (string) $label ); ?></td>
+                                <td class="sp-visitors-num"><?php echo esc_html( number_format_i18n( $n ) ); ?></td>
+                                <td class="sp-visitors-num"><?php echo esc_html( number_format_i18n( $n / max( 1, $sum['visitors'] ) * 100 ) ); ?>%</td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        </div>
+        <?php
+    };
+    ?>
+    <style>
+    .sp-visitors-cards, .sp-visitors-panels { display: grid; gap: 16px; margin: 16px 0; }
+    .sp-visitors-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .sp-visitors-panels { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); align-items: start; }
+    .sp-visitors-card, .sp-visitors-chart { background: #fff; border: 1px solid #c3c4c7; border-radius: 4px; padding: 16px; }
+    .sp-visitors-card strong { display: block; font-size: 32px; line-height: 1.3; color: #1d2327; }
+    .sp-visitors-card span { color: #50575e; }
+    .sp-visitors-chart h2, .sp-visitors-panel h2 { margin-top: 0; }
+    .sp-visitors-chart svg { display: block; width: 100%; height: 200px; border-bottom: 1px solid #8c8f94; }
+    .sp-visitors-chart rect { fill: #2271b1; }
+    .sp-visitors-chart rect:hover { fill: #135e96; }
+    .sp-visitors-axis { display: flex; justify-content: space-between; margin: 6px 0 12px; color: #50575e; }
+    .sp-visitors-num { text-align: right; white-space: nowrap; width: 1%; }
+    .sp-visitors-panel td:first-child { overflow-wrap: anywhere; }
+    </style>
+    <div class="wrap">
+        <h1><?php esc_html_e( 'Website Visitors', 'societypress' ); ?></h1>
+
+        <?php if ( ! sp_visits_counted() ) : ?>
+            <div class="notice notice-warning inline"><p>
+                <?php esc_html_e( 'Counting is turned off, so nothing new is being added here.', 'societypress' ); ?>
+                <?php if ( sp_user_can( 'settings' ) ) : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-settings-website' ) ); ?>"><?php esc_html_e( 'Turn it on in Site Basics', 'societypress' ); ?></a>
+                <?php endif; ?>
+            </p></div>
+        <?php endif; ?>
+
+        <form method="get">
+            <input type="hidden" name="page" value="sp-visitors">
+            <label for="sp-visitors-days"><?php esc_html_e( 'Show:', 'societypress' ); ?></label>
+            <select id="sp-visitors-days" name="days" class="sp-autosubmit">
+                <?php foreach ( $periods as $n => $label ) : ?>
+                    <option value="<?php echo (int) $n; ?>" <?php selected( $days, $n ); ?>><?php echo esc_html( $label ); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <noscript><button type="submit" class="button"><?php esc_html_e( 'Show', 'societypress' ); ?></button></noscript>
+        </form>
+
+        <?php if ( $began === '' ) : ?>
+            <p><?php esc_html_e( 'No visits counted yet. Numbers appear here as people come to your website.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <?php if ( $began > $start->format( 'Y-m-d' ) ) : ?>
+                <p class="description"><?php
+                    /* translators: %s: date */
+                    echo esc_html( sprintf( __( 'Counting began on %s, so this period is not complete yet.', 'societypress' ), sp_format_wall_clock( $began, get_option( 'date_format', 'F j, Y' ) ) ) );
+                ?></p>
+            <?php endif; ?>
+
+            <div class="sp-visitors-cards">
+                <div class="sp-visitors-card">
+                    <span><?php esc_html_e( 'Visitors', 'societypress' ); ?></span>
+                    <strong><?php echo esc_html( number_format_i18n( $sum['visitors'] ) ); ?></strong>
+                    <span><?php echo esc_html( $change( $sum['visitors'], $before['visitors'] ) ); ?></span>
+                </div>
+                <div class="sp-visitors-card">
+                    <span><?php esc_html_e( 'Pages viewed', 'societypress' ); ?></span>
+                    <strong><?php echo esc_html( number_format_i18n( $sum['views'] ) ); ?></strong>
+                    <span><?php echo esc_html( $change( $sum['views'], $before['views'] ) ); ?></span>
+                </div>
+                <div class="sp-visitors-card">
+                    <span><?php esc_html_e( 'Pages per visitor', 'societypress' ); ?></span>
+                    <strong><?php echo esc_html( number_format_i18n( $sum['views'] / max( 1, $sum['visitors'] ), 1 ) ); ?></strong>
+                </div>
+            </div>
+
+            <div class="sp-visitors-chart">
+                <h2><?php echo 365 === $days ? esc_html__( 'Visitors by month', 'societypress' ) : esc_html__( 'Visitors by day', 'societypress' ); ?></h2>
+                <p class="description"><?php
+                    /* translators: %s: number of visitors */
+                    echo esc_html( sprintf( __( 'The tallest bar is %s.', 'societypress' ), number_format_i18n( $peak ) ) );
+                ?></p>
+                <svg viewBox="0 0 <?php echo count( $bars ) * 10; ?> 100" preserveAspectRatio="none" aria-hidden="true">
+                    <?php foreach ( $bars as $i => $bar ) : ?>
+                        <?php $height = round( $bar['visitors'] / $peak * 96, 2 ); ?>
+                        <rect x="<?php echo (int) $i * 10 + 1; ?>" y="<?php echo esc_attr( (string) ( 100 - $height ) ); ?>" width="8" height="<?php echo esc_attr( (string) $height ); ?>"><title><?php
+                            /* translators: 1: day or month, 2: number of visitors, 3: number of pages viewed */
+                            echo esc_html( sprintf( __( '%1$s: %2$s visitors, %3$s pages viewed', 'societypress' ), $bar['label'], number_format_i18n( $bar['visitors'] ), number_format_i18n( $bar['views'] ) ) );
+                        ?></title></rect>
+                    <?php endforeach; ?>
+                </svg>
+                <div class="sp-visitors-axis" aria-hidden="true">
+                    <span><?php echo esc_html( $bars[0]['label'] ); ?></span>
+                    <span><?php echo esc_html( $bars[ count( $bars ) - 1 ]['label'] ); ?></span>
+                </div>
+                <details>
+                    <summary><?php esc_html_e( 'Show the numbers', 'societypress' ); ?></summary>
+                    <table class="widefat striped">
+                        <thead><tr>
+                            <th scope="col"><?php echo 365 === $days ? esc_html__( 'Month', 'societypress' ) : esc_html__( 'Day', 'societypress' ); ?></th>
+                            <th scope="col" class="sp-visitors-num"><?php esc_html_e( 'Visitors', 'societypress' ); ?></th>
+                            <th scope="col" class="sp-visitors-num"><?php esc_html_e( 'Pages viewed', 'societypress' ); ?></th>
+                        </tr></thead>
+                        <tbody>
+                            <?php foreach ( array_reverse( $bars ) as $bar ) : ?>
+                                <tr>
+                                    <td><?php echo esc_html( $bar['label'] ); ?></td>
+                                    <td class="sp-visitors-num"><?php echo esc_html( number_format_i18n( $bar['visitors'] ) ); ?></td>
+                                    <td class="sp-visitors-num"><?php echo esc_html( number_format_i18n( $bar['views'] ) ); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </details>
+            </div>
+
+            <div class="sp-visitors-panels">
+                <div class="sp-visitors-panel">
+                    <h2><?php esc_html_e( 'Most-viewed pages', 'societypress' ); ?></h2>
+                    <table class="widefat striped">
+                        <tbody>
+                            <?php foreach ( $top( 'page', 20 ) as $path => $n ) : ?>
+                                <tr>
+                                    <td><a href="<?php echo esc_url( sp_visit_page_url( (string) $path ) ); ?>"><?php echo esc_html( sp_visit_page_label( (string) $path ) ); ?></a></td>
+                                    <td class="sp-visitors-num"><?php echo esc_html( number_format_i18n( $n ) ); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php
+                $share_table( __( 'Where visitors came from', 'societypress' ), array_slice( $sources, 0, 15, true ) );
+                $share_table( __( 'What they used', 'societypress' ), $devices );
+                ?>
+            </div>
+        <?php endif; ?>
+
+        <p class="description"><?php esc_html_e( 'A person counts once a day in each browser they use. Someone who comes back on three days counts as three visitors. Administrators and known robots are left out. Only totals are kept, never who visited. Google Analytics counts differently, so its numbers will not match these exactly.', 'societypress' ); ?></p>
+    </div>
+    <?php
+}
 
 // ============================================================================
 // INSIGHTS — engagement & use metrics for the board
@@ -36412,6 +36924,24 @@ add_action( 'admin_init', function () {
         'sp_website_section'
     );
 
+    add_settings_field(
+        'visits_count',
+        __( 'Website Visitors', 'societypress' ),
+        function () {
+            echo '<input type="hidden" name="societypress_settings[visits_count]" value="0">';
+            printf(
+                '<label><input type="checkbox" name="societypress_settings[visits_count]" value="1" %s> %s</label>',
+                checked( sp_visits_counted(), true, false ),
+                esc_html__( 'Count visits to this website', 'societypress' )
+            );
+            echo '<p class="description">'
+               . esc_html__( 'Shows how many people visit and which pages they read, under Reports, then Website Visitors. Only totals are kept, never who visited. This needs no Google account.', 'societypress' )
+               . '</p>';
+        },
+        'sp-settings-website',
+        'sp_website_section'
+    );
+
 
     // ====================================================================
     // SECTION: Organization Information
@@ -38467,6 +38997,7 @@ function sp_sanitize_settings( array $input ): array {
         // browser, or just the number, and both reduce to that piece.
         'analytics_property_id'   => fn() => sp_analytics_property_ref( (string) ( $input['analytics_property_id'] ?? '' ) ),
         'analytics_exclude_admins'=> fn() => ! empty( $input['analytics_exclude_admins'] ) ? 1 : 0,
+        'visits_count'            => fn() => ! empty( $input['visits_count'] ) ? 1 : 0,
 
         // Login Notices (Privacy tab) — preserve newlines so paragraph splits
         // survive a save round-trip. wp_kses_post on render protects on output.
@@ -38759,7 +39290,7 @@ function sp_sanitize_settings( array $input ): array {
             'social_tiktok', 'social_x',
             'breadcrumbs_enabled', 'breadcrumb_home_label', 'breadcrumb_separator',
             'page_approval_required',
-            'analytics_google_id', 'analytics_property_id', 'analytics_exclude_admins',
+            'analytics_google_id', 'analytics_property_id', 'analytics_exclude_admins', 'visits_count',
         ]);
     }
 
@@ -46053,7 +46584,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.266',
+            'version'     => '1.5.267',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46061,7 +46592,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.266',
+            'version'     => '1.5.267',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46069,7 +46600,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.266',
+            'version'     => '1.5.267',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46077,7 +46608,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.266',
+            'version'     => '1.5.267',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46085,7 +46616,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.266',
+            'version'     => '1.5.267',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

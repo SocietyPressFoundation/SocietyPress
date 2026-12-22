@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.263
+ * Version:     1.5.264
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.263' );
+define( 'SOCIETYPRESS_VERSION', '1.5.264' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46053,7 +46053,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.263',
+            'version'     => '1.5.264',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46061,7 +46061,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.263',
+            'version'     => '1.5.264',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46069,7 +46069,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.263',
+            'version'     => '1.5.264',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46077,7 +46077,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.263',
+            'version'     => '1.5.264',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46085,7 +46085,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.263',
+            'version'     => '1.5.264',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -88891,7 +88891,26 @@ function sp_library_serial_fields( $item ): array {
         array_keys( sp_library_issue_fields() ),
         explode( ',', (string) ( $item->serial_fields ?? '' ) )
     );
-    return $chosen ? array_values( $chosen ) : [ 'date', 'volume', 'number' ];
+    if ( $chosen ) {
+        return array_values( $chosen );
+    }
+
+    // WHY look at the issues: an imported title may be tracked by Issue or
+    // Edition, and leaving those out hides the very number that moves.
+    $fields = [ 'date', 'volume', 'number' ];
+    if ( ! empty( $item->id ) ) {
+        global $wpdb;
+        $used = $wpdb->get_row( $wpdb->prepare(
+            "SELECT MAX(edition <> '') AS edition, MAX(issue <> '') AS issue FROM {$wpdb->prefix}sp_library_issues WHERE item_id = %d",
+            (int) $item->id
+        ) );
+        foreach ( [ 'edition', 'issue' ] as $key ) {
+            if ( ! empty( $used->$key ) ) {
+                $fields[] = $key;
+            }
+        }
+    }
+    return array_values( array_intersect( array_keys( sp_library_issue_fields() ), $fields ) );
 }
 
 /**
@@ -88964,13 +88983,28 @@ function sp_library_issue_row( $issue, array $fields ): array {
 }
 
 /**
+ * The numbers inside an issue's number: "3" is 3 to 3, "1-4" is 1 to 4.
+ *
+ * WHY only the front of the text: catalogers add notes such as "2 Summer" or
+ * "1-4 (133-136)", and the count is always what comes first.
+ *
+ * @return array{0:int,1:int}|null First and last number; null when it holds none.
+ */
+function sp_library_issue_number_span( ?string $text ): ?array {
+    if ( ! preg_match( '/^\s*\d{1,9}(?:\s*[-\x{2013},.\/&]\s*\d{1,9})*/u', (string) $text, $m ) ) {
+        return null;
+    }
+    preg_match_all( '/\d+/', $m[0], $nums );
+    return [ (int) min( $nums[0] ), (int) max( $nums[0] ) ];
+}
+
+/**
  * A guess at the next issue, to prefill the check-in form.
  *
- * WHY: almost every arrival is "the one after the last one". Copying the
- * latest issue with its number moved up by one, and its date moved by the
- * same gap as the last two, leaves the cataloger checking rather than typing.
- * When the number passes the most a volume has held before, the guess rolls
- * over to the next volume, so a quarterly goes from No. 4 to Vol. 28 No. 1.
+ * WHY: almost every arrival is "the one after the last one", so the cataloger
+ * should be checking rather than typing. Libraries record issues one at a time
+ * ("3") or a whole volume at once ("1-4"), with or without a month, and one
+ * title often mixes the two, so the guess follows how this title was logged.
  *
  * @param object[] $issues Every issue on hand, any order.
  * @return array<string,mixed> Column => value; empty when there is nothing to go on.
@@ -88980,53 +89014,163 @@ function sp_library_next_issue_guess( array $issues ): array {
         return [];
     }
 
-    $months = static function ( $i ): ?int {
-        return ( $i->pub_year && $i->pub_month ) ? (int) $i->pub_year * 12 + (int) $i->pub_month - 1 : null;
-    };
-
-    // The latest is the most recently published; failing dates, the last logged.
-    usort( $issues, static function ( $a, $b ) use ( $months ) {
-        return ( ( $months( $a ) ?? 0 ) <=> ( $months( $b ) ?? 0 ) ) ?: ( (int) $a->id <=> (int) $b->id );
-    } );
-    $last = end( $issues );
-    $prev = count( $issues ) > 1 ? $issues[ count( $issues ) - 2 ] : null;
-
-    $guess = [
-        'pub_year'  => $last->pub_year,
-        'pub_month' => null,
-        'pub_day'   => null,
-        'edition'   => $last->edition,
-        'volume'    => $last->volume,
-        'number'    => $last->number,
-        'issue'     => $last->issue,
-    ];
-
-    // Same gap as the last two, when both have a month and the gap is sane.
-    if ( $prev && null !== $months( $last ) && null !== $months( $prev ) ) {
-        $gap = $months( $last ) - $months( $prev );
-        if ( $gap > 0 && $gap <= 12 ) {
-            $next               = $months( $last ) + $gap;
-            $guess['pub_year']  = intdiv( $next, 12 );
-            $guess['pub_month'] = $next % 12 + 1;
+    // The count within a volume is kept in Number, or in Issue by some titles.
+    $seq = 'issue';
+    foreach ( $issues as $i ) {
+        if ( sp_library_issue_number_span( $i->number ) ) {
+            $seq = 'number';
+            break;
         }
     }
 
-    // Move the number up by one when it is a plain number.
-    if ( ctype_digit( (string) $last->number ) ) {
-        $per_volume = 0;
-        foreach ( $issues as $i ) {
-            if ( ctype_digit( (string) $i->number ) && (string) $i->volume !== (string) $last->volume ) {
-                $per_volume = max( $per_volume, (int) $i->number );
+    $rows = [];
+    foreach ( $issues as $i ) {
+        $vol  = sp_library_issue_number_span( $i->volume ) ?? sp_library_issue_number_span( $i->edition );
+        $span = sp_library_issue_number_span( $i->$seq );
+        $rows[] = [
+            'src'   => $i,
+            'year'  => (int) $i->pub_year,
+            'vol'   => $vol[1] ?? 0,
+            // Titles without volumes start their count over each year.
+            'group' => $vol[1] ?? (int) $i->pub_year,
+            'first' => $span[0] ?? 0,
+            'last'  => $span[1] ?? 0,
+            'month' => ( $i->pub_year && $i->pub_month ) ? (int) $i->pub_year * 12 + (int) $i->pub_month - 1 : null,
+        ];
+    }
+
+    // WHY volume and number come before month: an issue logged by year alone
+    // has no month, and must not count as older than one that does.
+    usort( $rows, static function ( $a, $b ) {
+        return [ $a['year'], $a['vol'], $a['last'], $a['month'] ?? 0, (int) $a['src']->id ]
+            <=> [ $b['year'], $b['vol'], $b['last'], $b['month'] ?? 0, (int) $b['src']->id ];
+    } );
+    $last = end( $rows );
+    $src  = $last['src'];
+
+    // How far each volume's count ran, and which volumes came out each year.
+    $ends    = [];
+    $starts  = [];
+    $by_year = [];
+    foreach ( $rows as $r ) {
+        $g = $r['group'];
+        if ( $r['last'] ) {
+            $ends[ $g ]   = max( $ends[ $g ] ?? 0, $r['last'] );
+            $starts[ $g ] = min( $starts[ $g ] ?? PHP_INT_MAX, $r['first'] );
+        }
+        $by_year[ $r['year'] ][ $g ] = true;
+    }
+    $past = $ends;
+    unset( $past[ $last['group'] ] );
+
+    // The usual size of a volume, from recent ones, so one odd year is ignored.
+    $recent     = array_slice( array_values( $past ), -5 );
+    $counts     = array_count_values( $recent );
+    $per_volume = 0;
+    foreach ( $counts as $size => $times ) {
+        if ( ! $per_volume || $times > $counts[ $per_volume ] || ( $times === $counts[ $per_volume ] && $size > $per_volume ) ) {
+            $per_volume = $size;
+        }
+    }
+
+    // The usual gap between issues; a missing issue makes one gap too long.
+    $gaps = [];
+    $prev = null;
+    foreach ( array_slice( $rows, -8 ) as $r ) {
+        if ( null !== $r['month'] && null !== $prev && $r['month'] > $prev && $r['month'] - $prev <= 12 ) {
+            $gaps[] = $r['month'] - $prev;
+        }
+        $prev = $r['month'];
+    }
+    $gap = 0;
+    if ( $gaps ) {
+        $counts = array_count_values( $gaps );
+        foreach ( $gaps as $g ) {
+            if ( ! $gap || $counts[ $g ] >= $counts[ $gap ] ) {
+                $gap = $g;
             }
         }
-        if ( $per_volume && (int) $last->number >= $per_volume && ctype_digit( (string) $last->volume ) ) {
-            $guess['volume'] = (string) ( (int) $last->volume + 1 );
-            $guess['number'] = '1';
-        } else {
-            $guess['number'] = (string) ( (int) $last->number + 1 );
+    }
+
+    // First volume on hand: a monthly that has reached No. 12 is complete.
+    if ( ! $per_volume && $gap && 0 === 12 % $gap && $last['last'] >= 12 / $gap && 12 !== $gap ) {
+        $per_volume = $last['last'];
+    }
+
+    // Some titles never start the count over: Vol. 12 No. 48, Vol. 13 No. 49.
+    $running = $past && $last['last'] && $starts[ $last['group'] ] > max( $past );
+    $is_span = $last['last'] > $last['first'];
+
+    if ( ! $last['last'] ) {
+        $rolls = true;
+    } elseif ( $running ) {
+        $rolls = false;
+    } elseif ( $per_volume ) {
+        $rolls = $last['last'] >= $per_volume;
+    } else {
+        // Nothing to compare with: "1-4" reads as a whole volume, "1" does not.
+        $rolls = $is_span && 1 === $last['first'];
+    }
+
+    $guess = [
+        'pub_year'  => $src->pub_year,
+        'pub_month' => null,
+        'pub_day'   => null,
+        'edition'   => $src->edition,
+        'volume'    => $src->volume,
+        'number'    => null,
+        'issue'     => null,
+    ];
+
+    if ( $rolls ) {
+        foreach ( [ 'volume', 'edition' ] as $key ) {
+            $span = sp_library_issue_number_span( $src->$key );
+            if ( $span ) {
+                $guess[ $key ] = (string) ( $span[1] + 1 );
+                break;
+            }
         }
-    } elseif ( ctype_digit( (string) $last->issue ) ) {
-        $guess['issue'] = (string) ( (int) $last->issue + 1 );
+    }
+
+    if ( $last['last'] ) {
+        // One issue logged on its own means this title arrives one at a time.
+        $singly = ! $is_span;
+        foreach ( $rows as $r ) {
+            if ( $r['group'] === $last['group'] && $r['last'] && $r['first'] === $r['last'] ) {
+                $singly = true;
+            }
+        }
+        $from = $rolls ? 1 : $last['last'] + 1;
+        $to   = $singly ? $from : $from + $last['last'] - $last['first'];
+        if ( ! $rolls && ! $running && $per_volume ) {
+            $to = min( $to, $per_volume );
+        }
+        $mark          = strpos( (string) $src->$seq, '/' ) !== false ? '/' : '-';
+        $guess[ $seq ] = $to > $from ? $from . $mark . $to : (string) $from;
+    }
+
+    // Alongside Number, a plain Issue is a running count of its own.
+    if ( 'number' === $seq && ctype_digit( (string) $src->issue ) ) {
+        $guess['issue'] = (string) ( (int) $src->issue + 1 );
+    }
+
+    if ( null !== $last['month'] ) {
+        if ( ! $gap && $rolls && ( $is_span || ( ! $last['last'] && $last['vol'] ) ) ) {
+            $gap = 12;
+        } elseif ( ! $gap && $per_volume && 0 === 12 % $per_volume ) {
+            $gap = intdiv( 12, $per_volume );
+        }
+        if ( $gap ) {
+            $guess['pub_year']  = intdiv( $last['month'] + $gap, 12 );
+            $guess['pub_month'] = ( $last['month'] + $gap ) % 12 + 1;
+        }
+    } elseif ( $rolls && $last['year'] ) {
+        // Two volumes a year stay in the same year until both have arrived.
+        $this_year = count( $by_year[ $last['year'] ] );
+        $last_year = count( $by_year[ $last['year'] - 1 ] ?? [] );
+        if ( $this_year >= $last_year ) {
+            $guess['pub_year'] = $last['year'] + 1;
+        }
     }
 
     return $guess;
@@ -89361,7 +89505,8 @@ function sp_render_library_item_edit_page(): void {
     $serials_on = (int) ( $item->use_serials ?? 0 ) === 1;
 
     $issue_notices = [
-        'added'   => [ 'success', __( 'Issue checked in.', 'societypress' ) ],
+        /* translators: %s: title of the periodical */
+        'added'   => [ 'success', sprintf( __( 'Issue checked in: %s', 'societypress' ), $item->title ?? '' ) ],
         'updated' => [ 'success', __( 'Issue updated.', 'societypress' ) ],
         'deleted' => [ 'success', __( 'Issue deleted.', 'societypress' ) ],
         'empty'   => [ 'error', __( 'Fill in at least one field to check in an issue.', 'societypress' ) ],
@@ -89622,7 +89767,10 @@ function sp_render_library_item_edit_page(): void {
                     }
                     $values = $editing ? (array) $editing : sp_library_next_issue_guess( $issues );
                     ?>
-                    <h2 id="sp-issue-form-heading"><?php echo $editing ? esc_html__( 'Edit Issue', 'societypress' ) : esc_html__( 'Check In New Issue', 'societypress' ); ?></h2>
+                    <h2 id="sp-issue-form-heading"><?php
+                        /* translators: %s: title of the periodical */
+                        echo esc_html( sprintf( $editing ? __( 'Edit Issue: %s', 'societypress' ) : __( 'Check In New Issue: %s', 'societypress' ), $item->title ) );
+                    ?></h2>
                     <?php if ( ! $editing && $values ) : ?>
                         <p class="description"><?php esc_html_e( 'Filled in with a guess at the next issue. Correct anything that is wrong.', 'societypress' ); ?></p>
                     <?php endif; ?>

@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.264] — 2026-12-22
+
+### Changed
+- When you check in an issue of a periodical, the periodical's title now appears above the form and in the "Issue checked in" message.
+
+### Fixed
+- The check-in form now suggests the right next issue far more often. It used to stop at an old issue when some were logged by year only, and it repeated the last entry when a whole volume was logged at once, such as "1-4".
+- Periodicals tracked by Issue or Edition now show those boxes on the check-in form without any setup.
+
 ## [1.5.263] — 2026-12-21
 
 ### Changed

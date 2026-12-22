@@ -69,4 +69,4 @@ Each guide opens with one paragraph: what the module is, who it's for. Then 2-4 
 - "Visitor" = someone reading your site without logging in.
 - "Admin" = the volunteer who manages the site (you, probably).
 - "Society" = your organization.
-- Paths start from the drop-down groups in the admin sidebar — **Members**, **Money**, **Events**, **Meetings & Board**, **Volunteers**, **Library**, **Research**, **Newsletters & Email**, **Surveys**, **Website**, **Reports** and **Settings**. An administrator can rearrange them under **Settings → Admin Sidebar**, so on your site a screen may live somewhere else.
+- Paths start from the drop-down groups in the admin sidebar — **Members**, **Money**, **Events**, **Meetings & Board**, **Volunteers**, **Library**, **Research**, **Newsletters**, **Email**, **Surveys**, **Website**, **Reports** and **Settings**. An administrator can rearrange them under **Settings → Admin Sidebar**, so on your site a screen may live somewhere else.

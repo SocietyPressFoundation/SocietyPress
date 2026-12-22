@@ -53,7 +53,7 @@ Receipts go out automatically the moment Stripe confirms the payment. The email 
 - The dedication, if one was provided.
 - 501(c)(3) language including your EIN — but only if the EIN is configured under **Settings → Organization**. If it's blank, the receipt simply thanks the donor without tax-status language.
 
-For gifts recorded by hand, tick them on the **Donations** list and click **Send Acknowledgment Email**. Its wording is under **Newsletters & Email → Email Templates**.
+For gifts recorded by hand, tick them on the **Donations** list and click **Send Acknowledgment Email**. Its wording is under **Email → Email Templates**.
 
 ## How recurring donations work
 

@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.268] — 2026-12-22
+
+### Changed
+- **Newsletters and Email are now two sections in the admin sidebar.** Newsletters holds the newsletter archive and Import Newsletters. Email holds Messages, Send Email, Sent Email, Email Templates and Subscribers. If you arranged the sidebar yourself, your arrangement stays and only this section splits in two. You can still move anything under Settings, Admin Sidebar.
+
 ## [1.5.267] — 2026-12-22
 
 ### Added

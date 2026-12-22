@@ -13,7 +13,7 @@ Messages turns your website's contact form into an inbox the whole team can see.
 
 1. Go to **Forms & Surveys**, open your contact form, and click its settings.
 2. Tick **Send to Messages** and save.
-3. Go to **Newsletters & Email → Messages** and click **Settings**.
+3. Go to **Email → Messages** and click **Settings**.
 4. Under **Topics and who answers them**, tick the people who answer each topic. The first person ticked is assigned the message. Everyone ticked is told about it.
 5. Under **Research questions**, enter the addresses research questions go to. Every address gets every research question.
 6. Choose who gets the reminder emails and when.

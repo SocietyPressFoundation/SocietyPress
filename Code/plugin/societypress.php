@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.267
+ * Version:     1.5.268
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.267' );
+define( 'SOCIETYPRESS_VERSION', '1.5.268' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -8556,7 +8556,7 @@ add_action( 'admin_init', function () {
  *
  * WHAT THE USER SEES: one "SocietyPress" menu whose children are the groups
  * defined in sp_default_menu_config() — Members, Money, Events, Meetings &
- * Board, Volunteers, Library, Research, Newsletters & Email, Website, Reports,
+ * Board, Volunteers, Library, Research, Newsletters, Email, Website, Reports,
  * Settings — each opening a flyout panel of its screens.
  * That function is the source of truth for the arrangement; an administrator
  * can override it from Settings → Admin Sidebar. Anything registered but not
@@ -15011,8 +15011,8 @@ add_action( 'admin_head', function () {
 /* ==========================================================================
    SIDEBAR WIDTH — wider than WordPress's 160px
    WHY: 160px was measured for one-word blogging labels. Our group names are
-        the society's own words for the work — "Newsletters & Email",
-        "Meetings & Board" — and at 160px they ran under the arrow and got
+        the society's own words for the work — "Meetings & Board",
+        "Forms & Surveys" — and at 160px they ran under the arrow and got
         clipped. Shortening them to fit would have meant naming the menu
         after the layout instead of after the work. The menu moves instead.
    WHY min-width 961px: below that WordPress folds the menu to icons on its
@@ -15893,12 +15893,13 @@ function sp_default_menu_config(): array {
                            [ 'heading' => __( 'Links for researchers', 'societypress' ) ],
                            'sp-library', 'sp-resource-categories', 'sp-import-links' ] ],
 
-            [ 'id' => 'communications', 'label' => __( 'Newsletters & Email', 'societypress' ), 'icon' => 'dashicons-email-alt',
+            [ 'id' => 'newsletters', 'label' => __( 'Newsletters', 'societypress' ), 'icon' => 'dashicons-media-document',
+              'items' => [ 'sp-newsletter-archive', 'sp-import-newsletters' ] ],
+
+            [ 'id' => 'communications', 'label' => __( 'Email', 'societypress' ), 'icon' => 'dashicons-email-alt',
               // WHY Sent Email directly under Send Email: the two names differ by
               // one letter, so they read as a pair only when they sit together.
-              'items' => [ 'sp-messages', 'sp-blast-email', 'sp-email-log', 'sp-email-templates', 'sp-subscribers',
-                           [ 'heading' => __( 'Newsletters', 'societypress' ) ],
-                           'sp-newsletter-archive', 'sp-import-newsletters' ] ],
+              'items' => [ 'sp-messages', 'sp-blast-email', 'sp-email-log', 'sp-email-templates', 'sp-subscribers' ] ],
 
             [ 'id' => 'surveys', 'label' => __( 'Forms & Surveys', 'societypress' ), 'icon' => 'dashicons-clipboard',
               'items' => [ 'sp-qn' ] ],
@@ -16082,7 +16083,54 @@ function sp_get_saved_menu_layout(): ?array {
     if ( ! is_array( $saved ) || empty( $saved['groups'] ) ) {
         return null;
     }
-    return sp_fold_retired_menu_groups( $saved );
+    return sp_split_newsletters_menu_group( sp_fold_retired_menu_groups( $saved ) );
+}
+
+/**
+ * Give a layout saved before 1.5.268 its separate Newsletters and Email groups.
+ *
+ * WHY: a saved layout keeps the old combined group, so a society that had ever
+ *      arranged its menu would never see the split. Every save made since then
+ *      stores a 'newsletters' group, so this leaves those alone, including one
+ *      where the admin has put the two back together.
+ *
+ * INVARIANT: read-only, like the folding above. A label the admin typed stays.
+ *
+ * @param array $saved The stored layout.
+ * @return array The same layout with the combined group split in two.
+ */
+function sp_split_newsletters_menu_group( array $saved ): array {
+    $groups = array_values( (array) ( $saved['groups'] ?? [] ) );
+    $ids    = array_column( $groups, 'id' );
+    $at     = array_search( 'communications', $ids, true );
+    if ( false === $at || in_array( 'newsletters', $ids, true ) ) {
+        return $saved;
+    }
+
+    $moving = [];
+    $email  = [];
+    foreach ( (array) ( $groups[ $at ]['items'] ?? [] ) as $it ) {
+        if ( in_array( $it['slug'] ?? '', [ 'sp-newsletter-archive', 'sp-import-newsletters' ], true ) ) {
+            $moving[] = $it;
+        } elseif ( ! in_array( $it['heading'] ?? '', [ 'Newsletters', __( 'Newsletters', 'societypress' ) ], true ) ) {
+            $email[] = $it;
+        }
+    }
+    $groups[ $at ]['items'] = $email;
+    if ( in_array( $groups[ $at ]['label'] ?? '', [ 'Newsletters & Email', __( 'Newsletters & Email', 'societypress' ) ], true ) ) {
+        $groups[ $at ]['label'] = __( 'Email', 'societypress' );
+    }
+
+    array_splice( $groups, $at, 0, [ [
+        'id'     => 'newsletters',
+        'label'  => __( 'Newsletters', 'societypress' ),
+        'custom' => false,
+        'hidden' => ! empty( $groups[ $at ]['hidden'] ),
+        'items'  => $moving,
+    ] ] );
+
+    $saved['groups'] = $groups;
+    return $saved;
 }
 
 /**
@@ -46584,7 +46632,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.267',
+            'version'     => '1.5.268',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46592,7 +46640,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.267',
+            'version'     => '1.5.268',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46600,7 +46648,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.267',
+            'version'     => '1.5.268',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46608,7 +46656,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.267',
+            'version'     => '1.5.268',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46616,7 +46664,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.267',
+            'version'     => '1.5.268',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

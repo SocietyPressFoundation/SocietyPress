@@ -74,7 +74,7 @@ Words SocietyPress uses, defined in plain English. If a term in another guide is
 
 ## Communications
 
-**Blast email** — An email sent to all members or a chosen group, from **Newsletters & Email → Send Email**. Not the same as transactional email.
+**Blast email** — An email sent to all members or a chosen group, from **Email → Send Email**. Not the same as transactional email.
 
 **Transactional email** — System-generated email triggered by a single event: a renewal reminder, an event confirmation, a password reset. Always one-to-one. Goes through `wp_mail()`.
 

@@ -12,7 +12,7 @@ Send one email to all your members, or to a group of them. SocietyPress sends it
 
 ## How to send your first email
 
-**Newsletters & Email → Send Email → Compose New.**
+**Email → Send Email → Compose New.**
 
 - **Subject** — required.
 - **Recipients** — All Active Members, By Group, Mailing list subscribers, Renewal due soon, Recently joined, or Birthdays this month. Each shows how many people it reaches. Underneath, tick one or more membership plans to send only to members on those plans.
@@ -47,7 +47,7 @@ For a notice everyone must get — an emergency, a quorum call — tick **Send e
 
 When an address stops working, the mail server sends a "delivery failed" notice back to the mailbox your email comes from. SocietyPress can read those notices for you.
 
-1. Go to **Newsletters & Email → Send Email** and find the **Bounced email** box.
+1. Go to **Email → Send Email** and find the **Bounced email** box.
 2. Enter the mailbox your email is sent from, its password and the mail server (usually "mail." followed by your website's name).
 3. Tick **Check this mailbox every hour** and click **Save and check now**.
 
@@ -55,7 +55,7 @@ Members whose address bounced appear on the Members page under **Needs Attention
 
 ## How to see what happened
 
-**Newsletters & Email → Send Email** lists every email with its status and how many were sent and how many failed. A failure means WordPress couldn't hand that copy to your mail server; it doesn't tell you about mail that was accepted and later bounced or sorted into junk.
+**Email → Send Email** lists every email with its status and how many were sent and how many failed. A failure means WordPress couldn't hand that copy to your mail server; it doesn't tell you about mail that was accepted and later bounced or sorted into junk.
 
 **Email Templates**, in the same menu, is something else: the wording of the emails SocietyPress sends on its own — welcome, renewal reminders, event confirmations.
 

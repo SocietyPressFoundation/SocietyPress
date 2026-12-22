@@ -3143,7 +3143,7 @@ function gsp_drive_refresh( WP_REST_Request $request ) {
  *
  * WHY the cards live in the database and never in this theme: the theme is in
  * a public repo, and no society gets named anywhere public until it has said
- * yes in writing. The permission box below enforces that.
+ * yes. The permission box below enforces that.
  */
 function gsp_register_society_sites(): void {
     register_post_type( 'gsp_society_site', [
@@ -3227,7 +3227,7 @@ function gsp_render_society_box( WP_Post $post ): void {
     <p>
         <label>
             <input type="checkbox" name="gsp_society_permission" value="1" <?php checked( $value( 'permission' ), '1' ); ?>>
-            <strong>This society gave written permission to appear here</strong>
+            <strong>This society gave permission to appear here</strong>
         </label><br>
         <span class="description">Without this, the card stays a draft.</span>
     </p>

@@ -4,7 +4,7 @@ Theme URI: https://societypress.net
 Author: SocietyPress Contributors
 Author URI: https://societypress.net
 Description: The official theme for societypress.net — the home of SocietyPress, a free, open-source WordPress platform for genealogical society administrators.
-Version: 1.1.51
+Version: 1.1.53
 License: GNU General Public License v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: getsocietypress
@@ -4412,6 +4412,21 @@ body.bbpress .page-content .container {
 
 .showcase-society-card__note {
     margin: var(--spacing-md) 0 0;
+}
+
+.showcase-society-card--invite {
+    display: flex;
+    align-items: center;
+    border: 2px dashed var(--color-accent);
+    text-align: center;
+}
+
+.showcase-society-card--invite .showcase-theme-card__body {
+    width: 100%;
+}
+
+.showcase-society-card--invite .showcase-theme-card__description {
+    margin-bottom: var(--spacing-lg);
 }
 
 .showcase-societies__preview {

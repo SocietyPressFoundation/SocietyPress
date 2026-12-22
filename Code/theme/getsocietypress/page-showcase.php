@@ -163,6 +163,15 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
                     </div>
                 </div>
             <?php endforeach; ?>
+
+            <?php // The download page opens with the choice between running it yourself and having us host it. ?>
+            <div class="showcase-theme-card showcase-society-card showcase-society-card--invite">
+                <div class="showcase-theme-card__body">
+                    <h3 class="showcase-theme-card__name">Your society could be next</h3>
+                    <p class="showcase-theme-card__description">Run SocietyPress yourself for free, or have us host it for you.</p>
+                    <a href="<?php echo esc_url( home_url( '/download/' ) ); ?>" class="btn btn-primary btn-lg">Add Your Society Here</a>
+                </div>
+            </div>
         </div>
 
     </div>
@@ -253,7 +262,7 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
             </div>
 
             <?php if ( $gsp_societies ) : ?>
-                <h2>Add Your Society</h2>
+                <h2>Already Running SocietyPress?</h2>
             <?php else : ?>
                 <h2>Society Sites, Coming Soon</h2>
 
@@ -276,7 +285,7 @@ $gsp_societies       = gsp_get_society_sites( $gsp_gallery_preview );
                 <a href="<?php echo esc_url( home_url( '/community/' ) ); ?>" class="btn btn-primary btn-lg">
                     Submit Your Site
                 </a>
-                <a href="<?php echo esc_url( home_url( '/download/' ) ); ?>" class="btn btn-secondary btn-lg">
+                <a href="<?php echo esc_url( home_url( '/download/' ) ); ?>" class="btn btn-outline btn-lg">
                     Download SocietyPress
                 </a>
             </div>

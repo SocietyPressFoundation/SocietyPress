@@ -2160,6 +2160,7 @@ function gsp_add_site_tools_menu(): void {
     add_submenu_page( 'gsp-site-tools', 'Society gallery', 'Society gallery', 'manage_options', 'edit.php?post_type=gsp_society_site' );
     add_submenu_page( 'gsp-site-tools', 'Donations', 'Donations', 'manage_options', 'admin.php?page=sp-donations' );
     add_submenu_page( 'gsp-site-tools', 'Email subscribers', 'Email subscribers', 'manage_options', 'admin.php?page=sp-subscribers' );
+    add_submenu_page( 'gsp-site-tools', 'Website visitors', 'Website visitors', 'manage_options', 'admin.php?page=sp-visitors' );
 }
 add_action( 'admin_menu', 'gsp_add_site_tools_menu', 1000 );
 
@@ -2205,6 +2206,7 @@ function gsp_render_site_tools_page(): void {
             [ 'Donations', admin_url( 'admin.php?page=sp-donations' ) ],
             [ 'Email subscribers', admin_url( 'admin.php?page=sp-subscribers' ) ],
             [ 'Forums', admin_url( 'edit.php?post_type=forum' ) ],
+            [ 'Website visitors', admin_url( 'admin.php?page=sp-visitors' ) ],
             [ 'Installs', admin_url( 'admin.php?page=gsp-installs' ) ],
         ],
         'Hosting' => [
@@ -2220,22 +2222,70 @@ function gsp_render_site_tools_page(): void {
         ],
     ];
     ?>
+    <style>
+    /* WordPress stops a card at 520px, which left most of a wide screen empty. */
+    .gsp-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-top: 20px; }
+    .gsp-tools .card { max-width: none; min-width: 0; margin: 0; }
+    .gsp-tools__wide { grid-column: 1 / -1; }
+    .gsp-tools .gsp-pulse { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .gsp-tools .gsp-pulse__panel { border-top: none; }
+    .gsp-tools .gsp-pulse__footer { grid-column: 1 / -1; }
+    .gsp-tools__numbers { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0 0 16px; }
+    .gsp-tools__numbers strong { display: block; font-size: 32px; line-height: 1.2; }
+    .gsp-tools__pages li { display: flex; justify-content: space-between; gap: 16px; }
+    </style>
     <div class="wrap">
         <h1>Site tools</h1>
-        <?php foreach ( $groups as $heading => $links ) : ?>
-            <div class="card">
-                <h2 class="title"><?php echo esc_html( $heading ); ?></h2>
-                <ul>
-                    <?php foreach ( $links as $link ) : ?>
-                        <li><a href="<?php echo esc_url( $link[1] ); ?>"<?php echo empty( $link[2] ) ? '' : ' target="_blank" rel="noopener"'; ?>><?php echo esc_html( $link[0] ); ?></a></li>
-                    <?php endforeach; ?>
-                </ul>
+        <div class="gsp-tools">
+            <?php foreach ( $groups as $heading => $links ) : ?>
+                <div class="card">
+                    <h2 class="title"><?php echo esc_html( $heading ); ?></h2>
+                    <ul>
+                        <?php foreach ( $links as $link ) : ?>
+                            <li><a href="<?php echo esc_url( $link[1] ); ?>"<?php echo empty( $link[2] ) ? '' : ' target="_blank" rel="noopener"'; ?>><?php echo esc_html( $link[0] ); ?></a></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endforeach; ?>
+            <?php gsp_render_site_tools_visitors(); ?>
+            <div class="card gsp-tools__wide">
+                <h2 class="title">Community Pulse</h2>
+                <?php gsp_dashboard_pulse_render(); ?>
             </div>
-        <?php endforeach; ?>
-        <div class="card">
-            <h2 class="title">Community Pulse</h2>
-            <?php gsp_dashboard_pulse_render(); ?>
         </div>
+    </div>
+    <?php
+}
+
+/**
+ * The last week's visitors, from SocietyPress's own count.
+ */
+function gsp_render_site_tools_visitors(): void {
+    if ( ! function_exists( 'sp_visit_page_label' ) ) {
+        return;
+    }
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_visit_counts';
+    $since = wp_date( 'Y-m-d', strtotime( '-6 days' ) );
+    $sums  = $wpdb->get_results( $wpdb->prepare( "SELECT kind, SUM(total) AS n FROM {$table} WHERE kind IN ( 'visitors', 'views' ) AND day >= %s GROUP BY kind", $since ), OBJECT_K );
+    $pages = $wpdb->get_results( $wpdb->prepare( "SELECT name, SUM(total) AS n FROM {$table} WHERE kind = 'page' AND day >= %s GROUP BY name ORDER BY n DESC LIMIT 5", $since ) );
+    ?>
+    <div class="card">
+        <h2 class="title">Visitors, last 7 days</h2>
+        <div class="gsp-tools__numbers">
+            <div><strong><?php echo esc_html( number_format_i18n( (int) ( $sums['visitors']->n ?? 0 ) ) ); ?></strong> visitors</div>
+            <div><strong><?php echo esc_html( number_format_i18n( (int) ( $sums['views']->n ?? 0 ) ) ); ?></strong> pages viewed</div>
+        </div>
+        <?php if ( $pages ) : ?>
+            <ul class="gsp-tools__pages">
+                <?php foreach ( $pages as $page ) : ?>
+                    <li><a href="<?php echo esc_url( sp_visit_page_url( $page->name ) ); ?>"><?php echo esc_html( sp_visit_page_label( $page->name ) ); ?></a> <span><?php echo esc_html( number_format_i18n( (int) $page->n ) ); ?></span></li>
+                <?php endforeach; ?>
+            </ul>
+        <?php else : ?>
+            <p>No visits counted yet.</p>
+        <?php endif; ?>
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-visitors' ) ); ?>">See the full report</a></p>
     </div>
     <?php
 }

@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.269] — 2026-12-23
+
+### Removed
+- **Messages is gone.** Contact forms email the addresses under "Email me when someone answers" again, and nothing sorts or forwards what people write. Any conversations already saved stay in your database, but there is no longer a screen for them.
+
 ## [1.5.268] — 2026-12-22
 
 ### Changed

@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.271] — 2026-12-25
+
+### Added
+- **The member directory can show street addresses.** Turn on "Street address" under Settings → Directory. It is off until you choose it, and members who turned off "Show address" stay hidden.
+
+### Fixed
+- **Print Directory now respects "Show address".** It used to print the address of members who had asked to keep it private.
+
 ## [1.5.270] — 2026-12-24
 
 ### Added

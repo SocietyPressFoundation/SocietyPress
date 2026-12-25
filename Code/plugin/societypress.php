@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.270
+ * Version:     1.5.271
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.270' );
+define( 'SOCIETYPRESS_VERSION', '1.5.271' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -82,6 +82,9 @@ register_activation_hook( __FILE__, function () {
             'renewal_opens_months'    => 3,
             // Directory — what shows up on the membership listing page
             'dir_show_city_state'     => 1,
+            // Off by default: members have only ever had their city and state
+            // shown online, so publishing streets must be the society's choice.
+            'dir_show_street'         => 0,
             'dir_show_phone'          => 1,
             'dir_show_email'          => 1,
             'dir_show_website'        => 1,
@@ -28603,7 +28606,9 @@ add_action( 'admin_init', function () {
             $letter = '#';
         }
 
-        $addr_bits = array_filter( [
+        // Address — only if the member allows it. The printout gets handed
+        // around, so it has to honor the same choice the online directory does.
+        $addr_bits = empty( $m->dir_show_address ) ? [] : array_filter( [
             trim( (string) $m->address_1 ),
             trim( (string) $m->address_2 ),
             trim( trim( (string) $m->city ) . ( $m->state ? ', ' . $m->state : '' ) . ( $m->postal_code ? ' ' . $m->postal_code : '' ), ', ' ),
@@ -38371,6 +38376,7 @@ add_action( 'admin_init', function () {
             // Name is always shown — you can't have a directory without names.
             $columns = [
                 'dir_show_city_state' => [ __( 'City / State', 'societypress' ),        __( 'Show city and state', 'societypress' ) ],
+                'dir_show_street'     => [ __( 'Street address', 'societypress' ),      __( 'Show street address and ZIP code to logged-in members', 'societypress' ) ],
                 'dir_show_phone'      => [ __( 'Phone', 'societypress' ),               __( 'Show phone number', 'societypress' ) ],
                 'dir_show_email'      => [ __( 'Email', 'societypress' ),               __( 'Show email address', 'societypress' ) ],
                 'dir_show_website'    => [ __( 'Website', 'societypress' ),             __( 'Show personal website', 'societypress' ) ],
@@ -39101,6 +39107,7 @@ function sp_sanitize_settings( array $input ): array {
 
         // Directory — checkboxes: present = 1, absent = 0
         'dir_show_city_state'     => fn() => ! empty( $input['dir_show_city_state'] ) ? 1 : 0,
+        'dir_show_street'         => fn() => ! empty( $input['dir_show_street'] ) ? 1 : 0,
         'dir_show_phone'          => fn() => ! empty( $input['dir_show_phone'] ) ? 1 : 0,
         'dir_show_email'          => fn() => ! empty( $input['dir_show_email'] ) ? 1 : 0,
         'dir_show_website'        => fn() => ! empty( $input['dir_show_website'] ) ? 1 : 0,
@@ -39343,7 +39350,7 @@ function sp_sanitize_settings( array $input ): array {
     // Directory page — signature: dir_per_page select is always present
     if ( array_key_exists( 'dir_per_page', $input ) ) {
         $page_keys = array_merge( $page_keys, [
-            'dir_show_city_state', 'dir_show_phone', 'dir_show_email',
+            'dir_show_city_state', 'dir_show_street', 'dir_show_phone', 'dir_show_email',
             'dir_show_website', 'dir_show_tier', 'dir_show_join_date',
             'dir_show_surnames', 'dir_name_format', 'dir_per_page',
             'profile_changes_require_approval',
@@ -46576,7 +46583,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.270',
+            'version'     => '1.5.271',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46584,7 +46591,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.270',
+            'version'     => '1.5.271',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46592,7 +46599,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.270',
+            'version'     => '1.5.271',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46600,7 +46607,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.270',
+            'version'     => '1.5.271',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46608,7 +46615,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.270',
+            'version'     => '1.5.271',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -52189,6 +52196,31 @@ function sp_directory_display_name( $m, string $format = 'last_first' ): string 
 }
 
 /**
+ * The address text the directory shows for a member, per the society's settings.
+ *
+ * WHY shared: the list and the member card must never disagree about how much
+ *     of an address is public. Callers check dir_show_address first, and pass
+ *     a decrypted row when dir_show_street is on.
+ *
+ * @param object $member   Member row.
+ * @param array  $settings The societypress_settings option array.
+ * @return string Unescaped text, or '' when there is nothing to show.
+ */
+function sp_directory_location( object $member, array $settings ): string {
+    $street = ! empty( $settings['dir_show_street'] );
+    $parts  = $street ? [ $member->address_1 ?? '', $member->address_2 ?? '' ] : [];
+
+    if ( ! empty( $settings['dir_show_city_state'] ) ) {
+        $parts[] = $member->city ?? '';
+        $parts[] = $member->state ?? '';
+    }
+
+    $text = implode( ', ', array_filter( array_map( static fn( $v ) => trim( (string) $v ), $parts ) ) );
+
+    return $street ? trim( $text . ' ' . ( $member->postal_code ?? '' ) ) : $text;
+}
+
+/**
  * Render the membership directory — the main content between header and footer.
  *
  * WHY: This function builds the complete directory UI: search bar, filter
@@ -52396,9 +52428,11 @@ function sp_render_directory( array $settings ): void {
     $query_params = array_merge( $params, [ $per_page, $offset ] );
     $members      = $wpdb->get_results( $wpdb->prepare( $query, ...$query_params ) );
     sp_attach_household_partners( (array) $members );
-    // No decrypt pass here: the public directory renders none of the encrypted
-    // fields (cell/work_phone/alt_phone/fax), so decrypting every row was pure
-    // wasted crypto on each page load.
+    // Street addresses are encrypted at rest. They are the only encrypted field
+    // this page renders, so skip the decrypt pass when the society hides them.
+    if ( ! empty( $settings['dir_show_street'] ) ) {
+        $members = sp_member_decrypt_rows( (array) $members );
+    }
 
 
     // ---- Load surnames for all members on this page (one query, not N) ----
@@ -52448,7 +52482,7 @@ function sp_render_directory( array $settings ): void {
 
     // ---- Determine which columns to show (society-level settings) ----
 
-    $show_city_state = ! empty( $settings['dir_show_city_state'] );
+    $show_location   = ! empty( $settings['dir_show_city_state'] ) || ! empty( $settings['dir_show_street'] );
     $show_phone      = ! empty( $settings['dir_show_phone'] );
     $show_email      = ! empty( $settings['dir_show_email'] );
     $show_website    = ! empty( $settings['dir_show_website'] );
@@ -52459,7 +52493,7 @@ function sp_render_directory( array $settings ): void {
 
     // Count columns for the "no results" colspan
     $col_count = 1; // Name is always shown
-    if ( $show_city_state ) $col_count++;
+    if ( $show_location )   $col_count++;
     if ( $show_phone )      $col_count++;
     if ( $show_email )      $col_count++;
     if ( $show_website )    $col_count++;
@@ -52672,7 +52706,7 @@ function sp_render_directory( array $settings ): void {
                     <th class="sp-col-name"<?php echo $aria_sort( 'last_name' ); ?>>
                         <a href="<?php echo $sort_url( 'last_name' ); ?>"><?php echo esc_html__( 'Name', 'societypress' ); ?><?php echo $sort_arrow( 'last_name' ); ?></a>
                     </th>
-                    <?php if ( $show_city_state ) : ?>
+                    <?php if ( $show_location ) : ?>
                         <th class="sp-col-location"<?php echo $aria_sort( 'city' ); ?>>
                             <a href="<?php echo $sort_url( 'city' ); ?>"><?php echo esc_html__( 'Location', 'societypress' ); ?><?php echo $sort_arrow( 'city' ); ?></a>
                         </th>
@@ -52721,13 +52755,12 @@ function sp_render_directory( array $settings ): void {
                 <tr>
                     <td class="sp-col-name" data-label="<?php echo esc_attr__( 'Name', 'societypress' ); ?>"><a href="#" class="sp-member-name-link" data-user-id="<?php echo (int) $m->user_id; ?>"><?php echo $display_name; ?></a></td>
 
-                    <?php if ( $show_city_state ) : ?>
+                    <?php if ( $show_location ) : ?>
                         <td class="sp-col-location" data-label="<?php echo esc_attr__( 'Location', 'societypress' ); ?>">
                             <?php
                             // Respect the member's address privacy preference
                             if ( ! empty( $m->dir_show_address ) ) {
-                                $parts = array_filter( [ $m->city, $m->state ] );
-                                echo esc_html( implode( ', ', $parts ) );
+                                echo esc_html( sp_directory_location( $m, $settings ) );
                             }
                             ?>
                         </td>
@@ -53454,9 +53487,8 @@ function sp_ajax_member_detail(): void {
     }
 
     // Location — society setting + member preference
-    if ( ! empty( $settings['dir_show_city_state'] ) && ! empty( $member->dir_show_address ) ) {
-        $location_parts = array_filter( [ $member->city, $member->state ] );
-        $data['location'] = implode( ', ', $location_parts );
+    if ( ! empty( $member->dir_show_address ) ) {
+        $data['location'] = sp_directory_location( $member, $settings );
     }
 
     // Phone — society setting + member preference

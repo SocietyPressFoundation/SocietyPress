@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.269
+ * Version:     1.5.270
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.269' );
+define( 'SOCIETYPRESS_VERSION', '1.5.270' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -3061,6 +3061,8 @@ function sp_create_tables(): void {
         cutoff_year          INT UNSIGNED        NULL,
         geographic_scope     VARCHAR(255)        NULL,
         application_fee      DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
+        form_style           VARCHAR(10)         NOT NULL DEFAULT 'short',
+        form_settings        LONGTEXT            NULL,
         badge_label          VARCHAR(100)        NULL,
         badge_color          VARCHAR(7)          NOT NULL DEFAULT '#0d1f3c',
         public_roster        TINYINT(1)          NOT NULL DEFAULT 1,
@@ -3118,6 +3120,12 @@ function sp_create_tables(): void {
         paid_at               DATETIME            NULL,
         public_listing        TINYINT(1)          NOT NULL DEFAULT 1,
         certificate_number    VARCHAR(50)         NULL,
+        contact_name          VARCHAR(200)        NULL,
+        contact_email         VARCHAR(200)        NULL,
+        access_nonce          VARCHAR(64)         NULL,
+        page_id               BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+        form_data             LONGTEXT            NULL,
+        signoffs              LONGTEXT            NULL,
         created_at            DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at            DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -3147,6 +3155,8 @@ function sp_create_tables(): void {
         description     TEXT                NULL,
         attachment_id   BIGINT(20) UNSIGNED NULL,
         document_id     BIGINT(20) UNSIGNED NULL,
+        generation      INT UNSIGNED        NOT NULL DEFAULT 0,
+        private_file    VARCHAR(100)        NULL,
         sort_order      INT UNSIGNED        NOT NULL DEFAULT 0,
         created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -46566,7 +46576,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.269',
+            'version'     => '1.5.270',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46574,7 +46584,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.269',
+            'version'     => '1.5.270',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46582,7 +46592,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.269',
+            'version'     => '1.5.270',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46590,7 +46600,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.269',
+            'version'     => '1.5.270',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46598,7 +46608,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.269',
+            'version'     => '1.5.270',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -129689,6 +129699,8 @@ add_action( 'admin_init', function () {
             'sort_order'           => (int) ( $_POST['sort_order'] ?? 0 ),
         ];
 
+        $data += sp_lineage_program_form_input();
+
         if ( $program_id ) {
             $wpdb->update( $programs_table, $data, [ 'id' => $program_id ] );
         } else {
@@ -129792,7 +129804,11 @@ function sp_lineage_notify_status_change( int $application_id, string $new_statu
     ) );
     if ( ! $app ) return;
 
-    $user = get_user_by( 'id', $app->user_id );
+    // Someone who used the full application may have no account; write to the
+    // address they gave on it.
+    $user = ! empty( $app->contact_email )
+        ? (object) [ 'user_email' => $app->contact_email, 'display_name' => $app->contact_name ]
+        : get_user_by( 'id', $app->user_id );
     if ( ! $user || ! $user->user_email ) return;
 
     $org_name = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
@@ -129835,6 +129851,10 @@ function sp_lineage_notify_status_change( int $application_id, string $new_statu
 
     if ( ! empty( $app->review_note ) ) {
         $body .= __( 'Reviewer notes:', 'societypress' ) . "\n" . wp_strip_all_tags( $app->review_note ) . "\n\n";
+    }
+    if ( ! empty( $app->access_nonce ) ) {
+        /* translators: %s: link */
+        $body .= sprintf( __( 'Open your application here: %s', 'societypress' ), sp_lineage_app_link( $app ) ) . "\n\n";
     }
 
     /* translators: %s: organization name */
@@ -129947,6 +129967,7 @@ function sp_render_lineage_programs_page(): void {
                             <td><input type="number" id="lp_fee" name="application_fee" value="<?php echo esc_attr( number_format( (float) ( $editing->application_fee ?? 0 ), 2, '.', '' ) ); ?>" min="0" step="0.01" class="small-text">
                                 <p class="description"><?php esc_html_e( 'Set to 0 for no fee. If > 0, applicant pays before the application is submitted for review.', 'societypress' ); ?></p></td>
                         </tr>
+                        <?php sp_lineage_program_form_rows( $editing ); ?>
                         <tr>
                             <th scope="col"><label for="lp_badge"><?php esc_html_e( 'Badge Label', 'societypress' ); ?></label></th>
                             <td><input type="text" id="lp_badge" name="badge_label" value="<?php echo esc_attr( $editing->badge_label ?? '' ); ?>" class="regular-text" maxlength="100">
@@ -130107,13 +130128,13 @@ function sp_render_lineage_applications_page(): void {
         $params[] = $program_filter;
     }
     if ( $search !== '' ) {
-        $where[] = '(a.ancestor_first_name LIKE %s OR a.ancestor_last_name LIKE %s OR u.display_name LIKE %s OR u.user_email LIKE %s)';
+        $where[] = '(a.ancestor_first_name LIKE %s OR a.ancestor_last_name LIKE %s OR u.display_name LIKE %s OR u.user_email LIKE %s OR a.contact_name LIKE %s OR a.contact_email LIKE %s)';
         $like     = '%' . $wpdb->esc_like( $search ) . '%';
-        $params[] = $like; $params[] = $like; $params[] = $like; $params[] = $like;
+        array_push( $params, $like, $like, $like, $like, $like, $like );
     }
     $where_sql = implode( ' AND ', $where );
 
-    $sql = "SELECT a.*, p.name AS program_name, u.display_name AS applicant_name, u.user_email AS applicant_email
+    $sql = "SELECT a.*, p.name AS program_name, COALESCE( a.contact_name, u.display_name ) AS applicant_name, COALESCE( a.contact_email, u.user_email ) AS applicant_email
             FROM {$apps_t} a
             JOIN {$prog_t} p ON p.id = a.program_id
             LEFT JOIN {$users_t} u ON u.ID = a.user_id
@@ -130267,7 +130288,9 @@ function sp_render_lineage_application_edit_page(): void {
         return; // sp_handle_lineage_application_edit_load() has already sent them back to the list.
     }
 
-    $applicant = get_user_by( 'id', $app->user_id );
+    $applicant = ! empty( $app->contact_email )
+        ? (object) [ 'display_name' => $app->contact_name, 'user_email' => $app->contact_email ]
+        : get_user_by( 'id', $app->user_id );
     $proofs    = $wpdb->get_results( $wpdb->prepare(
         "SELECT * FROM {$proofs_t} WHERE application_id = %d ORDER BY sort_order, id",
         $id
@@ -130375,6 +130398,7 @@ function sp_render_lineage_application_edit_page(): void {
                     </div>
                 </div>
 
+                <?php if ( ! empty( $app->form_data ) ) : sp_lineage_app_admin_box( $app ); else : ?>
                 <div class="postbox">
                     <h2 class="hndle sp-hndle-padded"><?php esc_html_e( 'Narrative & Sources', 'societypress' ); ?></h2>
                     <div class="inside">
@@ -130416,6 +130440,7 @@ function sp_render_lineage_application_edit_page(): void {
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php endif; ?>
             </div>
 
             <!-- Decision sidebar -->
@@ -130477,7 +130502,10 @@ function sp_render_lineage_application_edit_page(): void {
                                 <strong><?php esc_html_e( 'Certificate #', 'societypress' ); ?>:</strong>
                                 <code><?php echo esc_html( $app->certificate_number ); ?></code><br>
                             <?php endif; ?>
-                            <?php if ( (float) $app->payment_amount > 0 ) : ?>
+                            <?php if ( (float) $app->payment_amount > 0 && ! empty( $app->form_data ) ) : ?>
+                                <strong><?php esc_html_e( 'Fee', 'societypress' ); ?>:</strong>
+                                $<?php echo esc_html( number_format( (float) $app->payment_amount, 2 ) . ', ' . sp_lineage_app_payment_label( $app ) ); ?><br>
+                            <?php elseif ( (float) $app->payment_amount > 0 ) : ?>
                                 <strong><?php esc_html_e( 'Fee paid', 'societypress' ); ?>:</strong>
                                 $<?php echo esc_html( number_format( (float) $app->payment_amount, 2 ) ); ?>
                                 (<?php echo esc_html( $app->payment_status ); ?>)<br>
@@ -130649,7 +130677,7 @@ function sp_render_lineage_roster( array $args = [] ): string {
                                 <?php if ( $args['show_dates'] ) : ?>
                                     <td class="sp-lineage-roster-dates"><?php echo esc_html( $lifespan ?: '—' ); ?></td>
                                 <?php endif; ?>
-                                <td class="sp-lineage-roster-member"><?php echo esc_html( $r->member_name ?: __( '(member)', 'societypress' ) ); ?></td>
+                                <td class="sp-lineage-roster-member"><?php echo esc_html( ( $r->contact_name ?? '' ) ?: ( $r->member_name ?: __( '(member)', 'societypress' ) ) ); ?></td>
                                 <?php if ( $args['show_certificate'] ) : ?>
                                     <td class="sp-lineage-roster-cert"><?php echo esc_html( $r->certificate_number ?: '—' ); ?></td>
                                 <?php endif; ?>
@@ -131010,6 +131038,8 @@ add_shortcode( 'sp_lineage_apply', function ( $atts ) {
     $programs = $wpdb->get_results(
         "SELECT * FROM {$prog_t} WHERE active = 1 AND accepts_applications = 1 ORDER BY sort_order, name"
     );
+    // Programs on the full application have their own page.
+    $programs = array_filter( $programs, static fn( $p ) => ! sp_lineage_is_full( $p ) );
 
     if ( empty( $programs ) ) {
         return '<p>' . esc_html__( 'No lineage programs are currently accepting applications.', 'societypress' ) . '</p>';
@@ -131326,7 +131356,9 @@ add_shortcode( 'sp_lineage_my_applications', function ( $atts ) {
                             </td>
                             <td><?php echo esc_html( $r->submitted_at ? mysql2date( 'M j, Y', $r->submitted_at ) : '—' ); ?></td>
                             <td class="actions">
-                                <?php if ( $can_edit && $apply_url ) : ?>
+                                <?php if ( ! empty( $r->form_data ) ) : ?>
+                                    <a href="<?php echo esc_url( sp_lineage_app_link( $r ) ); ?>"><?php esc_html_e( 'Open', 'societypress' ); ?></a>
+                                <?php elseif ( $can_edit && $apply_url ) : ?>
                                     <a href="<?php echo esc_url( add_query_arg( 'edit', $r->id, $apply_url ) ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a>
                                 <?php endif; ?>
                                 <?php if ( $can_withdraw ) : ?>
@@ -131347,6 +131379,1299 @@ add_shortcode( 'sp_lineage_my_applications', function ( $atts ) {
     <?php
     return (string) ob_get_clean();
 } );
+
+
+// ============================================================================
+// LINEAGE PROGRAMS — FULL APPLICATION (public, generation by generation)
+//
+// WHY: the short form above asks a signed-in member for one ancestor and a
+//      free-text narrative. Many lineage programs use a longer paper
+//      application instead: the applicant is Generation 1 and every couple
+//      back to the qualifying ancestor is documented on its own page. This is
+//      that application, chosen per program with "Application form" on the
+//      Lineage Programs screen. Set it back to the short form (or switch the
+//      program or the module off) and none of this runs.
+//
+// WHY no account: applicants are usually not members. Starting an application
+//      emails a private link; opening it puts a signed cookie on that browser.
+//      The key never stays in the address bar, because analytics tools record
+//      addresses.
+//
+// WHY every step is an ordinary page and form post: research like this takes
+//      weeks. Each step saves on the server, nothing depends on JavaScript,
+//      and scans go up a few at a time instead of all at the end.
+//
+// WHY scans avoid the media library: they include birth certificates of living
+//      people. They sit in the folder the web server refuses to serve, and are
+//      read back only for the applicant and the reviewers.
+// ============================================================================
+
+const SP_LA_COOKIE    = 'sp_lineage_application';
+const SP_LA_MAX_FILES = 80;
+const SP_LA_MAX_BYTES = 15728640; // 15 MB a file.
+
+/** Does this program use the full application? Safe before the column exists. */
+function sp_lineage_is_full( ?object $program ): bool {
+    return $program && 'full' === ( $program->form_style ?? 'short' );
+}
+
+/** Can this visitor start one? Staff can while it is closed, to try it before opening it. */
+function sp_lineage_app_taking( object $program ): bool {
+    return (int) $program->accepts_applications || current_user_can( 'sp_manage_content' );
+}
+
+/** The program's own wording for the full application, with defaults. */
+function sp_lineage_form_settings( ?object $program ): array {
+    $saved = json_decode( (string) ( $program->form_settings ?? '' ), true );
+    return array_merge( [
+        'max_generations'    => 15,
+        'intro'              => '',
+        'help_early'         => '',
+        'help_late'          => '',
+        'abbreviations'      => '',
+        'essay_help'         => __( 'Please write a short essay about your ancestor and family.', 'societypress' ),
+        'acknowledgment'     => __( 'I state that {ancestor} is the ancestor whose lineage is outlined in this application, and that it is true to the best of my knowledge. I grant permission for the society to use any data in this application. Privacy for living individuals will be observed.', 'societypress' ),
+        'check_instructions' => '',
+        'notify_email'       => '',
+    ], is_array( $saved ) ? $saved : [] );
+}
+
+/**
+ * The questions on each part of the application: key => [ label, type, width ].
+ * One list drives the form, the saving and the printed copy, so they agree.
+ */
+function sp_lineage_app_fields( string $part, ?object $program = null ): array {
+    $place = trim( (string) ( $program->geographic_scope ?? '' ) );
+    switch ( $part ) {
+        case 'you':
+            return [
+                'title'   => [ __( 'Title', 'societypress' ), 'title', 'third' ],
+                'name'    => [ __( 'Your full name', 'societypress' ), 'text', 'twothird' ],
+                'spouse'  => [ __( 'Spouse of (if married)', 'societypress' ), 'text', 'full' ],
+                'address' => [ __( 'Mailing address', 'societypress' ), 'text', 'full' ],
+                'city'    => [ __( 'City', 'societypress' ), 'text', 'third' ],
+                'state'   => [ __( 'State', 'societypress' ), 'text', 'third' ],
+                'zip'     => [ __( 'ZIP code', 'societypress' ), 'text', 'third' ],
+                'phone'   => [ __( 'Phone', 'societypress' ), 'text', 'half' ],
+            ];
+        case 'ancestor':
+            return [
+                'first'        => [ __( 'Ancestor’s first name', 'societypress' ), 'text', 'third' ],
+                'middle'       => [ __( 'Middle name', 'societypress' ), 'text', 'third' ],
+                'last'         => [ __( 'Last name', 'societypress' ), 'text', 'third' ],
+                'maiden'       => [ __( 'Maiden name (if applicable)', 'societypress' ), 'text', 'full' ],
+                /* translators: %s: place name, e.g. "Sample County, Texas" */
+                'arrived'      => [ $place ? sprintf( __( 'Arrived in %s', 'societypress' ), $place ) : __( 'Arrived in the area', 'societypress' ), 'date', 'half' ],
+                'source'       => [ __( 'Source for the arrival', 'societypress' ), 'text', 'half' ],
+                'born'         => [ __( 'Born on', 'societypress' ), 'date', 'half' ],
+                'born_at'      => [ __( 'Born at', 'societypress' ), 'text', 'half' ],
+                'died'         => [ __( 'Died on', 'societypress' ), 'date', 'half' ],
+                'died_at'      => [ __( 'Died at', 'societypress' ), 'text', 'half' ],
+                'spouse'       => [ __( 'Ancestor’s spouse', 'societypress' ), 'text', 'full' ],
+                'sp_born'      => [ __( 'Spouse born on', 'societypress' ), 'date', 'half' ],
+                'sp_born_at'   => [ __( 'Spouse born at', 'societypress' ), 'text', 'half' ],
+                'sp_died'      => [ __( 'Spouse died on', 'societypress' ), 'date', 'half' ],
+                'sp_died_at'   => [ __( 'Spouse died at', 'societypress' ), 'text', 'half' ],
+            ];
+        case 'g1':
+            return [
+                'name'        => [ __( 'Your full name at birth', 'societypress' ), 'text', 'full' ],
+                'born'        => [ __( 'Born on', 'societypress' ), 'date', 'half' ],
+                'born_at'     => [ __( 'Born at', 'societypress' ), 'text', 'half' ],
+                'married'     => [ __( 'Married on', 'societypress' ), 'date', 'half' ],
+                'married_at'  => [ __( 'Married at', 'societypress' ), 'text', 'half' ],
+                'spouse'      => [ __( 'Married to', 'societypress' ), 'text', 'full' ],
+                'sp_born'     => [ __( 'Spouse born on', 'societypress' ), 'date', 'half' ],
+                'sp_born_at'  => [ __( 'Spouse born at', 'societypress' ), 'text', 'half' ],
+                'ended'       => [ __( 'Spouse died, or divorced, on', 'societypress' ), 'date', 'half' ],
+                'ended_at'    => [ __( 'Spouse died, or divorced, at', 'societypress' ), 'text', 'half' ],
+                'proofs'      => [ __( 'Proofs', 'societypress' ), 'textarea', 'full' ],
+            ];
+        case 'gn':
+            return [
+                'father'      => [ __( 'Father’s full name', 'societypress' ), 'text', 'full' ],
+                'f_born'      => [ __( 'Father born on', 'societypress' ), 'date', 'half' ],
+                'f_born_at'   => [ __( 'Father born at', 'societypress' ), 'text', 'half' ],
+                'f_died'      => [ __( 'Father died on', 'societypress' ), 'date', 'half' ],
+                'f_died_at'   => [ __( 'Father died at', 'societypress' ), 'text', 'half' ],
+                'mother'      => [ __( 'Mother’s full maiden name', 'societypress' ), 'text', 'twothird' ],
+                'wife_no'     => [ __( 'Which wife? (blank if only one marriage)', 'societypress' ), 'text', 'third' ],
+                'm_born'      => [ __( 'Mother born on', 'societypress' ), 'date', 'half' ],
+                'm_born_at'   => [ __( 'Mother born at', 'societypress' ), 'text', 'half' ],
+                'm_died'      => [ __( 'Mother died on', 'societypress' ), 'date', 'half' ],
+                'm_died_at'   => [ __( 'Mother died at', 'societypress' ), 'text', 'half' ],
+                'married'     => [ __( 'Married on', 'societypress' ), 'date', 'half' ],
+                'married_at'  => [ __( 'Married at', 'societypress' ), 'text', 'half' ],
+                'f_proofs'    => [ __( 'Proofs for the father', 'societypress' ), 'textarea', 'half' ],
+                'm_proofs'    => [ __( 'Proofs for the mother', 'societypress' ), 'textarea', 'half' ],
+                'line'        => [ __( 'Which parent does your line continue through?', 'societypress' ), 'line', 'full' ],
+            ];
+    }
+    return [];
+}
+
+/** The saved answers, always with every part present. */
+function sp_lineage_app_data( object $app ): array {
+    $data = json_decode( (string) ( $app->form_data ?? '' ), true );
+    $data = is_array( $data ) ? $data : [];
+    return array_merge( [ 'you' => [], 'ancestor' => [], 'gens' => [ 1 => [] ], 'children' => [], 'children_refs' => '', 'essay' => '', 'signature' => '', 'signed_on' => '' ], $data );
+}
+
+/** The person a generation page is about: the parent chosen on the page before. */
+function sp_lineage_app_said( array $data, int $n ): string {
+    if ( $n <= 2 ) {
+        return trim( (string) ( $data['gens'][1]['name'] ?? '' ) ) ?: trim( (string) ( $data['you']['name'] ?? '' ) );
+    }
+    $prev = $data['gens'][ $n - 1 ] ?? [];
+    return trim( (string) ( $prev[ 'mother' === ( $prev['line'] ?? '' ) ? 'mother' : 'father' ] ?? '' ) );
+}
+
+function sp_lineage_app_ancestor_name( array $data ): string {
+    $a = $data['ancestor'];
+    return trim( preg_replace( '/\s+/', ' ', ( $a['first'] ?? '' ) . ' ' . ( $a['middle'] ?? '' ) . ' ' . ( $a['last'] ?? '' ) ) );
+}
+
+function sp_lineage_app_get( int $id ): ?object {
+    global $wpdb;
+    return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_applications WHERE id = %d", $id ) ) ?: null;
+}
+
+function sp_lineage_program_get( int $id ): ?object {
+    global $wpdb;
+    return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_programs WHERE id = %d", $id ) ) ?: null;
+}
+
+/** The private key for one application. Worked out, never stored. */
+function sp_lineage_app_key( object $app ): string {
+    return substr( hash_hmac( 'sha256', 'sp_lineage|' . $app->id . '|' . $app->access_nonce, wp_salt( 'auth' ) ), 0, 40 );
+}
+
+function sp_lineage_app_key_ok( ?object $app, string $key ): bool {
+    return $app && ! empty( $app->access_nonce ) && hash_equals( sp_lineage_app_key( $app ), $key );
+}
+
+/** The application this browser has open, if any. */
+function sp_lineage_app_current(): ?object {
+    $parts = explode( '.', sanitize_text_field( wp_unslash( $_COOKIE[ SP_LA_COOKIE ] ?? '' ) ), 2 );
+    if ( 2 !== count( $parts ) || ! (int) $parts[0] ) {
+        return null;
+    }
+    $app = sp_lineage_app_get( (int) $parts[0] );
+    return sp_lineage_app_key_ok( $app, $parts[1] ) ? $app : null;
+}
+
+function sp_lineage_app_cookie( ?object $app ): void {
+    // A session cookie: on a library computer it goes when the browser closes.
+    setcookie( SP_LA_COOKIE, $app ? $app->id . '.' . sp_lineage_app_key( $app ) : '', [
+        'expires'  => $app ? 0 : time() - DAY_IN_SECONDS,
+        'path'     => '/',
+        'secure'   => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ] );
+}
+
+function sp_lineage_app_editable( object $app ): bool {
+    return in_array( $app->status, [ 'draft', 'info_requested' ], true );
+}
+
+/** The page the form is on. A draft page keeps its preview flag, so it can be tried before publishing. */
+function sp_lineage_app_page_url( int $page_id, array $args = [] ): string {
+    $url = get_permalink( $page_id ) ?: home_url( '/' );
+    if ( 'publish' !== get_post_status( $page_id ) ) {
+        $args['preview'] = 'true';
+    }
+    return $args ? add_query_arg( $args, $url ) : $url;
+}
+
+function sp_lineage_app_link( object $app ): string {
+    return sp_lineage_app_page_url( (int) $app->page_id, [ 'sp_la' => $app->id, 'sp_la_key' => sp_lineage_app_key( $app ) ] );
+}
+
+function sp_lineage_app_org(): string {
+    return trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+}
+
+function sp_lineage_app_mail( object $app, string $subject, string $body ): void {
+    if ( is_email( (string) $app->contact_email ) ) {
+        /* translators: %s: applicant name */
+        $hello = sprintf( __( 'Dear %s,', 'societypress' ), $app->contact_name );
+        wp_mail( $app->contact_email, $subject, $hello . "\n\n" . $body . "\n\n" . sp_lineage_app_org() );
+    }
+}
+
+function sp_lineage_app_mail_link( object $app, object $program ): void {
+    sp_lineage_app_mail(
+        $app,
+        /* translators: %s: lineage program name */
+        sprintf( __( 'Your private link: %s application', 'societypress' ), $program->name ),
+        sprintf(
+            /* translators: 1: application number, 2: link */
+            __( "This is your private link to application #%1\$d. Use it to come back and carry on whenever you like. Your answers are saved each time you press a Save button.\n\n%2\$s\n\nAnyone with this link can open your application, so please don't share it.", 'societypress' ),
+            $app->id,
+            sp_lineage_app_link( $app )
+        )
+    );
+}
+
+/** Hand the application in, once, and tell both sides. */
+function sp_lineage_app_submit( int $id ): void {
+    global $wpdb;
+    $done = $wpdb->query( $wpdb->prepare(
+        "UPDATE {$wpdb->prefix}sp_lineage_applications SET status = 'submitted', submitted_at = %s WHERE id = %d AND status IN ( 'draft', 'info_requested' )",
+        current_time( 'mysql' ), $id
+    ) );
+    if ( ! $done ) {
+        return;
+    }
+    $app     = sp_lineage_app_get( $id );
+    $program = sp_lineage_program_get( (int) $app->program_id );
+    $set     = sp_lineage_form_settings( $program );
+
+    $body = sprintf(
+        /* translators: 1: application number, 2: program name */
+        __( 'Thank you. We have received application #%1$d for %2$s. We will email you when there is news.', 'societypress' ),
+        $app->id, $program->name
+    );
+    if ( 'check_due' === $app->payment_status ) {
+        /* translators: 1: amount, 2: application number */
+        $body .= "\n\n" . sprintf( __( 'You chose to pay the $%1$s fee by check. Please write application #%2$d on it.', 'societypress' ), number_format( (float) $app->payment_amount, 2 ), $app->id );
+        if ( $set['check_instructions'] ) {
+            $body .= "\n\n" . wp_strip_all_tags( $set['check_instructions'] );
+        }
+    }
+    /* translators: %s: link */
+    $body .= "\n\n" . sprintf( __( 'You can read or print your copy here: %s', 'societypress' ), sp_lineage_app_link( $app ) );
+    /* translators: %s: lineage program name */
+    sp_lineage_app_mail( $app, sprintf( __( 'We received your %s application', 'societypress' ), $program->name ), $body );
+
+    $to = $set['notify_email'] ?: ( sp_settings()['admin_email'] ?? get_bloginfo( 'admin_email' ) );
+    if ( $to ) {
+        wp_mail(
+            $to,
+            /* translators: 1: organization name, 2: lineage program name */
+            sprintf( __( '[%1$s] New lineage application: %2$s', 'societypress' ), sp_lineage_app_org(), $program->name ),
+            sprintf(
+                /* translators: 1: applicant name, 2: lineage program name, 3: review URL */
+                __( "%1\$s submitted an application for %2\$s.\n\nReview it here:\n%3\$s", 'societypress' ),
+                $app->contact_name, $program->name,
+                admin_url( 'admin.php?page=sp-lineage-application-edit&id=' . $app->id )
+            )
+        );
+    }
+}
+
+/**
+ * Record a paid Stripe Checkout Session and hand the application in.
+ * Called from the applicant's return and from Stripe's webhook, whichever is
+ * first; the condition on the row makes the second one do nothing.
+ */
+function sp_lineage_app_mark_paid( array $session ): bool {
+    global $wpdb;
+    $id = (int) ( $session['metadata']['lineage_full_id'] ?? 0 );
+    if ( ! $id || 'paid' !== ( $session['payment_status'] ?? '' ) ) {
+        return false;
+    }
+    $done = $wpdb->query( $wpdb->prepare(
+        "UPDATE {$wpdb->prefix}sp_lineage_applications SET payment_status = 'paid', paid_at = %s, stripe_session_id = %s, payment_amount = %f WHERE id = %d AND payment_status <> 'paid'",
+        current_time( 'mysql' ), (string) ( $session['id'] ?? '' ), ( (int) ( $session['amount_total'] ?? 0 ) ) / 100, $id
+    ) );
+    if ( $done ) {
+        sp_lineage_app_submit( $id );
+    }
+    return true;
+}
+
+/** Open (or reopen) the card page for the fee. Returns its address, 'paid', or a WP_Error. */
+function sp_lineage_app_checkout( object $app, object $program ) {
+    global $wpdb;
+    $cents = (int) round( (float) $program->application_fee * 100 );
+
+    // WHY look at the last session first: someone who paid and closed the tab
+    // before coming back would otherwise be charged a second time.
+    if ( 'pending' === $app->payment_status && sp_stripe_session_id_is_valid( (string) $app->stripe_session_id ) ) {
+        $old = sp_stripe_api( 'GET', 'checkout/sessions/' . $app->stripe_session_id );
+        if ( is_array( $old ) ) {
+            if ( sp_lineage_app_mark_paid( $old ) ) {
+                return 'paid';
+            }
+            if ( 'open' === ( $old['status'] ?? '' ) && $cents === (int) ( $old['amount_total'] ?? 0 ) && sp_safe_stripe_checkout_url( $old['url'] ?? '' ) ) {
+                return $old['url'];
+            }
+        }
+    }
+
+    $page    = (int) $app->page_id;
+    // Built by hand: add_query_arg() would encode the braces Stripe looks for.
+    $success = sp_lineage_app_page_url( $page, [ 'sp_la_step' => 'done' ] ) . '&sp_la_sess={CHECKOUT_SESSION_ID}';
+    $session = sp_stripe_api( 'POST', 'checkout/sessions', [
+        'mode'                                          => 'payment',
+        'payment_method_types[0]'                       => 'card',
+        // Link (and the Klarna and bank offers it brings) stays off: cards, Apple Pay and Google Pay only.
+        'wallet_options[link][display]'                 => 'never',
+        'success_url'                                   => $success,
+        'cancel_url'                                    => sp_lineage_app_page_url( $page, [ 'sp_la_step' => 'review', 'sp_la_msg' => 'cancelled' ] ),
+        'client_reference_id'                           => 'lineage_' . $app->id,
+        'customer_email'                                => $app->contact_email,
+        'metadata[lineage_full_id]'                     => (string) $app->id,
+        'metadata[site_url]'                            => home_url(),
+        'line_items[0][quantity]'                       => 1,
+        'line_items[0][price_data][currency]'           => strtolower( sp_settings()['stripe_currency'] ?? 'usd' ),
+        'line_items[0][price_data][unit_amount]'        => $cents,
+        /* translators: %s: lineage program name */
+        'line_items[0][price_data][product_data][name]' => sprintf( __( '%s: application fee', 'societypress' ), $program->name ),
+    ] );
+    if ( is_wp_error( $session ) ) {
+        return $session;
+    }
+    if ( ! sp_safe_stripe_checkout_url( $session['url'] ?? '' ) ) {
+        return new WP_Error( 'sp_la_checkout', __( 'We could not open the payment page. Please try again.', 'societypress' ) );
+    }
+    $wpdb->update( $wpdb->prefix . 'sp_lineage_applications', [
+        'payment_status'    => 'pending',
+        'payment_amount'    => (float) $program->application_fee,
+        'stripe_session_id' => $session['id'],
+    ], [ 'id' => $app->id ] );
+    return $session['url'];
+}
+
+/** Everything that must be there before an application can be handed in. */
+function sp_lineage_app_missing( array $data ): array {
+    $missing = [];
+    foreach ( [ 'name', 'address', 'city', 'state', 'zip' ] as $k ) {
+        if ( '' === trim( (string) ( $data['you'][ $k ] ?? '' ) ) ) {
+            $missing['you'] = __( 'Your name and mailing address', 'societypress' );
+        }
+    }
+    if ( empty( $data['ancestor']['last'] ) || empty( $data['ancestor']['arrived'] ) ) {
+        $missing['ancestor'] = __( 'Your ancestor’s name and arrival', 'societypress' );
+    }
+    if ( empty( $data['gens'][1]['name'] ) ) {
+        $missing['g1'] = __( 'Generation 1: your name at birth', 'societypress' );
+    }
+    if ( count( $data['gens'] ) < 2 ) {
+        $missing['g1'] = __( 'At least two generations', 'societypress' );
+    }
+    foreach ( $data['gens'] as $n => $g ) {
+        if ( $n > 1 && empty( $g[ 'mother' === ( $g['line'] ?? '' ) ? 'mother' : 'father' ] ) ) {
+            /* translators: %d: generation number */
+            $missing[ 'g' . $n ] = sprintf( __( 'Generation %d: the parent your line continues through', 'societypress' ), $n );
+        }
+    }
+    return $missing;
+}
+
+/** The scans on an application, grouped by generation (0 = general). */
+function sp_lineage_app_files( int $id ): array {
+    global $wpdb;
+    $out = [];
+    foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_proofs WHERE application_id = %d AND private_file IS NOT NULL ORDER BY id", $id ) ) as $f ) {
+        $out[ (int) $f->generation ][] = $f;
+    }
+    return $out;
+}
+
+function sp_lineage_app_file_url( object $file ): string {
+    return add_query_arg( 'sp_lineage_file', (int) $file->id, home_url( '/' ) );
+}
+
+function sp_lineage_app_dir( int $id ): string {
+    $dir = sp_documents_protected_dir()['dir'] . '/lineage/' . $id;
+    wp_mkdir_p( $dir );
+    return $dir;
+}
+
+/** Store the scans posted with a step. Returns a message code, '' when all is well. */
+function sp_lineage_app_take_files( object $app, int $generation ): string {
+    global $wpdb;
+    $files = $_FILES['sp_la_files'] ?? null;
+    if ( ! is_array( $files ) || ! is_array( $files['name'] ?? null ) ) {
+        return '';
+    }
+    $types = [ 'pdf' => 'application/pdf', 'jpg|jpeg' => 'image/jpeg', 'png' => 'image/png', 'tif|tiff' => 'image/tiff' ];
+    $table = $wpdb->prefix . 'sp_lineage_proofs';
+    $have  = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE application_id = %d", $app->id ) );
+    $label = sanitize_text_field( wp_unslash( $_POST['sp_la_file_label'] ?? '' ) );
+    $error = '';
+    foreach ( $files['name'] as $i => $raw ) {
+        $code = (int) ( $files['error'][ $i ] ?? UPLOAD_ERR_NO_FILE );
+        if ( UPLOAD_ERR_NO_FILE === $code ) {
+            continue;
+        }
+        if ( UPLOAD_ERR_OK !== $code || (int) $files['size'][ $i ] > SP_LA_MAX_BYTES ) {
+            $error = 'file_big';
+            continue;
+        }
+        if ( $have >= SP_LA_MAX_FILES ) {
+            $error = 'file_many';
+            break;
+        }
+        $name  = sanitize_file_name( wp_unslash( (string) $raw ) );
+        $check = wp_check_filetype_and_ext( $files['tmp_name'][ $i ], $name, $types );
+        if ( empty( $check['ext'] ) || empty( $check['type'] ) ) {
+            $error = 'file_type';
+            continue;
+        }
+        $stored = wp_generate_password( 24, false ) . '.' . $check['ext'];
+        if ( ! move_uploaded_file( $files['tmp_name'][ $i ], sp_lineage_app_dir( (int) $app->id ) . '/' . $stored ) ) {
+            $error = 'file_save';
+            continue;
+        }
+        $wpdb->insert( $table, [
+            'application_id' => $app->id,
+            'label'          => mb_substr( $label ?: $name, 0, 255 ),
+            'description'    => $label ? $name : null,
+            'generation'     => $generation,
+            'private_file'   => $stored,
+        ] );
+        $have++;
+    }
+    return $error;
+}
+
+/** Show one scan, to the applicant who has it open or to a reviewer. */
+add_action( 'init', function () {
+    if ( empty( $_GET['sp_lineage_file'] ) || ! sp_module_enabled( 'lineage' ) ) {
+        return;
+    }
+    global $wpdb;
+    $f     = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_proofs WHERE id = %d AND private_file IS NOT NULL", (int) $_GET['sp_lineage_file'] ) );
+    $mine  = sp_lineage_app_current();
+    $staff = current_user_can( 'sp_manage_content' ) || current_user_can( 'manage_options' );
+    $path  = $f ? sp_documents_protected_dir()['dir'] . '/lineage/' . (int) $f->application_id . '/' . basename( $f->private_file ) : '';
+    if ( ! $f || ( ! $staff && ( ! $mine || (int) $mine->id !== (int) $f->application_id ) ) || ! is_file( $path ) ) {
+        wp_die( esc_html__( 'That file isn’t available. Open your application from the link in your email, then try again.', 'societypress' ), '', [ 'response' => 404 ] );
+    }
+    $ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+    $mime = [ 'pdf' => 'application/pdf', 'png' => 'image/png', 'tif' => 'image/tiff', 'tiff' => 'image/tiff' ][ $ext ] ?? 'image/jpeg';
+    while ( ob_get_level() ) {
+        ob_end_clean();
+    }
+    nocache_headers();
+    header( 'Content-Type: ' . $mime );
+    header( 'X-Content-Type-Options: nosniff' );
+    header( 'X-Robots-Tag: noindex' );
+    header( 'Content-Length: ' . filesize( $path ) );
+    header( 'Content-Disposition: inline; filename="' . sanitize_file_name( 'application-' . $f->application_id . '-G' . $f->generation . '-' . $f->id . '.' . $ext ) . '"' );
+    readfile( $path );
+    exit;
+} );
+
+/** Clean one part's answers against its question list. */
+function sp_lineage_app_clean( string $part, $posted ): array {
+    $out = [];
+    foreach ( sp_lineage_app_fields( $part ) as $key => $f ) {
+        $v = is_array( $posted ) && is_scalar( $posted[ $key ] ?? null ) ? (string) $posted[ $key ] : '';
+        if ( 'line' === $f[1] ) {
+            $v = 'mother' === $v ? 'mother' : 'father';
+        } else {
+            $v = 'textarea' === $f[1] ? sanitize_textarea_field( $v ) : sanitize_text_field( $v );
+            $v = mb_substr( $v, 0, 'textarea' === $f[1] ? 5000 : 250 );
+        }
+        $out[ $key ] = $v;
+    }
+    return $out;
+}
+
+/** Save the answers, and copy the ancestor into the columns the list, roster and certificate read. */
+function sp_lineage_app_store( object $app, array $data ): void {
+    global $wpdb;
+    $a = $data['ancestor'];
+    preg_match( '/\b(1[5-9]\d\d|20\d\d)\b/', (string) ( $a['arrived'] ?? '' ), $year );
+    $wpdb->update( $wpdb->prefix . 'sp_lineage_applications', [
+        'form_data'            => wp_json_encode( $data ),
+        'contact_name'         => mb_substr( ( $data['you']['name'] ?? '' ) ?: (string) $app->contact_name, 0, 200 ),
+        'ancestor_first_name'  => mb_substr( (string) ( $a['first'] ?? '' ), 0, 100 ),
+        'ancestor_middle_name' => mb_substr( (string) ( $a['middle'] ?? '' ), 0, 100 ),
+        'ancestor_last_name'   => mb_substr( (string) ( $a['last'] ?? '' ), 0, 100 ),
+        'ancestor_maiden_name' => mb_substr( (string) ( $a['maiden'] ?? '' ), 0, 100 ),
+        'ancestor_birth_date'  => mb_substr( (string) ( $a['born'] ?? '' ), 0, 50 ),
+        'ancestor_birth_place' => (string) ( $a['born_at'] ?? '' ),
+        'ancestor_death_date'  => mb_substr( (string) ( $a['died'] ?? '' ), 0, 50 ),
+        'ancestor_death_place' => (string) ( $a['died_at'] ?? '' ),
+        'arrival_year'         => $year ? (int) $year[1] : null,
+        'arrival_evidence'     => (string) ( $a['source'] ?? '' ),
+        'narrative'            => (string) $data['essay'],
+    ], [ 'id' => $app->id ] );
+}
+
+/**
+ * Every request to a page holding the full application: private links, the
+ * return from the card page, and each step's form post.
+ */
+add_action( 'template_redirect', function () {
+    if ( ! is_singular() || ! sp_module_enabled( 'lineage' ) ) {
+        return;
+    }
+    $page = get_queried_object();
+    if ( ! $page instanceof WP_Post || ! has_shortcode( $page->post_content, 'sp_lineage_application' ) ) {
+        return;
+    }
+
+    // One person's answers must never be kept by a page cache.
+    if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+        define( 'DONOTCACHEPAGE', true );
+    }
+    do_action( 'litespeed_control_set_nocache', 'lineage application' );
+    nocache_headers();
+    header( 'Referrer-Policy: same-origin' );
+
+    $go = static function ( string $step = '', string $msg = '' ) use ( $page ) {
+        wp_safe_redirect( sp_lineage_app_page_url( $page->ID, array_filter( [ 'sp_la_step' => $step, 'sp_la_msg' => $msg ] ) ) );
+        exit;
+    };
+
+    // Opening the private link.
+    if ( ! empty( $_GET['sp_la_key'] ) ) {
+        $app = sp_lineage_app_get( (int) ( $_GET['sp_la'] ?? 0 ) );
+        if ( ! sp_lineage_app_key_ok( $app, sanitize_text_field( wp_unslash( $_GET['sp_la_key'] ) ) ) ) {
+            $go( '', 'badlink' );
+        }
+        sp_lineage_app_cookie( $app );
+        $go( sp_lineage_app_editable( $app ) ? 'you' : 'done' );
+    }
+
+    // Coming back from the card page.
+    if ( ! empty( $_GET['sp_la_sess'] ) ) {
+        $sid     = sanitize_text_field( wp_unslash( $_GET['sp_la_sess'] ) );
+        $session = sp_stripe_session_id_is_valid( $sid ) ? sp_stripe_api( 'GET', 'checkout/sessions/' . $sid ) : null;
+        $paid    = is_array( $session ) && sp_lineage_app_mark_paid( $session );
+        $go( $paid ? 'done' : 'review', $paid ? '' : 'unpaid' );
+    }
+
+    if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+        return;
+    }
+    // PHP empties the whole post when the scans together are over its limit.
+    if ( empty( $_POST ) ) {
+        $go( sanitize_key( wp_unslash( $_GET['sp_la_step'] ?? 'you' ) ), 'file_big' );
+    }
+    $do = sanitize_text_field( wp_unslash( $_POST['sp_la_do'] ?? '' ) );
+    if ( '' === $do ) {
+        return;
+    }
+    if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['sp_la_nonce'] ?? '' ) ), 'sp_lineage_application' ) ) {
+        $go( '', 'expired' );
+    }
+
+    global $wpdb;
+    $apps_t = $wpdb->prefix . 'sp_lineage_applications';
+    $ip     = md5( (string) ( $_SERVER['REMOTE_ADDR'] ?? '' ) );
+    $posted = wp_unslash( $_POST['d'] ?? [] );
+    $posted = is_array( $posted ) ? $posted : [];
+
+    if ( 'close' === $do ) {
+        sp_lineage_app_cookie( null );
+        $go( '', 'closed' );
+    }
+
+    if ( 'start' === $do || 'resend' === $do ) {
+        $email = sanitize_email( (string) ( $posted['email'] ?? '' ) );
+        // A hidden box people never see; only robots fill it in.
+        if ( '' !== (string) ( $_POST['sp_la_website'] ?? '' ) || ! is_email( $email ) ) {
+            $go( '', 'email' );
+        }
+        if ( sp_rate_limit_hit( 'sp_la_' . $do . '_' . $ip, 8, HOUR_IN_SECONDS ) ) {
+            $go( '', 'slow' );
+        }
+        if ( 'resend' === $do ) {
+            $found = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$apps_t} WHERE contact_email = %s AND access_nonce IS NOT NULL ORDER BY id DESC LIMIT 5", $email ) );
+            foreach ( $found as $app ) {
+                sp_lineage_app_mail_link( $app, sp_lineage_program_get( (int) $app->program_id ) );
+            }
+            // The same answer either way, so nobody can test who has applied.
+            $go( '', 'resent' );
+        }
+        $program = sp_lineage_program_get( (int) ( $_POST['program_id'] ?? 0 ) );
+        $name    = sanitize_text_field( (string) ( $posted['name'] ?? '' ) );
+        if ( ! sp_lineage_is_full( $program ) || ! $program->active || ! sp_lineage_app_taking( $program ) ) {
+            $go( '', 'shut' );
+        }
+        if ( '' === $name ) {
+            $go( '', 'email' );
+        }
+        $wpdb->insert( $apps_t, [
+            'program_id'    => $program->id,
+            'user_id'       => get_current_user_id(),
+            'status'        => 'draft',
+            'contact_name'  => mb_substr( $name, 0, 200 ),
+            'contact_email' => $email,
+            'access_nonce'  => wp_generate_password( 32, false ),
+            'page_id'       => $page->ID,
+            'form_data'     => wp_json_encode( [ 'you' => [ 'name' => $name ] ] ),
+        ] );
+        $app = sp_lineage_app_get( (int) $wpdb->insert_id );
+        if ( ! $app ) {
+            $go( '', 'save' );
+        }
+        sp_lineage_app_cookie( $app );
+        sp_lineage_app_mail_link( $app, $program );
+        $go( 'you', 'started' );
+    }
+
+    $app = sp_lineage_app_current();
+    if ( ! $app ) {
+        $go( '', 'expired' );
+    }
+    if ( ! sp_lineage_app_editable( $app ) ) {
+        $go( 'done' );
+    }
+    $program = sp_lineage_program_get( (int) $app->program_id );
+    $set     = sp_lineage_form_settings( $program );
+    $data    = sp_lineage_app_data( $app );
+    $step    = sanitize_key( wp_unslash( $_POST['sp_la_step'] ?? 'you' ) );
+    $gen     = preg_match( '/^g(\d+)$/', $step, $m ) ? (int) $m[1] : 0;
+    if ( $gen && ! isset( $data['gens'][ $gen ] ) ) {
+        $go( 'g1' );
+    }
+
+    // Save whatever step this is before anything else, whichever button it was.
+    if ( 'you' === $step || 'ancestor' === $step ) {
+        $data[ $step ] = sp_lineage_app_clean( $step, $posted );
+    } elseif ( $gen ) {
+        $data['gens'][ $gen ] = sp_lineage_app_clean( 1 === $gen ? 'g1' : 'gn', $posted );
+    } elseif ( 'family' === $step ) {
+        $data['children'] = [];
+        foreach ( array_slice( (array) ( $posted['children'] ?? [] ), 0, 40 ) as $row ) {
+            $row = [
+                'name'   => mb_substr( sanitize_text_field( (string) ( $row['name'] ?? '' ) ), 0, 200 ),
+                'born'   => mb_substr( sanitize_text_field( (string) ( $row['born'] ?? '' ) ), 0, 100 ),
+                'spouse' => mb_substr( sanitize_text_field( (string) ( $row['spouse'] ?? '' ) ), 0, 200 ),
+            ];
+            if ( array_filter( $row ) ) {
+                $data['children'][] = $row;
+            }
+        }
+        $data['children_refs'] = mb_substr( sanitize_textarea_field( (string) ( $posted['children_refs'] ?? '' ) ), 0, 5000 );
+        $data['essay']         = mb_substr( sanitize_textarea_field( (string) ( $posted['essay'] ?? '' ) ), 0, 30000 );
+    }
+    sp_lineage_app_store( $app, $data );
+    $error = 'review' === $step ? '' : sp_lineage_app_take_files( $app, $gen );
+    if ( $error ) {
+        $go( $step, $error );
+    }
+
+    if ( preg_match( '/^del:(\d+)$/', $do, $m ) ) {
+        $proofs_t = $wpdb->prefix . 'sp_lineage_proofs';
+        $file     = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$proofs_t} WHERE id = %d AND application_id = %d AND private_file IS NOT NULL", (int) $m[1], $app->id ) );
+        if ( $file ) {
+            wp_delete_file( sp_lineage_app_dir( (int) $app->id ) . '/' . basename( $file->private_file ) );
+            $wpdb->delete( $proofs_t, [ 'id' => $file->id ] );
+        }
+        $go( $step, 'removed' );
+    }
+
+    $last = max( array_keys( $data['gens'] ) );
+    if ( 'add_gen' === $do && $gen === $last && $last < (int) $set['max_generations'] ) {
+        $data['gens'][ $last + 1 ] = [];
+        sp_lineage_app_store( $app, $data );
+        $go( 'g' . ( $last + 1 ), 'saved' );
+    }
+    if ( 'drop_gen' === $do && $gen === $last && $last > 1 ) {
+        // Scans go to the general pile, not the bin: they may belong elsewhere.
+        $wpdb->update( $wpdb->prefix . 'sp_lineage_proofs', [ 'generation' => 0 ], [ 'application_id' => $app->id, 'generation' => $last ] );
+        unset( $data['gens'][ $last ] );
+        sp_lineage_app_store( $app, $data );
+        $go( 'g' . ( $last - 1 ), 'saved' );
+    }
+    if ( 'next' === $do ) {
+        $order = array_keys( sp_lineage_app_steps( $data ) );
+        $at    = array_search( $step, $order, true );
+        $go( $order[ $at + 1 ] ?? 'review', 'saved' );
+    }
+
+    if ( 'submit_card' === $do || 'submit_check' === $do ) {
+        if ( sp_lineage_app_missing( $data ) ) {
+            $go( 'review', 'missing' );
+        }
+        $sign = sanitize_text_field( (string) ( $posted['signature'] ?? '' ) );
+        if ( '' === $sign || empty( $posted['agree'] ) ) {
+            $go( 'review', 'sign' );
+        }
+        $data['signature'] = mb_substr( $sign, 0, 200 );
+        $data['signed_on'] = current_time( 'mysql' );
+        sp_lineage_app_store( $app, $data );
+        $wpdb->update( $apps_t, [ 'public_listing' => empty( $posted['listing'] ) ? 0 : 1 ], [ 'id' => $app->id ] );
+
+        $owed = (float) $program->application_fee > 0 && ! in_array( $app->payment_status, [ 'paid', 'check_due', 'check_received' ], true );
+        if ( $owed && 'submit_card' === $do ) {
+            $url = sp_lineage_app_checkout( $app, $program );
+            if ( is_wp_error( $url ) ) {
+                $go( 'review', 'payerror' );
+            }
+            if ( 'paid' !== $url ) {
+                wp_redirect( $url ); // phpcs:ignore WordPress.Security.SafeRedirect -- checked by sp_safe_stripe_checkout_url().
+                exit;
+            }
+            $go( 'done' );
+        }
+        if ( $owed ) {
+            $wpdb->update( $apps_t, [ 'payment_status' => 'check_due', 'payment_amount' => (float) $program->application_fee ], [ 'id' => $app->id ] );
+        }
+        sp_lineage_app_submit( (int) $app->id );
+        $go( 'done' );
+    }
+
+    $go( $step, 'saved' );
+}, 5 );
+
+/** The steps of one application, in order: key => label. */
+function sp_lineage_app_steps( array $data ): array {
+    $steps = [ 'you' => __( 'About you', 'societypress' ), 'ancestor' => __( 'Your ancestor', 'societypress' ) ];
+    foreach ( array_keys( $data['gens'] ) as $n ) {
+        /* translators: %d: generation number */
+        $steps[ 'g' . $n ] = sprintf( __( 'Generation %d', 'societypress' ), $n );
+    }
+    return $steps + [ 'family' => __( 'Children and essay', 'societypress' ), 'review' => __( 'Check and send', 'societypress' ) ];
+}
+
+/** One question. */
+function sp_lineage_app_field_html( string $key, array $f, string $value ): string {
+    $id   = 'sp-la-' . $key;
+    $name = 'd[' . $key . ']';
+    $html = '<div class="sp-la-field sp-la-' . esc_attr( $f[2] ) . '">';
+    if ( 'line' === $f[1] ) {
+        $html .= '<fieldset><legend>' . esc_html( $f[0] ) . '</legend>';
+        foreach ( [ 'father' => __( 'Father', 'societypress' ), 'mother' => __( 'Mother', 'societypress' ) ] as $v => $label ) {
+            $html .= '<label class="sp-la-choice"><input type="radio" name="' . esc_attr( $name ) . '" value="' . esc_attr( $v ) . '"' . checked( $value ?: 'father', $v, false ) . '> ' . esc_html( $label ) . '</label>';
+        }
+        return $html . '</fieldset></div>';
+    }
+    $html .= '<label for="' . esc_attr( $id ) . '">' . esc_html( $f[0] ) . '</label>';
+    if ( 'textarea' === $f[1] ) {
+        $html .= '<textarea rows="4" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '">' . esc_textarea( $value ) . '</textarea>';
+    } elseif ( 'title' === $f[1] ) {
+        $html .= '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '"><option value=""></option>';
+        foreach ( [ __( 'Mr.', 'societypress' ), __( 'Mrs.', 'societypress' ), __( 'Ms.', 'societypress' ), __( 'Miss', 'societypress' ), __( 'Dr.', 'societypress' ) ] as $o ) {
+            $html .= '<option' . selected( $value, $o, false ) . '>' . esc_html( $o ) . '</option>';
+        }
+        $html .= '</select>';
+    } else {
+        // Dates are plain text: "abt 1820" and "before 1850" are real answers.
+        $hint  = 'date' === $f[1] ? ' placeholder="' . esc_attr__( 'e.g. 4 Mar 1848, or abt 1820', 'societypress' ) . '"' : '';
+        $html .= '<input type="text" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"' . $hint . '>';
+    }
+    return $html . '</div>';
+}
+
+/** The abbreviations box: one "ABC | meaning" per line in the program's settings. */
+function sp_lineage_app_abbreviations_html( string $text ): string {
+    $rows = '';
+    foreach ( preg_split( '/\r\n|\r|\n/', $text ) as $line ) {
+        $bits = array_map( 'trim', explode( '|', $line, 2 ) );
+        if ( 2 === count( $bits ) && '' !== $bits[0] ) {
+            $rows .= '<tr><th scope="row">' . esc_html( $bits[0] ) . '</th><td>' . esc_html( $bits[1] ) . '</td></tr>';
+        }
+    }
+    return $rows ? '<details class="sp-la-abbr"><summary>' . esc_html__( 'Abbreviations to use for proofs', 'societypress' ) . '</summary><table>' . $rows . '</table></details>' : '';
+}
+
+/** A whole application to read: the check step, the review screen and the printed copy all use this. */
+function sp_lineage_app_summary_html( object $app, object $program ): string {
+    $data  = sp_lineage_app_data( $app );
+    $files = sp_lineage_app_files( (int) $app->id );
+    $table = static function ( string $part, array $values ) use ( $program ): string {
+        $rows = '';
+        foreach ( sp_lineage_app_fields( $part, $program ) as $key => $f ) {
+            $v = trim( (string) ( $values[ $key ] ?? '' ) );
+            if ( 'line' === $f[1] ) {
+                $v = 'mother' === $v ? __( 'Mother', 'societypress' ) : __( 'Father', 'societypress' );
+            }
+            if ( '' !== $v ) {
+                $rows .= '<tr><th scope="row">' . esc_html( $f[0] ) . '</th><td>' . nl2br( esc_html( $v ) ) . '</td></tr>';
+            }
+        }
+        return $rows ? '<table>' . $rows . '</table>' : '<p><em>' . esc_html__( 'Nothing filled in yet.', 'societypress' ) . '</em></p>';
+    };
+    $scans = static function ( int $n ) use ( $files ): string {
+        $out = '';
+        foreach ( $files[ $n ] ?? [] as $f ) {
+            $out .= '<li><a href="' . esc_url( sp_lineage_app_file_url( $f ) ) . '" target="_blank" rel="noopener">' . esc_html( $f->label ) . '</a></li>';
+        }
+        return $out ? '<p><strong>' . esc_html__( 'Scans', 'societypress' ) . '</strong></p><ul>' . $out . '</ul>' : '';
+    };
+
+    $html  = '<div class="sp-la-summary"><h3>' . esc_html__( 'Applicant', 'societypress' ) . '</h3>' . $table( 'you', $data['you'] );
+    $html .= '<p>' . esc_html( $app->contact_email ) . '</p>';
+    $html .= '<h3>' . esc_html__( 'Ancestor', 'societypress' ) . '</h3>' . $table( 'ancestor', $data['ancestor'] );
+    foreach ( $data['gens'] as $n => $g ) {
+        /* translators: %d: generation number */
+        $html .= '<h3>' . esc_html( sprintf( __( 'Generation %d', 'societypress' ), $n ) ) . '</h3>';
+        if ( $n > 1 ) {
+            /* translators: %s: person's name */
+            $html .= '<p>' . esc_html( sprintf( __( 'The said %s is the child of:', 'societypress' ), sp_lineage_app_said( $data, $n ) ?: '…' ) ) . '</p>';
+        }
+        $html .= $table( 1 === (int) $n ? 'g1' : 'gn', $g ) . $scans( (int) $n );
+    }
+    if ( $data['children'] || $data['children_refs'] ) {
+        $html .= '<h3>' . esc_html__( 'Children of the ancestor', 'societypress' ) . '</h3><table><tr><th scope="col">' . esc_html__( 'Name', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Born', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Spouse', 'societypress' ) . '</th></tr>';
+        foreach ( $data['children'] as $c ) {
+            $html .= '<tr><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['born'] ) . '</td><td>' . esc_html( $c['spouse'] ) . '</td></tr>';
+        }
+        $html .= '</table>';
+        if ( $data['children_refs'] ) {
+            $html .= '<p><strong>' . esc_html__( 'References', 'societypress' ) . '</strong><br>' . nl2br( esc_html( $data['children_refs'] ) ) . '</p>';
+        }
+    }
+    if ( $data['essay'] ) {
+        $html .= '<h3>' . esc_html__( 'Essay', 'societypress' ) . '</h3>' . wpautop( esc_html( $data['essay'] ) );
+    }
+    $html .= $scans( 0 );
+    if ( $data['signature'] ) {
+        $set   = sp_lineage_form_settings( $program );
+        $html .= '<h3>' . esc_html__( 'Acknowledgment', 'societypress' ) . '</h3><p>' . esc_html( str_replace( '{ancestor}', sp_lineage_app_ancestor_name( $data ), $set['acknowledgment'] ) ) . '</p>';
+        /* translators: 1: name typed as a signature, 2: date */
+        $html .= '<p><strong>' . esc_html( sprintf( __( 'Signed: %1$s, %2$s', 'societypress' ), $data['signature'], mysql2date( get_option( 'date_format' ), $data['signed_on'] ) ) ) . '</strong></p>';
+    }
+    return $html . '</div>';
+}
+
+/** The three office sign-offs: key => label. */
+function sp_lineage_app_offices(): array {
+    return [ 'registrar' => __( 'Registrar', 'societypress' ), 'president' => __( 'President', 'societypress' ), 'treasurer' => __( 'Treasurer', 'societypress' ) ];
+}
+
+function sp_lineage_app_payment_label( object $app ): string {
+    $labels = [
+        'paid'           => __( 'Paid by card', 'societypress' ),
+        'pending'        => __( 'Card payment not finished', 'societypress' ),
+        'check_due'      => __( 'Waiting for a check', 'societypress' ),
+        'check_received' => __( 'Check received', 'societypress' ),
+    ];
+    return $labels[ $app->payment_status ] ?? __( 'No payment yet', 'societypress' );
+}
+
+/** Shortcode: [sp_lineage_application program="program-url-name"] */
+add_shortcode( 'sp_lineage_application', function ( $atts ) {
+    if ( ! sp_module_enabled( 'lineage' ) ) {
+        return '<p>' . esc_html__( 'Applications are not open at the moment.', 'societypress' ) . '</p>';
+    }
+    global $wpdb;
+    $atts    = shortcode_atts( [ 'program' => '' ], $atts, 'sp_lineage_application' );
+    $program = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_programs WHERE slug = %s", sanitize_title( $atts['program'] ) ) );
+    if ( ! sp_lineage_is_full( $program ) || ! $program->active ) {
+        return '<p>' . esc_html__( 'Applications are not open at the moment.', 'societypress' ) . '</p>';
+    }
+
+    $set = sp_lineage_form_settings( $program );
+    $app = sp_lineage_app_current();
+    if ( $app && (int) $app->program_id !== (int) $program->id ) {
+        $app = null;
+    }
+    $fee      = (float) $program->application_fee;
+    $messages = [
+        'started'   => [ 1, __( 'Your application is started. We emailed you a private link so you can come back to it.', 'societypress' ) ],
+        'saved'     => [ 1, __( 'Saved.', 'societypress' ) ],
+        'removed'   => [ 1, __( 'The scan was removed.', 'societypress' ) ],
+        'resent'    => [ 1, __( 'If we have an application under that address, its link is on the way to your inbox.', 'societypress' ) ],
+        'closed'    => [ 1, __( 'Closed on this computer. Use the link in your email to open it again.', 'societypress' ) ],
+        'cancelled' => [ 0, __( 'You left the payment page, so nothing was charged. Your application is saved but not sent yet.', 'societypress' ) ],
+        'unpaid'    => [ 0, __( 'We could not confirm the payment. If your card was charged, press the card button again and we will find it. You will not be charged twice.', 'societypress' ) ],
+        'payerror'  => [ 0, __( 'The payment page did not open. Your application is saved. Please try again, or pay by check.', 'societypress' ) ],
+        'missing'   => [ 0, __( 'A few things are still needed. They are listed below.', 'societypress' ) ],
+        'sign'      => [ 0, __( 'Please tick the acknowledgment and type your name as your signature.', 'societypress' ) ],
+        'email'     => [ 0, __( 'Please enter your name and a working email address.', 'societypress' ) ],
+        'slow'      => [ 0, __( 'That is a lot of tries in a short time. Please wait an hour and try again.', 'societypress' ) ],
+        'badlink'   => [ 0, __( 'That link did not work. Ask for a new one below.', 'societypress' ) ],
+        'expired'   => [ 0, __( 'Your application was closed on this computer, so that last page was not saved. Open it again from the link in your email.', 'societypress' ) ],
+        'shut'      => [ 0, __( 'This program is not taking applications at the moment.', 'societypress' ) ],
+        'save'      => [ 0, __( 'We could not save that. Please try again.', 'societypress' ) ],
+        'file_big'  => [ 0, __( 'A scan was too large. Each one has a 15 MB limit, and sending fewer at a time helps.', 'societypress' ) ],
+        'file_type' => [ 0, __( 'Scans need to be PDF, JPG, PNG or TIF files. Your answers were saved.', 'societypress' ) ],
+        'file_many' => [ 0, __( 'That is the most scans one application can hold.', 'societypress' ) ],
+        'file_save' => [ 0, __( 'We could not store that scan. Please try again. Your answers were saved.', 'societypress' ) ],
+    ];
+    $note  = $messages[ sanitize_key( wp_unslash( $_GET['sp_la_msg'] ?? '' ) ) ] ?? null;
+    $step  = sanitize_key( wp_unslash( $_GET['sp_la_step'] ?? '' ) );
+    $nonce = '<input type="hidden" name="sp_la_nonce" value="' . esc_attr( wp_create_nonce( 'sp_lineage_application' ) ) . '">';
+
+    ob_start();
+    ?>
+    <div class="sp-la" id="sp-la">
+    <style>
+        .sp-la { max-width: 860px; margin: 1.5em auto; }
+        .sp-la form { margin: 1em 0; }
+        .sp-la-card { border: 1px solid #d5d9e0; border-radius: 8px; padding: 24px; background: #fff; color: #1a1a1a; margin-bottom: 20px; }
+        .sp-la-grid { display: flex; flex-wrap: wrap; gap: 14px 16px; }
+        .sp-la-field { flex: 1 1 100%; min-width: 0; }
+        .sp-la-half { flex: 1 1 calc(50% - 16px); }
+        .sp-la-third { flex: 1 1 calc(33% - 16px); }
+        .sp-la-twothird { flex: 2 1 calc(66% - 16px); }
+        .sp-la label, .sp-la legend { display: block; font-weight: 600; margin-bottom: 4px; }
+        .sp-la fieldset { border: 0; padding: 0; margin: 0; }
+        .sp-la .sp-la-choice { display: inline-block; font-weight: 400; margin-right: 24px; padding: 8px 0; }
+        .sp-la input[type=text], .sp-la input[type=email], .sp-la select, .sp-la textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #8a919c; border-radius: 4px; font: inherit; font-size: 16px; background: #fff; color: #1a1a1a; }
+        .sp-la-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 16px; }
+        .sp-la-steps li { margin: 0; }
+        .sp-la-steps a { display: block; padding: 8px 12px; border: 1px solid #c3c8d0; border-radius: 4px; text-decoration: none; font-size: 15px; }
+        .sp-la-steps a[aria-current] { background: #0d1f3c; border-color: #0d1f3c; color: #fff; }
+        .sp-la-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+        .sp-la button { min-height: 46px; padding: 10px 20px; border: 1px solid #0d1f3c; border-radius: 4px; background: #fff; color: #0d1f3c; font: inherit; font-weight: 600; cursor: pointer; }
+        .sp-la button.sp-la-main { background: #0d1f3c; color: #fff; }
+        .sp-la button.sp-la-small { min-height: 0; padding: 4px 10px; font-size: 14px; }
+        .sp-la-note { padding: 12px 16px; border-left: 4px solid #166534; background: #e8f5e9; color: #14361f; margin-bottom: 16px; }
+        .sp-la-note.sp-la-bad { border-color: #b91c1c; background: #fde8e8; color: #7d1414; }
+        .sp-la-help { background: #f4f6f9; border-radius: 6px; padding: 12px 16px; margin: 16px 0; color: #1a1a1a; }
+        .sp-la-abbr summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+        .sp-la table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+        .sp-la th, .sp-la td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; color: #1a1a1a; background: transparent; overflow-wrap: anywhere; }
+        .sp-la-summary th[scope=row] { width: 38%; font-weight: 600; }
+        .sp-la-hp { position: absolute; left: -9999px; }
+        @media (max-width: 600px) { .sp-la-half, .sp-la-third, .sp-la-twothird { flex-basis: 100%; } .sp-la-card { padding: 16px; } .sp-la button { width: 100%; } .sp-la button.sp-la-small { width: auto; } }
+    </style>
+    <?php if ( $note ) : ?>
+        <div class="sp-la-note<?php echo $note[0] ? '' : ' sp-la-bad'; ?>" role="status"><?php echo esc_html( $note[1] ); ?></div>
+    <?php endif; ?>
+
+    <?php if ( ! $app ) : ?>
+        <div class="sp-la-card">
+            <h2><?php esc_html_e( 'Start your application', 'societypress' ); ?></h2>
+            <?php echo wp_kses_post( wpautop( $set['intro'] ) ); ?>
+            <?php if ( sp_lineage_app_taking( $program ) ) : ?>
+            <form method="post"><?php echo $nonce; // phpcs:ignore WordPress.Security.EscapeOutput -- built above. ?>
+                <input type="hidden" name="program_id" value="<?php echo (int) $program->id; ?>">
+                <div class="sp-la-hp" aria-hidden="true"><label>Website <input type="text" name="sp_la_website" tabindex="-1" autocomplete="off"></label></div>
+                <div class="sp-la-grid">
+                    <div class="sp-la-field sp-la-half"><label for="sp-la-name"><?php esc_html_e( 'Your full name', 'societypress' ); ?></label><input type="text" id="sp-la-name" name="d[name]" autocomplete="name" required></div>
+                    <div class="sp-la-field sp-la-half"><label for="sp-la-email"><?php esc_html_e( 'Your email', 'societypress' ); ?></label><input type="email" id="sp-la-email" name="d[email]" autocomplete="email" required></div>
+                </div>
+                <div class="sp-la-actions"><button class="sp-la-main" name="sp_la_do" value="start"><?php esc_html_e( 'Start', 'societypress' ); ?></button></div>
+            </form>
+            <?php else : ?>
+                <p><?php esc_html_e( 'This program is not taking applications at the moment.', 'societypress' ); ?></p>
+            <?php endif; ?>
+        </div>
+        <div class="sp-la-card">
+            <h2><?php esc_html_e( 'Already started?', 'societypress' ); ?></h2>
+            <p><?php esc_html_e( 'Use the private link we emailed you. If you can’t find it, we’ll send it again.', 'societypress' ); ?></p>
+            <form method="post"><?php echo $nonce; // phpcs:ignore WordPress.Security.EscapeOutput -- built above. ?>
+                <label for="sp-la-resend"><?php esc_html_e( 'Your email', 'societypress' ); ?></label>
+                <input type="email" id="sp-la-resend" name="d[email]" autocomplete="email" required>
+                <div class="sp-la-actions"><button name="sp_la_do" value="resend"><?php esc_html_e( 'Email me my link', 'societypress' ); ?></button></div>
+            </form>
+        </div>
+    <?php else :
+        $data  = sp_lineage_app_data( $app );
+        $files = sp_lineage_app_files( (int) $app->id );
+        $steps = sp_lineage_app_steps( $data );
+        $open  = sp_lineage_app_editable( $app );
+        $step  = isset( $steps[ $step ] ) ? $step : 'you';
+        $print = add_query_arg( 'sp_lineage_print', (int) $app->id, home_url( '/' ) );
+        ?>
+        <?php if ( ! $open ) : ?>
+            <div class="sp-la-card">
+                <?php /* translators: %d: application number */ ?>
+                <h2><?php echo esc_html( sprintf( __( 'Application #%d', 'societypress' ), $app->id ) ); ?></h2>
+                <?php if ( 'approved' === $app->status ) : ?>
+                    <p><?php esc_html_e( 'Your application was approved. Congratulations!', 'societypress' ); ?></p>
+                <?php elseif ( in_array( $app->status, [ 'rejected', 'withdrawn' ], true ) ) : ?>
+                    <p><?php esc_html_e( 'This application is closed.', 'societypress' ); ?></p>
+                <?php else : ?>
+                    <p><?php esc_html_e( 'Thank you. We have your application, and we’ll email you when there is news.', 'societypress' ); ?></p>
+                    <?php if ( 'check_due' === $app->payment_status ) : ?>
+                        <?php /* translators: 1: amount, 2: application number */ ?>
+                        <p><strong><?php echo esc_html( sprintf( __( 'Please send your $%1$s check, with application #%2$d written on it.', 'societypress' ), number_format( (float) $app->payment_amount, 2 ), $app->id ) ); ?></strong></p>
+                        <?php echo wp_kses_post( wpautop( $set['check_instructions'] ) ); ?>
+                    <?php endif; ?>
+                <?php endif; ?>
+                <p><a href="<?php echo esc_url( $print ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Print your copy', 'societypress' ); ?></a></p>
+            </div>
+        <?php else : ?>
+            <nav aria-label="<?php esc_attr_e( 'Application steps', 'societypress' ); ?>"><ol class="sp-la-steps">
+                <?php foreach ( $steps as $key => $label ) : ?>
+                    <li><a href="<?php echo esc_url( sp_lineage_app_page_url( (int) $app->page_id, [ 'sp_la_step' => $key ] ) ); ?>"<?php echo $key === $step ? ' aria-current="step"' : ''; ?>><?php echo esc_html( $label ); ?></a></li>
+                <?php endforeach; ?>
+            </ol></nav>
+            <?php if ( 'info_requested' === $app->status && $app->review_note ) : ?>
+                <div class="sp-la-note"><strong><?php esc_html_e( 'The reviewers asked:', 'societypress' ); ?></strong> <?php echo wp_kses_post( wpautop( $app->review_note ) ); ?></div>
+            <?php endif; ?>
+            <form method="post" enctype="multipart/form-data" action="<?php echo esc_url( sp_lineage_app_page_url( (int) $app->page_id, [ 'sp_la_step' => $step ] ) ); ?>" class="sp-la-card">
+                <?php echo $nonce; // phpcs:ignore WordPress.Security.EscapeOutput -- built above. ?>
+                <input type="hidden" name="sp_la_step" value="<?php echo esc_attr( $step ); ?>">
+                <h2><?php echo esc_html( $steps[ $step ] ); ?></h2>
+                <?php
+                $gen  = preg_match( '/^g(\d+)$/', $step, $m ) ? (int) $m[1] : 0;
+                $last = max( array_keys( $data['gens'] ) );
+                if ( 'review' === $step ) :
+                    $missing = sp_lineage_app_missing( $data );
+                    // Reminders only. Paper copies are still welcome, so none of these stop anyone.
+                    $hints = [];
+                    foreach ( array_keys( $data['gens'] ) as $n ) {
+                        if ( empty( $files[ $n ] ) ) {
+                            /* translators: %d: generation number */
+                            $hints[] = sprintf( __( 'Generation %d has no scans. Add them, or mail copies.', 'societypress' ), $n );
+                        }
+                    }
+                    $end = sp_lineage_app_said( $data, $last + 1 );
+                    if ( $last > 1 && $end && $data['ancestor'] && ! empty( $data['ancestor']['last'] ) && false === mb_stripos( $end, $data['ancestor']['last'] ) && ( empty( $data['ancestor']['maiden'] ) || false === mb_stripos( $end, $data['ancestor']['maiden'] ) ) ) {
+                        /* translators: 1: last person in the lineage, 2: ancestor name */
+                        $hints[] = sprintf( __( 'Your lineage ends with %1$s, but your ancestor is %2$s. Is a generation missing?', 'societypress' ), $end, sp_lineage_app_ancestor_name( $data ) );
+                    }
+                    if ( $program->cutoff_year && $app->arrival_year > $program->cutoff_year ) {
+                        /* translators: %d: year */
+                        $hints[] = sprintf( __( 'The arrival date is after the program’s cutoff of %d.', 'societypress' ), (int) $program->cutoff_year );
+                    }
+                    if ( $missing ) : ?>
+                        <div class="sp-la-note sp-la-bad"><strong><?php esc_html_e( 'Still needed before you can send this:', 'societypress' ); ?></strong>
+                            <ul><?php foreach ( $missing as $key => $label ) : ?><li><a href="<?php echo esc_url( sp_lineage_app_page_url( (int) $app->page_id, [ 'sp_la_step' => $key ] ) ); ?>"><?php echo esc_html( $label ); ?></a></li><?php endforeach; ?></ul></div>
+                    <?php endif;
+                    if ( $hints ) : ?>
+                        <div class="sp-la-help"><strong><?php esc_html_e( 'Worth a look:', 'societypress' ); ?></strong><ul><?php foreach ( $hints as $h ) : ?><li><?php echo esc_html( $h ); ?></li><?php endforeach; ?></ul></div>
+                    <?php endif;
+                    echo sp_lineage_app_summary_html( $app, $program ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper.
+                    if ( ! $missing ) :
+                        $owed = $fee > 0 && ! in_array( $app->payment_status, [ 'paid', 'check_due', 'check_received' ], true );
+                        $card = $owed && sp_stripe_is_configured( sp_settings() );
+                        ?>
+                        <h3><?php esc_html_e( 'Sign and send', 'societypress' ); ?></h3>
+                        <p><label class="sp-la-choice"><input type="checkbox" name="d[agree]" value="1" required> <?php echo esc_html( str_replace( '{ancestor}', sp_lineage_app_ancestor_name( $data ), $set['acknowledgment'] ) ); ?></label></p>
+                        <p><label class="sp-la-choice"><input type="checkbox" name="d[listing]" value="1" <?php checked( (int) $app->public_listing, 1 ); ?>> <?php esc_html_e( 'If I’m approved, list my ancestor and my name on the public roster', 'societypress' ); ?></label></p>
+                        <div class="sp-la-field"><label for="sp-la-sign"><?php esc_html_e( 'Type your full name as your signature', 'societypress' ); ?></label><input type="text" id="sp-la-sign" name="d[signature]" value="<?php echo esc_attr( $data['signature'] ); ?>" required></div>
+                        <?php if ( $owed ) : ?>
+                            <?php /* translators: %s: amount */ ?>
+                            <p><strong><?php echo esc_html( sprintf( __( 'Application fee: $%s', 'societypress' ), number_format( $fee, 2 ) ) ); ?></strong></p>
+                        <?php endif; ?>
+                        <div class="sp-la-actions">
+                            <?php if ( $card ) : ?>
+                                <button class="sp-la-main" name="sp_la_do" value="submit_card"><?php esc_html_e( 'Pay by card and send', 'societypress' ); ?></button>
+                            <?php endif; ?>
+                            <button<?php echo $card ? '' : ' class="sp-la-main"'; ?> name="sp_la_do" value="submit_check"><?php echo $owed ? esc_html__( 'Send now and mail a check', 'societypress' ) : esc_html__( 'Send my application', 'societypress' ); ?></button>
+                        </div>
+                    <?php endif; ?>
+                <?php else :
+                    if ( $gen ) {
+                        if ( $gen > 1 ) {
+                            /* translators: %s: person's name */
+                            echo '<p>' . esc_html( sprintf( __( 'The parents of %s', 'societypress' ), sp_lineage_app_said( $data, $gen ) ?: __( 'the person on the page before', 'societypress' ) ) ) . '</p>';
+                        } else {
+                            echo '<p>' . esc_html__( 'You are Generation 1. Your parents are Generation 2, and so on back to your ancestor.', 'societypress' ) . '</p>';
+                        }
+                    }
+                    if ( 'family' === $step ) : ?>
+                        <h3><?php esc_html_e( 'Children of the ancestor', 'societypress' ); ?></h3>
+                        <p><?php esc_html_e( 'List only the children by the wife named on your last generation page. Saving gives you more rows.', 'societypress' ); ?></p>
+                        <table><thead><tr><th scope="col"><?php esc_html_e( 'Name', 'societypress' ); ?></th><th scope="col"><?php esc_html_e( 'Born', 'societypress' ); ?></th><th scope="col"><?php esc_html_e( 'Spouse', 'societypress' ); ?></th></tr></thead><tbody>
+                        <?php for ( $i = 0, $rows = min( 40, max( 6, count( $data['children'] ) + 3 ) ); $i < $rows; $i++ ) : ?>
+                            <tr><?php foreach ( [ 'name' => __( 'Child’s name', 'societypress' ), 'born' => __( 'Child’s date of birth', 'societypress' ), 'spouse' => __( 'Child’s spouse', 'societypress' ) ] as $k => $label ) : ?>
+                                <td><input type="text" aria-label="<?php echo esc_attr( $label . ' ' . ( $i + 1 ) ); ?>" name="d[children][<?php echo (int) $i; ?>][<?php echo esc_attr( $k ); ?>]" value="<?php echo esc_attr( $data['children'][ $i ][ $k ] ?? '' ); ?>"></td>
+                            <?php endforeach; ?></tr>
+                        <?php endfor; ?>
+                        </tbody></table>
+                        <div class="sp-la-field"><label for="sp-la-refs"><?php esc_html_e( 'References for the children', 'societypress' ); ?></label><textarea id="sp-la-refs" rows="3" name="d[children_refs]"><?php echo esc_textarea( $data['children_refs'] ); ?></textarea></div>
+                        <h3><?php esc_html_e( 'Essay', 'societypress' ); ?></h3>
+                        <div class="sp-la-field"><label for="sp-la-essay"><?php echo esc_html( $set['essay_help'] ); ?></label><textarea id="sp-la-essay" rows="12" name="d[essay]"><?php echo esc_textarea( $data['essay'] ); ?></textarea></div>
+                    <?php else :
+                        $part   = $gen ? ( 1 === $gen ? 'g1' : 'gn' ) : $step;
+                        $values = $gen ? $data['gens'][ $gen ] : $data[ $step ];
+                        if ( 1 === $gen && empty( $values['name'] ) ) {
+                            $values['name'] = $data['you']['name'] ?? '';
+                        }
+                        echo '<div class="sp-la-grid">';
+                        foreach ( sp_lineage_app_fields( $part, $program ) as $key => $f ) {
+                            echo sp_lineage_app_field_html( $key, $f, (string) ( $values[ $key ] ?? '' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper.
+                        }
+                        echo '</div>';
+                    endif;
+
+                    if ( $gen || 'family' === $step ) :
+                        $help = $gen ? ( $gen <= 3 ? $set['help_early'] : $set['help_late'] ) : '';
+                        if ( $help ) {
+                            echo '<div class="sp-la-help">' . wp_kses_post( wpautop( $help ) ) . '</div>';
+                        }
+                        echo $gen ? sp_lineage_app_abbreviations_html( $set['abbreviations'] ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper.
+                        ?>
+                        <h3><?php echo $gen ? esc_html__( 'Scans for this generation', 'societypress' ) : esc_html__( 'Other scans', 'societypress' ); ?></h3>
+                        <?php if ( ! empty( $files[ $gen ] ) ) : ?>
+                            <table><?php foreach ( $files[ $gen ] as $file ) : ?>
+                                <tr><td><a href="<?php echo esc_url( sp_lineage_app_file_url( $file ) ); ?>" target="_blank" rel="noopener"><?php echo esc_html( $file->label ); ?></a></td>
+                                <td><button class="sp-la-small" name="sp_la_do" value="del:<?php echo (int) $file->id; ?>" formnovalidate aria-label="<?php /* translators: %s: scan name */ echo esc_attr( sprintf( __( 'Remove %s', 'societypress' ), $file->label ) ); ?>"><?php esc_html_e( 'Remove', 'societypress' ); ?></button></td></tr>
+                            <?php endforeach; ?></table>
+                        <?php endif; ?>
+                        <div class="sp-la-grid">
+                            <div class="sp-la-field sp-la-half"><label for="sp-la-file"><?php esc_html_e( 'Add scans (PDF, JPG, PNG or TIF)', 'societypress' ); ?></label><input type="file" id="sp-la-file" name="sp_la_files[]" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff"></div>
+                            <div class="sp-la-field sp-la-half"><label for="sp-la-file-label"><?php esc_html_e( 'What are they?', 'societypress' ); ?></label><input type="text" id="sp-la-file-label" name="sp_la_file_label" placeholder="<?php esc_attr_e( 'e.g. Birth certificate, John Doe', 'societypress' ); ?>"></div>
+                        </div>
+                        <p><?php esc_html_e( 'Scans are private. Only you and the reviewers can open them.', 'societypress' ); ?></p>
+                    <?php endif; ?>
+                    <div class="sp-la-actions">
+                        <?php if ( $gen && $gen === $last && $last < (int) $set['max_generations'] ) : ?>
+                            <?php /* translators: %d: generation number */ ?>
+                            <button class="sp-la-main" name="sp_la_do" value="add_gen"><?php echo esc_html( sprintf( __( 'Save and add Generation %d', 'societypress' ), $last + 1 ) ); ?></button>
+                            <?php if ( $gen > 1 ) : ?><button name="sp_la_do" value="next"><?php esc_html_e( 'I’ve reached my ancestor', 'societypress' ); ?></button><?php endif; ?>
+                        <?php else : ?>
+                            <button class="sp-la-main" name="sp_la_do" value="next"><?php esc_html_e( 'Save and continue', 'societypress' ); ?></button>
+                        <?php endif; ?>
+                        <button name="sp_la_do" value="save"><?php esc_html_e( 'Save', 'societypress' ); ?></button>
+                        <?php if ( $gen > 1 && $gen === $last ) : ?><button name="sp_la_do" value="drop_gen"><?php esc_html_e( 'Remove this generation', 'societypress' ); ?></button><?php endif; ?>
+                    </div>
+                <?php endif; ?>
+            </form>
+        <?php endif; ?>
+        <form method="post"><?php echo $nonce; // phpcs:ignore WordPress.Security.EscapeOutput -- built above. ?>
+            <button name="sp_la_do" value="close"><?php esc_html_e( 'Close my application on this computer', 'societypress' ); ?></button>
+        </form>
+    <?php endif; ?>
+    </div>
+    <?php
+    return (string) ob_get_clean();
+} );
+
+/** A plain printable copy, for the applicant or a reviewer. */
+add_action( 'init', function () {
+    if ( empty( $_GET['sp_lineage_print'] ) || ! sp_module_enabled( 'lineage' ) ) {
+        return;
+    }
+    $app   = sp_lineage_app_get( (int) $_GET['sp_lineage_print'] );
+    $mine  = sp_lineage_app_current();
+    $staff = current_user_can( 'sp_manage_content' ) || current_user_can( 'manage_options' );
+    if ( ! $app || empty( $app->form_data ) || ( ! $staff && ( ! $mine || $mine->id !== $app->id ) ) ) {
+        wp_die( esc_html__( 'Open your application from the link in your email, then try again.', 'societypress' ), '', [ 'response' => 404 ] );
+    }
+    $program = sp_lineage_program_get( (int) $app->program_id );
+    $signs   = json_decode( (string) $app->signoffs, true ) ?: [];
+    nocache_headers();
+    header( 'Content-Type: text/html; charset=UTF-8' );
+    header( 'X-Robots-Tag: noindex' );
+    ?><!DOCTYPE html>
+<html lang="<?php echo esc_attr( str_replace( '_', '-', get_locale() ) ); ?>"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?php /* translators: 1: program name, 2: application number */ echo esc_html( sprintf( __( '%1$s, application #%2$d', 'societypress' ), $program->name, $app->id ) ); ?></title>
+<style>
+    body { font: 15px/1.45 Georgia, serif; color: #000; max-width: 7.5in; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 22px; margin-bottom: 0; } h3 { margin: 22px 0 6px; border-bottom: 1px solid #000; break-after: avoid; }
+    table { width: 100%; border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid #ccc; } th[scope=row] { width: 38%; }
+    tr { break-inside: avoid; } a { color: inherit; }
+</style></head><body>
+<h1><?php echo esc_html( $program->name ); ?></h1>
+<?php /* translators: 1: organization name, 2: application number */ ?>
+<p><?php echo esc_html( sprintf( __( '%1$s, application #%2$d', 'societypress' ), sp_lineage_app_org(), $app->id ) ); ?></p>
+<?php echo sp_lineage_app_summary_html( $app, $program ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?>
+<h3><?php esc_html_e( 'Office use', 'societypress' ); ?></h3>
+<table>
+<?php foreach ( sp_lineage_app_offices() as $key => $label ) : ?>
+    <tr><th scope="row"><?php echo esc_html( $label ); ?></th><td><?php echo isset( $signs[ $key ] ) ? esc_html( $signs[ $key ]['name'] . ', ' . mysql2date( get_option( 'date_format' ), $signs[ $key ]['on'] ) ) : '&nbsp;'; ?></td></tr>
+<?php endforeach; ?>
+    <tr><th scope="row"><?php esc_html_e( 'Fee', 'societypress' ); ?></th><td><?php echo esc_html( sp_lineage_app_payment_label( $app ) . ( empty( $signs['check_no'] ) ? '' : ' #' . $signs['check_no'] ) ); ?></td></tr>
+</table>
+</body></html><?php
+    exit;
+} );
+
+/** Review screen: the whole application, sign-offs and the fee. */
+function sp_lineage_app_admin_box( object $app ): void {
+    $program = sp_lineage_program_get( (int) $app->program_id );
+    $signs   = json_decode( (string) $app->signoffs, true ) ?: [];
+    ?>
+    <style>.sp-la-summary table { width: 100%; border-collapse: collapse; } .sp-la-summary th, .sp-la-summary td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #e5e7eb; } .sp-la-summary th[scope=row] { width: 34%; }</style>
+    <div class="postbox">
+        <h2 class="hndle sp-hndle-padded"><?php esc_html_e( 'Sign-offs and fee', 'societypress' ); ?></h2>
+        <div class="inside"><form method="post">
+            <?php wp_nonce_field( 'sp_lineage_signoff_' . $app->id, 'sp_ls_nonce' ); ?>
+            <input type="hidden" name="sp_lineage_signoff" value="<?php echo (int) $app->id; ?>">
+            <?php foreach ( sp_lineage_app_offices() as $key => $label ) : ?>
+                <p><label><input type="checkbox" name="sign[<?php echo esc_attr( $key ); ?>]" value="1" <?php checked( isset( $signs[ $key ] ) ); ?>> <strong><?php echo esc_html( $label ); ?></strong></label>
+                <?php if ( isset( $signs[ $key ] ) ) : ?> <span class="description"><?php echo esc_html( $signs[ $key ]['name'] . ', ' . mysql2date( 'M j, Y', $signs[ $key ]['on'] ) ); ?></span><?php endif; ?></p>
+            <?php endforeach; ?>
+            <p><strong><?php esc_html_e( 'Fee', 'societypress' ); ?>:</strong> <?php echo esc_html( sp_lineage_app_payment_label( $app ) ); ?></p>
+            <?php if ( 'paid' !== $app->payment_status && (float) $program->application_fee > 0 ) : ?>
+                <p><label for="sp-ls-check"><?php esc_html_e( 'Check number', 'societypress' ); ?></label> <input type="text" id="sp-ls-check" name="check_no" value="<?php echo esc_attr( $signs['check_no'] ?? '' ); ?>" class="small-text">
+                <span class="description"><?php esc_html_e( 'Fill this in when the check arrives. Empty means it hasn’t.', 'societypress' ); ?></span></p>
+            <?php endif; ?>
+            <?php submit_button( __( 'Save sign-offs', 'societypress' ), 'secondary', 'submit', false ); ?>
+            <a class="button" target="_blank" rel="noopener" href="<?php echo esc_url( add_query_arg( 'sp_lineage_print', (int) $app->id, home_url( '/' ) ) ); ?>"><?php esc_html_e( 'Print application', 'societypress' ); ?></a>
+        </form></div>
+    </div>
+    <div class="postbox">
+        <h2 class="hndle sp-hndle-padded"><?php esc_html_e( 'Full application', 'societypress' ); ?></h2>
+        <div class="inside"><?php echo sp_lineage_app_summary_html( $app, $program ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?></div>
+    </div>
+    <?php
+}
+
+add_action( 'admin_init', function () {
+    $id = (int) ( $_POST['sp_lineage_signoff'] ?? 0 );
+    if ( ! $id || ( ! current_user_can( 'sp_manage_content' ) && ! current_user_can( 'manage_options' ) ) ) {
+        return;
+    }
+    check_admin_referer( 'sp_lineage_signoff_' . $id, 'sp_ls_nonce' );
+    $app = sp_lineage_app_get( $id );
+    if ( ! $app ) {
+        return;
+    }
+    global $wpdb;
+    $old = json_decode( (string) $app->signoffs, true ) ?: [];
+    $new = [];
+    foreach ( array_keys( sp_lineage_app_offices() ) as $key ) {
+        if ( ! empty( $_POST['sign'][ $key ] ) ) {
+            // Whoever ticked it first stays on record.
+            $new[ $key ] = $old[ $key ] ?? [ 'name' => wp_get_current_user()->display_name, 'on' => current_time( 'mysql' ) ];
+        }
+    }
+    $row = [];
+    if ( isset( $_POST['check_no'] ) && 'paid' !== $app->payment_status ) {
+        $new['check_no'] = sanitize_text_field( wp_unslash( $_POST['check_no'] ) );
+        if ( '' !== $new['check_no'] ) {
+            $program = sp_lineage_program_get( (int) $app->program_id );
+            $row     = [ 'payment_status' => 'check_received', 'payment_amount' => (float) $app->payment_amount ?: (float) $program->application_fee, 'paid_at' => $app->paid_at ?: current_time( 'mysql' ) ];
+        } elseif ( 'check_received' === $app->payment_status ) {
+            $row = [ 'payment_status' => 'check_due', 'paid_at' => null ];
+        }
+    }
+    $wpdb->update( $wpdb->prefix . 'sp_lineage_applications', $row + [ 'signoffs' => wp_json_encode( $new ) ], [ 'id' => $id ] );
+    wp_safe_redirect( admin_url( 'admin.php?page=sp-lineage-application-edit&id=' . $id . '&sp_updated=1' ) );
+    exit;
+} );
+
+/** Program screen: which form, and its wording. */
+function sp_lineage_program_form_rows( ?object $program ): void {
+    $set  = sp_lineage_form_settings( $program );
+    $area = [
+        'intro'              => [ __( 'Welcome text', 'societypress' ), __( 'Shown above the Start button.', 'societypress' ) ],
+        'help_early'         => [ __( 'Proof help, Generations 1 to 3', 'societypress' ), __( 'Shown on those pages.', 'societypress' ) ],
+        'help_late'          => [ __( 'Proof help, Generation 4 and back', 'societypress' ), __( 'Shown on those pages.', 'societypress' ) ],
+        'abbreviations'      => [ __( 'Abbreviations', 'societypress' ), __( 'One per line, like: BC | Birth Certificate', 'societypress' ) ],
+        'essay_help'         => [ __( 'Essay question', 'societypress' ), '' ],
+        'acknowledgment'     => [ __( 'Acknowledgment', 'societypress' ), __( 'The applicant ticks this. {ancestor} becomes the ancestor’s name.', 'societypress' ) ],
+        'check_instructions' => [ __( 'Where to send a check', 'societypress' ), __( 'Shown and emailed to anyone who chooses to pay by check.', 'societypress' ) ],
+    ];
+    ?>
+    <tr>
+        <th scope="row"><?php esc_html_e( 'Application form', 'societypress' ); ?></th>
+        <td>
+            <label><input type="radio" name="form_style" value="short" <?php checked( ! sp_lineage_is_full( $program ) ); ?>> <?php esc_html_e( 'Short form, for signed-in members', 'societypress' ); ?></label><br>
+            <label><input type="radio" name="form_style" value="full" <?php checked( sp_lineage_is_full( $program ) ); ?>> <?php esc_html_e( 'Full application, open to anyone, one page per generation', 'societypress' ); ?></label>
+            <?php if ( sp_lineage_is_full( $program ) ) : ?>
+                <p class="description"><?php esc_html_e( 'Put this on the page where people apply:', 'societypress' ); ?> <code>[sp_lineage_application program="<?php echo esc_html( $program->slug ); ?>"]</code></p>
+            <?php endif; ?>
+            <details<?php echo sp_lineage_is_full( $program ) ? ' open' : ''; ?>>
+                <summary><?php esc_html_e( 'Wording for the full application', 'societypress' ); ?></summary>
+                <p><label for="lp_fs_max"><strong><?php esc_html_e( 'Most generations allowed', 'societypress' ); ?></strong></label><br><input type="number" id="lp_fs_max" name="fs[max_generations]" min="2" max="30" class="small-text" value="<?php echo (int) $set['max_generations']; ?>"></p>
+                <p><label for="lp_fs_mail"><strong><?php esc_html_e( 'Email new applications to', 'societypress' ); ?></strong></label><br><input type="text" id="lp_fs_mail" name="fs[notify_email]" class="regular-text" value="<?php echo esc_attr( $set['notify_email'] ); ?>"><br><span class="description"><?php esc_html_e( 'Separate several with commas. Blank uses the site’s own address.', 'societypress' ); ?></span></p>
+                <?php foreach ( $area as $key => $a ) : ?>
+                    <p><label for="lp_fs_<?php echo esc_attr( $key ); ?>"><strong><?php echo esc_html( $a[0] ); ?></strong></label><br>
+                    <textarea id="lp_fs_<?php echo esc_attr( $key ); ?>" name="fs[<?php echo esc_attr( $key ); ?>]" rows="4" class="large-text"><?php echo esc_textarea( $set[ $key ] ); ?></textarea>
+                    <?php if ( $a[1] ) : ?><span class="description"><?php echo esc_html( $a[1] ); ?></span><?php endif; ?></p>
+                <?php endforeach; ?>
+            </details>
+        </td>
+    </tr>
+    <?php
+}
+
+/** The posted wording, cleaned, ready for the program's row. */
+function sp_lineage_program_form_input(): array {
+    $in  = wp_unslash( $_POST['fs'] ?? [] ); // phpcs:ignore WordPress.Security.NonceVerification -- the caller has checked it.
+    $out = [ 'max_generations' => min( 30, max( 2, (int) ( $in['max_generations'] ?? 15 ) ) ), 'notify_email' => sp_email_list_string( (string) ( $in['notify_email'] ?? '' ) ) ];
+    foreach ( [ 'intro', 'help_early', 'help_late', 'check_instructions' ] as $k ) {
+        $out[ $k ] = wp_kses_post( (string) ( $in[ $k ] ?? '' ) );
+    }
+    foreach ( [ 'abbreviations', 'essay_help', 'acknowledgment' ] as $k ) {
+        $out[ $k ] = sanitize_textarea_field( (string) ( $in[ $k ] ?? '' ) );
+    }
+    return [
+        'form_style'    => 'full' === ( $_POST['form_style'] ?? '' ) ? 'full' : 'short', // phpcs:ignore WordPress.Security.NonceVerification -- as above.
+        'form_settings' => wp_json_encode( $out ),
+    ];
+}
 
 
 // ============================================================================
@@ -134124,6 +135449,11 @@ function sp_donations_handle_stripe_webhook( WP_REST_Request $request ) {
         if ( ! empty( $obj['metadata']['registration_id'] ) ) {
             sp_event_confirm_stripe_session( (string) ( $obj['id'] ?? '' ) );
         }
+        // Lineage application fee — hands the application in even if the
+        // applicant never comes back from the card page.
+        if ( ! empty( $obj['metadata']['lineage_full_id'] ) ) {
+            sp_lineage_app_mark_paid( $obj );
+        }
         $donation_id = (int) ( $obj['metadata']['donation_id'] ?? 0 );
         if ( $donation_id ) {
             sp_donation_mark_paid_from_session( $donation_id, $obj );
@@ -136055,17 +137385,14 @@ function sp_privacy_export_lineage_data( string $email_address, int $page = 1 ):
     global $wpdb;
     $export_items = [];
 
+    // By address as well as by account: the full application needs no account.
     $user = get_user_by( 'email', $email_address );
-    if ( ! $user ) {
-        return [ 'data' => $export_items, 'done' => true ];
-    }
-
     $rows = $wpdb->get_results( $wpdb->prepare(
         "SELECT a.*, p.name AS program_name
          FROM {$wpdb->prefix}sp_lineage_applications a
          JOIN {$wpdb->prefix}sp_lineage_programs p ON p.id = a.program_id
-         WHERE a.user_id = %d",
-        $user->ID
+         WHERE ( a.user_id > 0 AND a.user_id = %d ) OR a.contact_email = %s",
+        $user ? $user->ID : 0, $email_address
     ) );
 
     $none = __( '(none)', 'societypress' );
@@ -136087,6 +137414,9 @@ function sp_privacy_export_lineage_data( string $email_address, int $page = 1 ):
             [ 'name' => __( 'Sources', 'societypress' ),                 'value' => $r->sources ?: $none ],
             [ 'name' => __( 'Public Listing Opt-In', 'societypress' ),   'value' => $r->public_listing ? __( 'Yes', 'societypress' ) : __( 'No', 'societypress' ) ],
         ];
+        if ( ! empty( $r->form_data ) ) {
+            $data[] = [ 'name' => __( 'Full Application', 'societypress' ), 'value' => sp_lineage_app_summary_html( $r, sp_lineage_program_get( (int) $r->program_id ) ) ];
+        }
         $export_items[] = [
             'group_id'    => 'sp-lineage',
             'group_label' => __( 'Lineage Application', 'societypress' ),
@@ -136105,25 +137435,20 @@ function sp_privacy_erase_lineage_data( string $email_address, int $page = 1 ): 
     $items_retained = 0;
 
     $user = get_user_by( 'email', $email_address );
-    if ( ! $user ) {
-        return [
-            'items_removed'  => 0,
-            'items_retained' => 0,
-            'messages'       => [],
-            'done'           => true,
-        ];
-    }
-
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT id FROM {$wpdb->prefix}sp_lineage_applications WHERE user_id = %d",
-        $user->ID
+        "SELECT id, form_data FROM {$wpdb->prefix}sp_lineage_applications WHERE ( user_id > 0 AND user_id = %d ) OR contact_email = %s",
+        $user ? $user->ID : 0, $email_address
     ) );
 
     foreach ( $rows as $r ) {
         $wpdb->update(
             $wpdb->prefix . 'sp_lineage_applications',
             [
-                'user_id'         => null,
+                'user_id'         => 0,
+                'contact_name'    => null,
+                'contact_email'   => null,
+                'access_nonce'    => null,
+                'form_data'       => null,
                 'narrative'       => '',
                 'sources'         => '',
                 'arrival_evidence'=> '',
@@ -136131,6 +137456,13 @@ function sp_privacy_erase_lineage_data( string $email_address, int $page = 1 ): 
             ],
             [ 'id' => $r->id ]
         );
+        if ( ! empty( $r->form_data ) ) {
+            // The scans are certificates of the applicant and their family.
+            foreach ( glob( sp_lineage_app_dir( (int) $r->id ) . '/*' ) ?: [] as $scan ) {
+                wp_delete_file( $scan );
+            }
+            $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}sp_lineage_proofs WHERE application_id = %d AND private_file IS NOT NULL", $r->id ) );
+        }
         $items_removed++;
     }
     if ( $items_removed > 0 ) $items_retained = $items_removed;
@@ -136285,7 +137617,7 @@ add_action( 'init', function () {
     $settings = sp_settings();
     $org_name = trim( $settings['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
     $applicant = $app->user_id ? get_user_by( 'id', $app->user_id ) : null;
-    $applicant_name = $applicant ? $applicant->display_name : __( 'Member', 'societypress' );
+    $applicant_name = ( $app->contact_name ?? '' ) ?: ( $applicant ? $applicant->display_name : __( 'Member', 'societypress' ) );
     $ancestor_name = trim( $app->ancestor_first_name . ' ' . $app->ancestor_middle_name . ' ' . $app->ancestor_last_name );
     if ( $app->ancestor_maiden_name ) {
         $ancestor_name .= ' (' . __( 'née', 'societypress' ) . ' ' . $app->ancestor_maiden_name . ')';

@@ -20,6 +20,19 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.270] — 2026-12-24
+
+### Added
+- **Lineage Programs can take a full application online.** On a program, choose "Full application" and anyone can apply, with no account needed. It has a page for each generation back to the ancestor, plus the ancestor's children, an essay and a typed signature.
+- People can stop and come back. We email them a private link, and every Save keeps their answers.
+- Scans can be added to each generation. Only the applicant and your reviewers can open them.
+- The fee can be paid by card, or the applicant can send the application now and mail a check.
+- The review screen shows the whole application, with sign-offs for the Registrar, President and Treasurer, a box for the check number, and a copy to print.
+- The short form for signed-in members is still there and is still the one a new program starts with.
+
+### Fixed
+- A privacy erasure now also covers people who applied to a lineage program without an account, and deletes their scans.
+
 ## [1.5.269] — 2026-12-23
 
 ### Removed

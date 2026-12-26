@@ -136,8 +136,9 @@ $gsp_plans = gsp_get_hosting_plans();
                 <h2>Available for an extra charge</h2>
                 <ul class="host-scope__list">
                     <li>
-                        <strong>A domain name</strong>, like yoursociety.org &mdash;
-                        we can register it for you, about $20 a year. Already have one? Use it at no charge.
+                        <strong>A domain name</strong>, like yoursociety.org,
+                        is $26 a year for .com, .org or .net, and we set everything up.
+                        Already have one? Keep it where it is and use it with your new site.
                     </li>
                     <?php if ( gsp_hosting_migration_offer_open() ) : ?>
                         <li>

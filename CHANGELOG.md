@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.272] — 2026-12-27
+
+### Changed
+- **The email about a new lineage application now holds the whole application.** It shows every answer and the payment status, with a private link to each scan. The person who gets it no longer needs a staff login to read it.
+
 ## [1.5.271] — 2026-12-25
 
 ### Added

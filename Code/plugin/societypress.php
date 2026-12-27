@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.271
+ * Version:     1.5.272
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.271' );
+define( 'SOCIETYPRESS_VERSION', '1.5.272' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46583,7 +46583,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.271',
+            'version'     => '1.5.272',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46591,7 +46591,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.271',
+            'version'     => '1.5.272',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46599,7 +46599,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.271',
+            'version'     => '1.5.272',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46607,7 +46607,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.271',
+            'version'     => '1.5.272',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46615,7 +46615,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.271',
+            'version'     => '1.5.272',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -131679,18 +131679,43 @@ function sp_lineage_app_submit( int $id ): void {
 
     $to = $set['notify_email'] ?: ( sp_settings()['admin_email'] ?? get_bloginfo( 'admin_email' ) );
     if ( $to ) {
+        add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
         wp_mail(
             $to,
             /* translators: 1: organization name, 2: lineage program name */
             sprintf( __( '[%1$s] New lineage application: %2$s', 'societypress' ), sp_lineage_app_org(), $program->name ),
-            sprintf(
-                /* translators: 1: applicant name, 2: lineage program name, 3: review URL */
-                __( "%1\$s submitted an application for %2\$s.\n\nReview it here:\n%3\$s", 'societypress' ),
-                $app->contact_name, $program->name,
-                admin_url( 'admin.php?page=sp-lineage-application-edit&id=' . $app->id )
-            )
+            sp_lineage_app_office_email( $app, $program )
         );
+        remove_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
     }
+}
+
+/**
+ * The office's copy: the whole application, with scan links that open without a
+ * login, because the person who reviews these may not have a staff account.
+ */
+function sp_lineage_app_office_email( object $app, object $program ): string {
+    /* translators: 1: applicant name, 2: application number, 3: lineage program name */
+    $html  = '<p>' . esc_html( sprintf( __( '%1$s submitted application #%2$d for %3$s. The whole application is below.', 'societypress' ), $app->contact_name, $app->id, $program->name ) ) . '</p>';
+    $html .= '<p><strong>' . esc_html__( 'Payment:', 'societypress' ) . '</strong> ' . esc_html( sp_lineage_app_payment_label( $app ) );
+    $html .= (float) $app->payment_amount > 0 ? ' ($' . esc_html( number_format( (float) $app->payment_amount, 2 ) ) . ')' : '';
+    $html .= '</p>';
+    if ( sp_lineage_app_files( (int) $app->id ) ) {
+        $html .= '<p>' . esc_html__( 'Anyone who has this email can open the scans, so please be careful about forwarding it.', 'societypress' ) . '</p>';
+    }
+    // Mail programs ignore stylesheets, so the tables carry their own.
+    $html .= str_replace(
+        [ '<table>', '<th scope="row">', '<th scope="col">', '<td>' ],
+        [
+            '<table cellpadding="6" style="border-collapse:collapse;width:100%;">',
+            '<th scope="row" style="border-bottom:1px solid #eee;text-align:left;vertical-align:top;width:40%;">',
+            '<th scope="col" style="border-bottom:1px solid #eee;text-align:left;">',
+            '<td style="border-bottom:1px solid #eee;vertical-align:top;">',
+        ],
+        sp_lineage_app_summary_html( $app, $program, true )
+    );
+    $html .= '<p><a href="' . esc_url( admin_url( 'admin.php?page=sp-lineage-application-edit&id=' . $app->id ) ) . '">' . esc_html__( 'Open it on the website (needs a staff login)', 'societypress' ) . '</a></p>';
+    return sp_build_email_html( $program->name, $html );
 }
 
 /**
@@ -131803,8 +131828,17 @@ function sp_lineage_app_files( int $id ): array {
     return $out;
 }
 
-function sp_lineage_app_file_url( object $file ): string {
-    return add_query_arg( 'sp_lineage_file', (int) $file->id, home_url( '/' ) );
+function sp_lineage_app_file_url( object $file, bool $shared = false ): string {
+    $args = [ 'sp_lineage_file' => (int) $file->id ];
+    if ( $shared ) {
+        $args['k'] = sp_lineage_app_file_key( $file );
+    }
+    return add_query_arg( $args, home_url( '/' ) );
+}
+
+/** Opens this one scan and nothing else: not the application, and not another scan. */
+function sp_lineage_app_file_key( object $file ): string {
+    return substr( hash_hmac( 'sha256', 'sp_lineage_file|' . $file->id . '|' . $file->application_id . '|' . $file->private_file, wp_salt( 'auth' ) ), 0, 40 );
 }
 
 function sp_lineage_app_dir( int $id ): string {
@@ -131861,7 +131895,7 @@ function sp_lineage_app_take_files( object $app, int $generation ): string {
     return $error;
 }
 
-/** Show one scan, to the applicant who has it open or to a reviewer. */
+/** Show one scan, to the applicant who has it open, a reviewer, or someone with its emailed link. */
 add_action( 'init', function () {
     if ( empty( $_GET['sp_lineage_file'] ) || ! sp_module_enabled( 'lineage' ) ) {
         return;
@@ -131870,8 +131904,10 @@ add_action( 'init', function () {
     $f     = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sp_lineage_proofs WHERE id = %d AND private_file IS NOT NULL", (int) $_GET['sp_lineage_file'] ) );
     $mine  = sp_lineage_app_current();
     $staff = current_user_can( 'sp_manage_content' ) || current_user_can( 'manage_options' );
+    $key   = is_string( $_GET['k'] ?? null ) ? sanitize_text_field( wp_unslash( $_GET['k'] ) ) : '';
+    $keyed = $f && hash_equals( sp_lineage_app_file_key( $f ), $key );
     $path  = $f ? sp_documents_protected_dir()['dir'] . '/lineage/' . (int) $f->application_id . '/' . basename( $f->private_file ) : '';
-    if ( ! $f || ( ! $staff && ( ! $mine || (int) $mine->id !== (int) $f->application_id ) ) || ! is_file( $path ) ) {
+    if ( ! $f || ( ! $staff && ! $keyed && ( ! $mine || (int) $mine->id !== (int) $f->application_id ) ) || ! is_file( $path ) ) {
         wp_die( esc_html__( 'That file isn’t available. Open your application from the link in your email, then try again.', 'societypress' ), '', [ 'response' => 404 ] );
     }
     $ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
@@ -131883,6 +131919,7 @@ add_action( 'init', function () {
     header( 'Content-Type: ' . $mime );
     header( 'X-Content-Type-Options: nosniff' );
     header( 'X-Robots-Tag: noindex' );
+    header( 'Referrer-Policy: no-referrer' );
     header( 'Content-Length: ' . filesize( $path ) );
     header( 'Content-Disposition: inline; filename="' . sanitize_file_name( 'application-' . $f->application_id . '-G' . $f->generation . '-' . $f->id . '.' . $ext ) . '"' );
     readfile( $path );
@@ -132199,7 +132236,7 @@ function sp_lineage_app_abbreviations_html( string $text ): string {
 }
 
 /** A whole application to read: the check step, the review screen and the printed copy all use this. */
-function sp_lineage_app_summary_html( object $app, object $program ): string {
+function sp_lineage_app_summary_html( object $app, object $program, bool $shared = false ): string {
     $data  = sp_lineage_app_data( $app );
     $files = sp_lineage_app_files( (int) $app->id );
     $table = static function ( string $part, array $values ) use ( $program ): string {
@@ -132215,10 +132252,10 @@ function sp_lineage_app_summary_html( object $app, object $program ): string {
         }
         return $rows ? '<table>' . $rows . '</table>' : '<p><em>' . esc_html__( 'Nothing filled in yet.', 'societypress' ) . '</em></p>';
     };
-    $scans = static function ( int $n ) use ( $files ): string {
+    $scans = static function ( int $n ) use ( $files, $shared ): string {
         $out = '';
         foreach ( $files[ $n ] ?? [] as $f ) {
-            $out .= '<li><a href="' . esc_url( sp_lineage_app_file_url( $f ) ) . '" target="_blank" rel="noopener">' . esc_html( $f->label ) . '</a></li>';
+            $out .= '<li><a href="' . esc_url( sp_lineage_app_file_url( $f, $shared ) ) . '" target="_blank" rel="noopener">' . esc_html( $f->label ) . '</a></li>';
         }
         return $out ? '<p><strong>' . esc_html__( 'Scans', 'societypress' ) . '</strong></p><ul>' . $out . '</ul>' : '';
     };

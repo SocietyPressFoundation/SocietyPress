@@ -89,6 +89,9 @@ async function signIn( page, site, account ) {
 
 async function trySignIn( page, site, account ) {
     await page.goto( site.url + '/wp-login.php', { waitUntil: 'domcontentloaded', timeout: 90000 } );
+    // WordPress moves the cursor to the username box 200ms after the page opens.
+    // Typing before then can put the password in the wrong box.
+    await page.waitForTimeout( 600 );
     await page.fill( '#user_login', account.user );
     await page.fill( '#user_pass', account.pass );
     await Promise.all( [ page.waitForLoadState( 'domcontentloaded' ), page.click( '#wp-submit' ) ] );

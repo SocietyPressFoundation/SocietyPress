@@ -176,7 +176,7 @@ get_header();
 
             <details class="faq-item" open>
                 <summary class="faq-item__question">
-                    Can I use SocietyPress with my existing <a href="https://wordpress.org" target="_blank" rel="noopener">WordPress</a> theme?
+                    Can I use SocietyPress with my existing WordPress theme?
                     <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </summary>
                 <div class="faq-item__answer">
@@ -552,7 +552,7 @@ get_header();
 
             <details class="faq-item">
                 <summary class="faq-item__question">
-                    We don't have a webmaster. Doesn't running <a href="https://wordpress.org" target="_blank" rel="noopener">WordPress</a> mean hosting fees, updates, and security patches?
+                    We don't have a webmaster. Doesn't running WordPress mean hosting fees, updates, and security patches?
                     <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </summary>
                 <div class="faq-item__answer">
@@ -576,7 +576,7 @@ get_header();
 
             <details class="faq-item">
                 <summary class="faq-item__question">
-                    Aren't <a href="https://wordpress.org" target="_blank" rel="noopener">WordPress</a> sites the ones that always get hacked? Isn't open source less secure?
+                    Aren't WordPress sites the ones that always get hacked? Isn't open source less secure?
                     <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </summary>
                 <div class="faq-item__answer">

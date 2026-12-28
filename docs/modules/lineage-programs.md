@@ -85,6 +85,12 @@ When you set the status to **Approved** and save, SocietyPress gives the applica
 
 When you flip to **Rejected** or **Info Requested**, the email goes out with your notes for the applicant.
 
+## How to delete an application
+
+Click **Delete** beside an application on the **Lineage Applications** list, or at the bottom of its review page. This removes the answers and the scans for good, so it suits test entries and duplicates.
+
+An approved application has no Delete button, because the roster and the certificate depend on it. Change its status first if you need to remove it. Deleting a paid application does not refund the fee.
+
 ## How members see their applications
 
 Members see their own applications on a page with the **My Lineage Applications** widget, or `[sp_lineage_my_applications apply_url="/apply/"]`. The list shows each application's status, ancestor, certificate number once approved, and your notes when you've asked for more information or not approved it. Members can withdraw an application they no longer want reviewed.

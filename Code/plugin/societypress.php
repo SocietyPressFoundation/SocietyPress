@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.274
+ * Version:     1.5.275
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.274' );
+define( 'SOCIETYPRESS_VERSION', '1.5.275' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46669,7 +46669,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.274',
+            'version'     => '1.5.275',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46677,7 +46677,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.274',
+            'version'     => '1.5.275',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46685,7 +46685,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.274',
+            'version'     => '1.5.275',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46693,7 +46693,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.274',
+            'version'     => '1.5.275',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46701,7 +46701,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.274',
+            'version'     => '1.5.275',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -129857,6 +129857,15 @@ add_action( 'admin_init', function () {
         exit;
     }
 
+    // ----- Delete an application -----
+    if ( ( $_POST['action'] ?? '' ) === 'delete_lineage_application' ) {
+        $id = (int) ( $_POST['id'] ?? 0 );
+        check_admin_referer( 'sp_delete_lineage_application_' . $id );
+        $done = sp_lineage_app_delete( $id );
+        wp_safe_redirect( admin_url( 'admin.php?page=sp-lineage-applications&' . ( $done ? 'sp_deleted=1' : 'sp_error=not_deleted' ) ) );
+        exit;
+    }
+
     // ----- Save application review (status change + notes) -----
     if ( ! empty( $_POST['sp_review_lineage_application'] ) ) {
         $app_id = (int) ( $_POST['application_id'] ?? 0 );
@@ -130300,6 +130309,11 @@ function sp_render_lineage_applications_page(): void {
     </style>
     <div class="wrap">
         <h1><?php esc_html_e( 'Lineage Applications', 'societypress' ); ?></h1>
+        <?php if ( ! empty( $_GET['sp_deleted'] ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Application deleted.', 'societypress' ); ?></p></div>
+        <?php elseif ( 'not_deleted' === ( $_GET['sp_error'] ?? '' ) ) : ?>
+            <div class="notice notice-error"><p><?php esc_html_e( 'That application was not deleted. An approved application has to be changed to another status first.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
 
         <form method="get" class="sp-la-filter-form">
             <input type="hidden" name="page" value="sp-lineage-applications">
@@ -130362,6 +130376,7 @@ function sp_render_lineage_applications_page(): void {
                         <td><?php echo $r->certificate_number ? '<code>' . esc_html( $r->certificate_number ) . '</code>' : '—'; ?></td>
                         <td>
                             <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-application-edit&id=' . $r->id ) ); ?>" class="button button-small"><?php esc_html_e( 'Review', 'societypress' ); ?></a>
+                            <?php sp_lineage_app_delete_button( $r, (string) $r->applicant_name ); ?>
                         </td>
                     </tr>
                 <?php endforeach; endif; ?>
@@ -130637,6 +130652,7 @@ function sp_render_lineage_application_edit_page(): void {
                                 (<?php echo esc_html( $app->payment_status ); ?>)<br>
                             <?php endif; ?>
                         </p>
+                        <?php sp_lineage_app_delete_button( $app, $applicant ? (string) $applicant->display_name : '' ); ?>
                     </div>
                 </div>
             </div>
@@ -132021,6 +132037,56 @@ function sp_lineage_app_file_url( object $file, bool $shared = false ): string {
 /** Opens this one scan and nothing else: not the application, and not another scan. */
 function sp_lineage_app_file_key( object $file ): string {
     return substr( hash_hmac( 'sha256', 'sp_lineage_file|' . $file->id . '|' . $file->application_id . '|' . $file->private_file, wp_salt( 'auth' ) ), 0, 40 );
+}
+
+/**
+ * Delete an application for good, with its scans. Returns whether it is gone.
+ *
+ * WHY approved ones are refused: the roster and the printed certificate are
+ * read from this row. Changing the status first makes that a decision.
+ */
+function sp_lineage_app_delete( int $id ): bool {
+    global $wpdb;
+    $app = sp_lineage_app_get( $id );
+    if ( ! $app ) {
+        return false;
+    }
+    // The status is checked again here, in case somebody approves it meanwhile.
+    if ( ! $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}sp_lineage_applications WHERE id = %d AND status <> 'approved'", $id ) ) ) {
+        return false;
+    }
+    foreach ( $wpdb->get_col( $wpdb->prepare( "SELECT attachment_id FROM {$wpdb->prefix}sp_lineage_proofs WHERE application_id = %d AND attachment_id > 0", $id ) ) as $attachment ) {
+        wp_delete_attachment( (int) $attachment, true );
+    }
+    $wpdb->delete( $wpdb->prefix . 'sp_lineage_proofs', [ 'application_id' => $id ] );
+    $dir = sp_lineage_app_dir( $id );
+    foreach ( glob( $dir . '/*' ) ?: [] as $scan ) {
+        wp_delete_file( $scan );
+    }
+    @rmdir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- an empty folder left behind does no harm.
+    /* translators: %d: application number */
+    sp_audit( 'lineage_application_deleted', sprintf( __( 'Deleted lineage application #%d', 'societypress' ), $id ), 'lineage_application', $id );
+    return true;
+}
+
+/** The Delete button, on the list and on the review screen. Approved applications have none. */
+function sp_lineage_app_delete_button( object $app, string $name ): void {
+    if ( 'approved' === $app->status ) {
+        return;
+    }
+    /* translators: 1: application number, 2: applicant name */
+    $ask = sprintf( __( 'Delete application #%1$d from %2$s, with all its answers and scans? This can’t be undone.', 'societypress' ), $app->id, $name ?: __( '(unknown)', 'societypress' ) );
+    if ( in_array( $app->payment_status, [ 'paid', 'check_received' ], true ) ) {
+        $ask .= ' ' . __( 'The fee was paid. Deleting this does not refund it.', 'societypress' );
+    }
+    ?>
+    <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-applications' ) ); ?>" class="sp-inline" data-sp-confirm="<?php echo esc_attr( $ask ); ?>">
+        <?php wp_nonce_field( 'sp_delete_lineage_application_' . $app->id ); ?>
+        <input type="hidden" name="action" value="delete_lineage_application">
+        <input type="hidden" name="id" value="<?php echo (int) $app->id; ?>">
+        <button type="submit" class="button button-small button-link-delete"><?php esc_html_e( 'Delete', 'societypress' ); ?></button>
+    </form>
+    <?php
 }
 
 function sp_lineage_app_dir( int $id ): string {

@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.275] — 2026-12-28
+
+### Added
+- **You can delete a lineage application.** Use the Delete button on the Lineage Applications list or on the review page. The answers and scans go with it. Approved applications can't be deleted until you change their status.
+
 ## [1.5.274] — 2026-12-28
 
 ### Added

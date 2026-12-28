@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.273
+ * Version:     1.5.274
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.273' );
+define( 'SOCIETYPRESS_VERSION', '1.5.274' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -179,6 +179,7 @@ register_activation_hook( __FILE__, function () {
             // Analytics — Google Analytics integration
             'analytics_google_id'          => '',
             'analytics_property_id'        => '',
+            'analytics_gtm_id'             => '',
             'analytics_exclude_admins'     => 1,
             // Our own visitor totals, shown on Reports → Website Visitors
             'visits_count'                 => 1,
@@ -11620,6 +11621,52 @@ add_action( 'wp_head', function () {
     echo "</script>\n";
 
 }, 5 );
+
+
+/**
+ * A clean Google Tag Manager container ID ("GTM-ABC1234"), or '' if the text
+ * isn't one.
+ */
+function sp_gtm_id( string $pasted ): string {
+    $pasted = strtoupper( trim( $pasted ) );
+    return preg_match( '/^GTM-[A-Z0-9]{4,12}$/', $pasted ) ? $pasted : '';
+}
+
+/**
+ * The container to load on this page view, or '' for none. Administrators are
+ * left out under the same setting that leaves them out of Analytics.
+ */
+function sp_gtm_id_for_page(): string {
+    $settings = sp_settings();
+    if ( is_admin() || ( ! empty( $settings['analytics_exclude_admins'] ) && current_user_can( 'manage_options' ) ) ) {
+        return '';
+    }
+    return sp_gtm_id( (string) ( $settings['analytics_gtm_id'] ?? '' ) );
+}
+
+// WHY its own snippet: Tag Manager loads from gtm.js, and the Analytics code
+// above can't load a container. Both share window.dataLayer safely.
+add_action( 'wp_head', function () {
+    $gtm_id = sp_gtm_id_for_page();
+    if ( '' === $gtm_id ) {
+        return;
+    }
+    echo "<!-- SocietyPress: Google Tag Manager -->\n";
+    echo "<script>\n";
+    echo "window.dataLayer = window.dataLayer || [];\n";
+    echo "window.dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});\n";
+    echo "</script>\n";
+    echo '<script async src="https://www.googletagmanager.com/gtm.js?id=' . esc_attr( $gtm_id ) . '"></script>' . "\n";
+}, 6 );
+
+// Google's fallback for visitors with JavaScript turned off.
+add_action( 'wp_body_open', function () {
+    $gtm_id = sp_gtm_id_for_page();
+    if ( '' === $gtm_id ) {
+        return;
+    }
+    echo '<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=' . esc_attr( $gtm_id ) . '" height="0" width="0" hidden></iframe></noscript>' . "\n";
+}, 1 );
 
 
 /**
@@ -36917,6 +36964,19 @@ add_action( 'admin_init', function () {
             echo '</div>';
 
             echo '<div class="sp-mt-8">';
+            printf(
+                '<label for="sp-analytics-gtm-id" class="sp-field-label">%s</label>'
+                . '<input type="text" id="sp-analytics-gtm-id" name="societypress_settings[analytics_gtm_id]" '
+                . 'value="%s" class="regular-text" placeholder="GTM-XXXXXXX">',
+                esc_html__( 'Google Tag Manager ID (optional)', 'societypress' ),
+                esc_attr( $settings['analytics_gtm_id'] ?? '' )
+            );
+            echo '<p class="description">'
+               . esc_html__( 'Only needed if your society uses Google Tag Manager (starts with GTM-). It works alongside the Measurement ID above. Don\'t add that same Measurement ID inside Tag Manager, or each visit is counted twice.', 'societypress' )
+               . '</p>';
+            echo '</div>';
+
+            echo '<div class="sp-mt-8">';
             echo '<input type="hidden" name="societypress_settings[analytics_exclude_admins]" value="0">';
             printf(
                 '<label><input type="checkbox" name="societypress_settings[analytics_exclude_admins]" value="1" %s> '
@@ -39000,8 +39060,22 @@ function sp_sanitize_settings( array $input ): array {
         'breadcrumb_separator'    => fn() => sanitize_text_field( $input['breadcrumb_separator'] ?? '›' ),
 
         // Analytics — Google Analytics
-        'analytics_google_id'     => fn() => preg_match( '/^(G|UA|GT)-[A-Z0-9-]+$/i', $input['analytics_google_id'] ?? '' )
-                                              ? sanitize_text_field( $input['analytics_google_id'] ) : '',
+        // WHY keep the saved ID when a Tag Manager ID lands here: the two are
+        // easy to mix up, and saving one in place of the other stops visitor
+        // counts with nothing on screen to say so.
+        'analytics_google_id'     => function () use ( $input ) {
+            $pasted = trim( (string) ( $input['analytics_google_id'] ?? '' ) );
+            if ( false !== stripos( $pasted, 'GTM-' ) ) {
+                add_settings_error(
+                    'societypress_settings',
+                    'analytics_gtm_in_ga',
+                    __( 'That is a Google Tag Manager ID, so your Google Analytics ID was left as it was. Tag Manager IDs go in the Google Tag Manager ID box.', 'societypress' )
+                );
+                return (string) ( sp_settings()['analytics_google_id'] ?? '' );
+            }
+            return preg_match( '/^(G|UA|GT)-[A-Z0-9-]+$/i', $pasted ) ? sanitize_text_field( $pasted ) : '';
+        },
+        'analytics_gtm_id'        => fn() => sp_gtm_id( (string) ( $input['analytics_gtm_id'] ?? '' ) ),
         // Stored as Google's own address piece ("a30507818p310445808" or
         // "p310445808"). Volunteers paste the whole report address from their
         // browser, or just the number, and both reduce to that piece.
@@ -39301,7 +39375,7 @@ function sp_sanitize_settings( array $input ): array {
             'social_tiktok', 'social_x',
             'breadcrumbs_enabled', 'breadcrumb_home_label', 'breadcrumb_separator',
             'page_approval_required',
-            'analytics_google_id', 'analytics_property_id', 'analytics_exclude_admins', 'visits_count',
+            'analytics_google_id', 'analytics_property_id', 'analytics_gtm_id', 'analytics_exclude_admins', 'visits_count',
         ]);
     }
 
@@ -46595,7 +46669,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.273',
+            'version'     => '1.5.274',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46603,7 +46677,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.273',
+            'version'     => '1.5.274',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46611,7 +46685,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.273',
+            'version'     => '1.5.274',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46619,7 +46693,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.273',
+            'version'     => '1.5.274',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46627,7 +46701,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.273',
+            'version'     => '1.5.274',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -104607,6 +104681,7 @@ function sp_render_privacy_policy_content(): void {
     $org_email   = esc_html( $settings['organization_email'] ?? get_option( 'admin_email' ) );
     $site_url    = esc_url( home_url( '/' ) );
     $ga_enabled  = ! empty( $settings['analytics_google_id'] );
+    $gtm_enabled = '' !== sp_gtm_id( (string) ( $settings['analytics_gtm_id'] ?? '' ) );
     $has_stripe  = ! empty( $settings['stripe_test_publishable_key'] ) || ! empty( $settings['stripe_live_publishable_key'] );
     $has_donations = sp_module_enabled( 'donations' );
     $has_store     = sp_module_enabled( 'store' );
@@ -104791,7 +104866,7 @@ function sp_render_privacy_policy_content(): void {
             </tbody>
         </table>
 
-        <?php if ( ! $ga_enabled ) : ?>
+        <?php if ( ! $ga_enabled && ! $gtm_enabled ) : ?>
             <p><?php esc_html_e( 'This site does not use tracking cookies, advertising cookies, or third-party analytics cookies.', 'societypress' ); ?></p>
         <?php endif; ?>
 
@@ -104832,6 +104907,13 @@ function sp_render_privacy_policy_content(): void {
                 <li><?php printf(
                     /* translators: 1: opening anchor tag, 2: closing anchor tag */
                     esc_html__( 'Google Analytics — receives anonymous, aggregated usage data (pages visited, visit duration). See %sGoogle\'s Privacy Policy%s.', 'societypress' ),
+                    '<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">', '</a>'
+                ); ?></li>
+            <?php endif; ?>
+            <?php if ( $gtm_enabled ) : ?>
+                <li><?php printf(
+                    /* translators: 1: opening anchor tag, 2: closing anchor tag */
+                    esc_html__( 'Google Tag Manager: loads measurement tools on our pages. Google receives technical details such as your IP address when it loads, and tools added through it may set their own cookies. See %1$sGoogle\'s Privacy Policy%2$s.', 'societypress' ),
                     '<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">', '</a>'
                 ); ?></li>
             <?php endif; ?>

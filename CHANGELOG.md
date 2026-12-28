@@ -20,6 +20,14 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.274] — 2026-12-28
+
+### Added
+- **Google Tag Manager.** If your society uses Tag Manager, paste its ID under Settings, Website, in the Google Analytics section. It works alongside Google Analytics, and the privacy policy page mentions it when it's on.
+
+### Fixed
+- Pasting a Tag Manager ID into the Google Analytics box no longer stops your visitor counts. Your Analytics ID stays, and a message points you to the right box.
+
 ## [1.5.273] — 2026-12-28
 
 ### Added

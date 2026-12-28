@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.273] — 2026-12-28
+
+### Added
+- **You can edit the questions on a lineage application.** Reword a question, make it required or optional, hide it, or add your own. Answers people already gave are kept, even if you hide or remove the question later.
+- **Lineage applications are listed in Forms & Surveys**, next to your other forms, with an Edit button and a link to the applications received.
+
+### Changed
+- Lineage applications now mark which questions are required, and the last step names each one still missing.
+
 ## [1.5.272] — 2026-12-27
 
 ### Changed

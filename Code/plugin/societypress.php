@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.272
+ * Version:     1.5.273
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.272' );
+define( 'SOCIETYPRESS_VERSION', '1.5.273' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -7259,7 +7259,7 @@ function sp_get_modules(): array {
             'name'        => __( 'Lineage Programs', 'societypress' ),
             'description' => __( 'Recognize members who document descent from historically significant ancestors — First Families, Pioneer Settlers, Civil War veterans, and similar lineage / heritage programs.', 'societypress' ),
             'icon'        => 'dashicons-awards',
-            'menu_slugs'  => [ 'sp-lineage-programs', 'sp-lineage-program-edit', 'sp-lineage-applications', 'sp-lineage-application-edit' ],
+            'menu_slugs'  => [ 'sp-lineage-programs', 'sp-lineage-program-edit', 'sp-lineage-applications', 'sp-lineage-application-edit', 'sp-lineage-questions' ],
         ],
         'research_services' => [
             'name'        => __( 'Paid Research Services', 'societypress' ),
@@ -9284,6 +9284,17 @@ add_action( 'admin_menu', function () {
         'sp_render_lineage_application_edit_page'
     );
 
+    // Hidden — the questions on a program's full application. Reached from
+    // Forms & Surveys and from the program itself.
+    sp_add_admin_page(
+        '',
+        __( 'Application Questions — SocietyPress', 'societypress' ),
+        __( 'Application Questions', 'societypress' ),
+        'manage_options',
+        'sp-lineage-questions',
+        'sp_render_lineage_questions_page'
+    );
+
     // -----------------------------------------------------------------
     // RESEARCH SERVICES — Paid research-case workflow (opt-in)
     // -----------------------------------------------------------------
@@ -10079,6 +10090,7 @@ function sp_get_menu_capability_map(): array {
         'sp-lineage-program-edit'     => 'sp_manage_content',
         'sp-lineage-applications'     => 'sp_manage_content',
         'sp-lineage-application-edit' => 'sp_manage_content',
+        'sp-lineage-questions'        => 'sp_manage_content',
 
         // Research Services
         'sp-research-cases'           => 'sp_manage_content',
@@ -46583,7 +46595,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.272',
+            'version'     => '1.5.273',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46591,7 +46603,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.272',
+            'version'     => '1.5.273',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46599,7 +46611,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.272',
+            'version'     => '1.5.273',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46607,7 +46619,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.272',
+            'version'     => '1.5.273',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46615,7 +46627,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.272',
+            'version'     => '1.5.273',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -129731,7 +129743,7 @@ add_action( 'admin_init', function () {
             'sort_order'           => (int) ( $_POST['sort_order'] ?? 0 ),
         ];
 
-        $data += sp_lineage_program_form_input();
+        $data += sp_lineage_program_form_input( $program_id );
 
         if ( $program_id ) {
             $wpdb->update( $programs_table, $data, [ 'id' => $program_id ] );
@@ -131465,14 +131477,15 @@ function sp_lineage_form_settings( ?object $program ): array {
         'acknowledgment'     => __( 'I state that {ancestor} is the ancestor whose lineage is outlined in this application, and that it is true to the best of my knowledge. I grant permission for the society to use any data in this application. Privacy for living individuals will be observed.', 'societypress' ),
         'check_instructions' => '',
         'notify_email'       => '',
+        'questions'          => [],
     ], is_array( $saved ) ? $saved : [] );
 }
 
 /**
- * The questions on each part of the application: key => [ label, type, width ].
- * One list drives the form, the saving and the printed copy, so they agree.
+ * The questions each part starts with: key => [ label, type, width ].
+ * A society's own changes are laid over these by sp_lineage_app_fields().
  */
-function sp_lineage_app_fields( string $part, ?object $program = null ): array {
+function sp_lineage_app_default_fields( string $part, ?object $program = null ): array {
     $place = trim( (string) ( $program->geographic_scope ?? '' ) );
     switch ( $part ) {
         case 'you':
@@ -131538,15 +131551,92 @@ function sp_lineage_app_fields( string $part, ?object $program = null ): array {
                 'm_proofs'    => [ __( 'Proofs for the mother', 'societypress' ), 'textarea', 'half' ],
                 'line'        => [ __( 'Which parent does your line continue through?', 'societypress' ), 'line', 'full' ],
             ];
+        case 'family':
+            return [
+                'children'      => [ __( 'Children of the ancestor', 'societypress' ), 'children', 'full' ],
+                'children_refs' => [ __( 'References for the children', 'societypress' ), 'textarea', 'full' ],
+                'essay'         => [ sp_lineage_form_settings( $program )['essay_help'], 'textarea', 'full' ],
+            ];
     }
     return [];
+}
+
+/** The parts of the application that hold questions: key => heading on the questions screen. */
+function sp_lineage_app_parts(): array {
+    return [
+        'you'      => __( 'About you', 'societypress' ),
+        'ancestor' => __( 'Your ancestor', 'societypress' ),
+        'g1'       => __( 'Generation 1 (the applicant)', 'societypress' ),
+        'gn'       => __( 'Generation 2 and back (asked again for each generation)', 'societypress' ),
+        'family'   => __( 'Children and essay', 'societypress' ),
+    ];
+}
+
+/** The kinds of question a society can add: key => label. */
+function sp_lineage_app_own_types(): array {
+    return [
+        'text'     => __( 'Short answer', 'societypress' ),
+        'textarea' => __( 'Long answer', 'societypress' ),
+        'date'     => __( 'Date', 'societypress' ),
+        'yesno'    => __( 'Yes or no', 'societypress' ),
+    ];
+}
+
+/**
+ * How a built-in question starts out. Anything not listed is 'optional'.
+ *
+ * WHY 'locked' and 'always' cannot be hidden: the list, the certificate and
+ * the chain from one generation to the next are built from these answers.
+ * 'always' questions are not marked required because only the parent the line
+ * runs through is needed, and that differs from one generation to the next.
+ */
+function sp_lineage_app_default_state( string $part, string $key ): string {
+    return [
+        'you'      => [ 'name' => 'locked', 'address' => 'required', 'city' => 'required', 'state' => 'required', 'zip' => 'required' ],
+        'ancestor' => [ 'last' => 'locked', 'arrived' => 'required' ],
+        'g1'       => [ 'name' => 'locked' ],
+        'gn'       => [ 'father' => 'always', 'mother' => 'always', 'line' => 'always' ],
+    ][ $part ][ $key ] ?? 'optional';
+}
+
+/**
+ * Every question on a part, with the society's changes: key => [ label, type,
+ * width, state ]. One list drives the form, the saving and the printed copy,
+ * so they agree.
+ *
+ * WHY hidden and removed questions are still here: an application answered
+ * before the change keeps its answer, and the printed copy needs the wording.
+ * Use sp_lineage_app_asked() for the questions to put in front of someone.
+ */
+function sp_lineage_app_fields( string $part, ?object $program = null ): array {
+    $changes = sp_lineage_form_settings( $program )['questions'][ $part ] ?? [];
+    $fields  = [];
+    foreach ( sp_lineage_app_default_fields( $part, $program ) as $key => $f ) {
+        $c     = $changes[ $key ] ?? [];
+        $state = sp_lineage_app_default_state( $part, $key );
+        if ( ! in_array( $state, [ 'locked', 'always' ], true ) ) {
+            $state = $c['state'] ?? $state;
+        }
+        $fields[ $key ] = [ $c['label'] ?? $f[0], $f[1], $f[2], $state ];
+    }
+    foreach ( $changes as $key => $c ) {
+        if ( ! empty( $c['own'] ) ) {
+            $fields[ $key ] = [ $c['label'], $c['type'], 'full', $c['state'] ];
+        }
+    }
+    return $fields;
+}
+
+/** The questions an applicant is asked today. */
+function sp_lineage_app_asked( string $part, ?object $program = null ): array {
+    return array_filter( sp_lineage_app_fields( $part, $program ), static fn( $f ) => ! in_array( $f[3], [ 'hidden', 'gone' ], true ) );
 }
 
 /** The saved answers, always with every part present. */
 function sp_lineage_app_data( object $app ): array {
     $data = json_decode( (string) ( $app->form_data ?? '' ), true );
     $data = is_array( $data ) ? $data : [];
-    return array_merge( [ 'you' => [], 'ancestor' => [], 'gens' => [ 1 => [] ], 'children' => [], 'children_refs' => '', 'essay' => '', 'signature' => '', 'signed_on' => '' ], $data );
+    return array_merge( [ 'you' => [], 'ancestor' => [], 'gens' => [ 1 => [] ], 'children' => [], 'children_refs' => '', 'family' => [], 'essay' => '', 'signature' => '', 'signed_on' => '' ], $data );
 }
 
 /** The person a generation page is about: the parent chosen on the page before. */
@@ -131793,27 +131883,37 @@ function sp_lineage_app_checkout( object $app, object $program ) {
 }
 
 /** Everything that must be there before an application can be handed in. */
-function sp_lineage_app_missing( array $data ): array {
-    $missing = [];
-    foreach ( [ 'name', 'address', 'city', 'state', 'zip' ] as $k ) {
-        if ( '' === trim( (string) ( $data['you'][ $k ] ?? '' ) ) ) {
-            $missing['you'] = __( 'Your name and mailing address', 'societypress' );
+function sp_lineage_app_missing( array $data, object $program ): array {
+    $need  = [];
+    $check = static function ( string $part, string $step, array $values ) use ( &$need, $program ): void {
+        foreach ( sp_lineage_app_asked( $part, $program ) as $key => $f ) {
+            if ( in_array( $f[3], [ 'required', 'locked' ], true ) && '' === trim( (string) ( $values[ $key ] ?? '' ) ) ) {
+                $need[ $step ][] = $f[0];
+            }
         }
-    }
-    if ( empty( $data['ancestor']['last'] ) || empty( $data['ancestor']['arrived'] ) ) {
-        $missing['ancestor'] = __( 'Your ancestor’s name and arrival', 'societypress' );
-    }
-    if ( empty( $data['gens'][1]['name'] ) ) {
-        $missing['g1'] = __( 'Generation 1: your name at birth', 'societypress' );
+    };
+    $check( 'you', 'you', $data['you'] );
+    $check( 'ancestor', 'ancestor', $data['ancestor'] );
+    foreach ( $data['gens'] as $n => $g ) {
+        $check( 1 === (int) $n ? 'g1' : 'gn', 'g' . $n, $g );
+        if ( $n > 1 && empty( $g[ 'mother' === ( $g['line'] ?? '' ) ? 'mother' : 'father' ] ) ) {
+            $need[ 'g' . $n ][] = __( 'the parent your line continues through', 'societypress' );
+        }
     }
     if ( count( $data['gens'] ) < 2 ) {
-        $missing['g1'] = __( 'At least two generations', 'societypress' );
+        $need['g1'][] = __( 'at least one more generation', 'societypress' );
     }
-    foreach ( $data['gens'] as $n => $g ) {
-        if ( $n > 1 && empty( $g[ 'mother' === ( $g['line'] ?? '' ) ? 'mother' : 'father' ] ) ) {
-            /* translators: %d: generation number */
-            $missing[ 'g' . $n ] = sprintf( __( 'Generation %d: the parent your line continues through', 'societypress' ), $n );
-        }
+    $check( 'family', 'family', [
+        'children'      => $data['children'] ? '1' : '',
+        'children_refs' => $data['children_refs'],
+        'essay'         => $data['essay'],
+    ] + $data['family'] );
+
+    $missing = [];
+    $steps   = sp_lineage_app_steps( $data );
+    foreach ( $need as $step => $labels ) {
+        /* translators: 1: a step of the application, 2: the questions still to answer */
+        $missing[ $step ] = sprintf( __( '%1$s: %2$s', 'societypress' ), $steps[ $step ], implode( ', ', $labels ) );
     }
     return $missing;
 }
@@ -131927,12 +132027,19 @@ add_action( 'init', function () {
 } );
 
 /** Clean one part's answers against its question list. */
-function sp_lineage_app_clean( string $part, $posted ): array {
-    $out = [];
-    foreach ( sp_lineage_app_fields( $part ) as $key => $f ) {
+function sp_lineage_app_clean( string $part, $posted, object $program, array $old ): array {
+    // Start from what is saved: a question hidden since then keeps its answer.
+    $out = $old;
+    foreach ( sp_lineage_app_asked( $part, $program ) as $key => $f ) {
+        // The built-in family questions are saved on their own, not here.
+        if ( 'family' === $part && ! str_starts_with( $key, 'x_' ) ) {
+            continue;
+        }
         $v = is_array( $posted ) && is_scalar( $posted[ $key ] ?? null ) ? (string) $posted[ $key ] : '';
         if ( 'line' === $f[1] ) {
             $v = 'mother' === $v ? 'mother' : 'father';
+        } elseif ( 'yesno' === $f[1] ) {
+            $v = in_array( $v, [ 'yes', 'no' ], true ) ? $v : '';
         } else {
             $v = 'textarea' === $f[1] ? sanitize_textarea_field( $v ) : sanitize_text_field( $v );
             $v = mb_substr( $v, 0, 'textarea' === $f[1] ? 5000 : 250 );
@@ -132096,12 +132203,16 @@ add_action( 'template_redirect', function () {
 
     // Save whatever step this is before anything else, whichever button it was.
     if ( 'you' === $step || 'ancestor' === $step ) {
-        $data[ $step ] = sp_lineage_app_clean( $step, $posted );
+        $data[ $step ] = sp_lineage_app_clean( $step, $posted, $program, $data[ $step ] );
     } elseif ( $gen ) {
-        $data['gens'][ $gen ] = sp_lineage_app_clean( 1 === $gen ? 'g1' : 'gn', $posted );
+        $data['gens'][ $gen ] = sp_lineage_app_clean( 1 === $gen ? 'g1' : 'gn', $posted, $program, $data['gens'][ $gen ] );
     } elseif ( 'family' === $step ) {
-        $data['children'] = [];
-        foreach ( array_slice( (array) ( $posted['children'] ?? [] ), 0, 40 ) as $row ) {
+        $asked          = sp_lineage_app_asked( 'family', $program );
+        $data['family'] = sp_lineage_app_clean( 'family', $posted, $program, $data['family'] );
+        if ( isset( $asked['children'] ) ) {
+            $data['children'] = [];
+        }
+        foreach ( isset( $asked['children'] ) ? array_slice( (array) ( $posted['children'] ?? [] ), 0, 40 ) : [] as $row ) {
             $row = [
                 'name'   => mb_substr( sanitize_text_field( (string) ( $row['name'] ?? '' ) ), 0, 200 ),
                 'born'   => mb_substr( sanitize_text_field( (string) ( $row['born'] ?? '' ) ), 0, 100 ),
@@ -132111,8 +132222,12 @@ add_action( 'template_redirect', function () {
                 $data['children'][] = $row;
             }
         }
-        $data['children_refs'] = mb_substr( sanitize_textarea_field( (string) ( $posted['children_refs'] ?? '' ) ), 0, 5000 );
-        $data['essay']         = mb_substr( sanitize_textarea_field( (string) ( $posted['essay'] ?? '' ) ), 0, 30000 );
+        if ( isset( $asked['children_refs'] ) ) {
+            $data['children_refs'] = mb_substr( sanitize_textarea_field( (string) ( $posted['children_refs'] ?? '' ) ), 0, 5000 );
+        }
+        if ( isset( $asked['essay'] ) ) {
+            $data['essay'] = mb_substr( sanitize_textarea_field( (string) ( $posted['essay'] ?? '' ) ), 0, 30000 );
+        }
     }
     sp_lineage_app_store( $app, $data );
     $error = 'review' === $step ? '' : sp_lineage_app_take_files( $app, $gen );
@@ -132150,7 +132265,7 @@ add_action( 'template_redirect', function () {
     }
 
     if ( 'submit_card' === $do || 'submit_check' === $do ) {
-        if ( sp_lineage_app_missing( $data ) ) {
+        if ( sp_lineage_app_missing( $data, $program ) ) {
             $go( 'review', 'missing' );
         }
         $sign = sanitize_text_field( (string) ( $posted['signature'] ?? '' ) );
@@ -132194,6 +132309,11 @@ function sp_lineage_app_steps( array $data ): array {
     return $steps + [ 'family' => __( 'Children and essay', 'societypress' ), 'review' => __( 'Check and send', 'societypress' ) ];
 }
 
+/** "(required)" after a question that has to be answered before sending. */
+function sp_lineage_app_required_mark( array $f ): string {
+    return in_array( $f[3] ?? '', [ 'required', 'locked' ], true ) ? ' <span class="sp-la-req">' . esc_html__( '(required)', 'societypress' ) . '</span>' : '';
+}
+
 /** One question. */
 function sp_lineage_app_field_html( string $key, array $f, string $value ): string {
     $id   = 'sp-la-' . $key;
@@ -132206,8 +132326,14 @@ function sp_lineage_app_field_html( string $key, array $f, string $value ): stri
         }
         return $html . '</fieldset></div>';
     }
-    $html .= '<label for="' . esc_attr( $id ) . '">' . esc_html( $f[0] ) . '</label>';
-    if ( 'textarea' === $f[1] ) {
+    $html .= '<label for="' . esc_attr( $id ) . '">' . esc_html( $f[0] ) . sp_lineage_app_required_mark( $f ) . '</label>';
+    if ( 'yesno' === $f[1] ) {
+        $html .= '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '"><option value=""></option>';
+        foreach ( [ 'yes' => __( 'Yes', 'societypress' ), 'no' => __( 'No', 'societypress' ) ] as $v => $label ) {
+            $html .= '<option value="' . $v . '"' . selected( $value, $v, false ) . '>' . esc_html( $label ) . '</option>';
+        }
+        $html .= '</select>';
+    } elseif ( 'textarea' === $f[1] ) {
         $html .= '<textarea rows="4" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '">' . esc_textarea( $value ) . '</textarea>';
     } elseif ( 'title' === $f[1] ) {
         $html .= '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '"><option value=""></option>';
@@ -132245,6 +132371,8 @@ function sp_lineage_app_summary_html( object $app, object $program, bool $shared
             $v = trim( (string) ( $values[ $key ] ?? '' ) );
             if ( 'line' === $f[1] ) {
                 $v = 'mother' === $v ? __( 'Mother', 'societypress' ) : __( 'Father', 'societypress' );
+            } elseif ( 'yesno' === $f[1] && '' !== $v ) {
+                $v = 'yes' === $v ? __( 'Yes', 'societypress' ) : __( 'No', 'societypress' );
             }
             if ( '' !== $v ) {
                 $rows .= '<tr><th scope="row">' . esc_html( $f[0] ) . '</th><td>' . nl2br( esc_html( $v ) ) . '</td></tr>';
@@ -132273,7 +132401,7 @@ function sp_lineage_app_summary_html( object $app, object $program, bool $shared
         $html .= $table( 1 === (int) $n ? 'g1' : 'gn', $g ) . $scans( (int) $n );
     }
     if ( $data['children'] || $data['children_refs'] ) {
-        $html .= '<h3>' . esc_html__( 'Children of the ancestor', 'societypress' ) . '</h3><table><tr><th scope="col">' . esc_html__( 'Name', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Born', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Spouse', 'societypress' ) . '</th></tr>';
+        $html .= '<h3>' . esc_html( sp_lineage_app_fields( 'family', $program )['children'][0] ) . '</h3><table><tr><th scope="col">' . esc_html__( 'Name', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Born', 'societypress' ) . '</th><th scope="col">' . esc_html__( 'Spouse', 'societypress' ) . '</th></tr>';
         foreach ( $data['children'] as $c ) {
             $html .= '<tr><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['born'] ) . '</td><td>' . esc_html( $c['spouse'] ) . '</td></tr>';
         }
@@ -132284,6 +132412,9 @@ function sp_lineage_app_summary_html( object $app, object $program, bool $shared
     }
     if ( $data['essay'] ) {
         $html .= '<h3>' . esc_html__( 'Essay', 'societypress' ) . '</h3>' . wpautop( esc_html( $data['essay'] ) );
+    }
+    if ( array_filter( $data['family'], 'strlen' ) ) {
+        $html .= '<h3>' . esc_html__( 'Other questions', 'societypress' ) . '</h3>' . $table( 'family', $data['family'] );
     }
     $html .= $scans( 0 );
     if ( $data['signature'] ) {
@@ -132380,6 +132511,7 @@ add_shortcode( 'sp_lineage_application', function ( $atts ) {
         .sp-la button.sp-la-small { min-height: 0; padding: 4px 10px; font-size: 14px; }
         .sp-la-note { padding: 12px 16px; border-left: 4px solid #166534; background: #e8f5e9; color: #14361f; margin-bottom: 16px; }
         .sp-la-note.sp-la-bad { border-color: #b91c1c; background: #fde8e8; color: #7d1414; }
+        .sp-la-req { font-weight: 400; font-size: 0.9em; color: #4b5563; }
         .sp-la-help { background: #f4f6f9; border-radius: 6px; padding: 12px 16px; margin: 16px 0; color: #1a1a1a; }
         .sp-la-abbr summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
         .sp-la table { width: 100%; border-collapse: collapse; margin: 8px 0; }
@@ -132462,7 +132594,7 @@ add_shortcode( 'sp_lineage_application', function ( $atts ) {
                 $gen  = preg_match( '/^g(\d+)$/', $step, $m ) ? (int) $m[1] : 0;
                 $last = max( array_keys( $data['gens'] ) );
                 if ( 'review' === $step ) :
-                    $missing = sp_lineage_app_missing( $data );
+                    $missing = sp_lineage_app_missing( $data, $program );
                     // Reminders only. Paper copies are still welcome, so none of these stop anyone.
                     $hints = [];
                     foreach ( array_keys( $data['gens'] ) as $n ) {
@@ -132516,8 +132648,10 @@ add_shortcode( 'sp_lineage_application', function ( $atts ) {
                             echo '<p>' . esc_html__( 'You are Generation 1. Your parents are Generation 2, and so on back to your ancestor.', 'societypress' ) . '</p>';
                         }
                     }
-                    if ( 'family' === $step ) : ?>
-                        <h3><?php esc_html_e( 'Children of the ancestor', 'societypress' ); ?></h3>
+                    if ( 'family' === $step ) :
+                        $asked = sp_lineage_app_asked( 'family', $program );
+                        if ( isset( $asked['children'] ) ) : ?>
+                        <h3><?php echo esc_html( $asked['children'][0] ) . sp_lineage_app_required_mark( $asked['children'] ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?></h3>
                         <p><?php esc_html_e( 'List only the children by the wife named on your last generation page. Saving gives you more rows.', 'societypress' ); ?></p>
                         <table><thead><tr><th scope="col"><?php esc_html_e( 'Name', 'societypress' ); ?></th><th scope="col"><?php esc_html_e( 'Born', 'societypress' ); ?></th><th scope="col"><?php esc_html_e( 'Spouse', 'societypress' ); ?></th></tr></thead><tbody>
                         <?php for ( $i = 0, $rows = min( 40, max( 6, count( $data['children'] ) + 3 ) ); $i < $rows; $i++ ) : ?>
@@ -132526,17 +132660,28 @@ add_shortcode( 'sp_lineage_application', function ( $atts ) {
                             <?php endforeach; ?></tr>
                         <?php endfor; ?>
                         </tbody></table>
-                        <div class="sp-la-field"><label for="sp-la-refs"><?php esc_html_e( 'References for the children', 'societypress' ); ?></label><textarea id="sp-la-refs" rows="3" name="d[children_refs]"><?php echo esc_textarea( $data['children_refs'] ); ?></textarea></div>
+                        <?php endif; ?>
+                        <?php if ( isset( $asked['children_refs'] ) ) : ?>
+                        <div class="sp-la-field"><label for="sp-la-refs"><?php echo esc_html( $asked['children_refs'][0] ) . sp_lineage_app_required_mark( $asked['children_refs'] ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?></label><textarea id="sp-la-refs" rows="3" name="d[children_refs]"><?php echo esc_textarea( $data['children_refs'] ); ?></textarea></div>
+                        <?php endif; ?>
+                        <?php if ( isset( $asked['essay'] ) ) : ?>
                         <h3><?php esc_html_e( 'Essay', 'societypress' ); ?></h3>
-                        <div class="sp-la-field"><label for="sp-la-essay"><?php echo esc_html( $set['essay_help'] ); ?></label><textarea id="sp-la-essay" rows="12" name="d[essay]"><?php echo esc_textarea( $data['essay'] ); ?></textarea></div>
-                    <?php else :
+                        <div class="sp-la-field"><label for="sp-la-essay"><?php echo esc_html( $asked['essay'][0] ) . sp_lineage_app_required_mark( $asked['essay'] ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper. ?></label><textarea id="sp-la-essay" rows="12" name="d[essay]"><?php echo esc_textarea( $data['essay'] ); ?></textarea></div>
+                        <?php endif;
+                        $own = array_diff_key( $asked, sp_lineage_app_default_fields( 'family', $program ) );
+                        echo $own ? '<div class="sp-la-grid">' : '';
+                        foreach ( $own as $key => $f ) {
+                            echo sp_lineage_app_field_html( $key, $f, (string) ( $data['family'][ $key ] ?? '' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper.
+                        }
+                        echo $own ? '</div>' : '';
+                    else :
                         $part   = $gen ? ( 1 === $gen ? 'g1' : 'gn' ) : $step;
                         $values = $gen ? $data['gens'][ $gen ] : $data[ $step ];
                         if ( 1 === $gen && empty( $values['name'] ) ) {
                             $values['name'] = $data['you']['name'] ?? '';
                         }
                         echo '<div class="sp-la-grid">';
-                        foreach ( sp_lineage_app_fields( $part, $program ) as $key => $f ) {
+                        foreach ( sp_lineage_app_asked( $part, $program ) as $key => $f ) {
                             echo sp_lineage_app_field_html( $key, $f, (string) ( $values[ $key ] ?? '' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in helper.
                         }
                         echo '</div>';
@@ -132710,6 +132855,7 @@ function sp_lineage_program_form_rows( ?object $program ): void {
             <label><input type="radio" name="form_style" value="full" <?php checked( sp_lineage_is_full( $program ) ); ?>> <?php esc_html_e( 'Full application, open to anyone, one page per generation', 'societypress' ); ?></label>
             <?php if ( sp_lineage_is_full( $program ) ) : ?>
                 <p class="description"><?php esc_html_e( 'Put this on the page where people apply:', 'societypress' ); ?> <code>[sp_lineage_application program="<?php echo esc_html( $program->slug ); ?>"]</code></p>
+                <p><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-questions&id=' . (int) $program->id ) ); ?>"><?php esc_html_e( 'Edit the questions', 'societypress' ); ?></a></p>
             <?php endif; ?>
             <details<?php echo sp_lineage_is_full( $program ) ? ' open' : ''; ?>>
                 <summary><?php esc_html_e( 'Wording for the full application', 'societypress' ); ?></summary>
@@ -132726,8 +132872,206 @@ function sp_lineage_program_form_rows( ?object $program ): void {
     <?php
 }
 
+/** Save the questions screen. */
+function sp_handle_lineage_questions_load(): void {
+    $program = sp_lineage_program_get( (int) ( $_GET['id'] ?? 0 ) );
+    if ( ! $program || ! sp_lineage_is_full( $program ) ) {
+        wp_safe_redirect( admin_url( 'admin.php?page=sp-lineage-programs' ) );
+        exit;
+    }
+    // WordPress leaves the browser tab untitled on screens with no menu item.
+    $GLOBALS['title'] = __( 'Application Questions', 'societypress' );
+    if ( empty( $_POST['sp_save_lineage_questions'] ) ) {
+        return;
+    }
+    if ( ! current_user_can( 'sp_manage_content' ) && ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'Insufficient permissions.', 'societypress' ) );
+    }
+    check_admin_referer( 'sp_lineage_questions_' . $program->id );
+
+    global $wpdb;
+    // The raw settings, so saving here does not freeze today's default wording.
+    $saved  = json_decode( (string) $program->form_settings, true );
+    $saved  = is_array( $saved ) ? $saved : [];
+    $before = is_array( $saved['questions'] ?? null ) ? $saved['questions'] : [];
+    $posted = wp_unslash( $_POST['q'] ?? [] );
+    $posted = is_array( $posted ) ? $posted : [];
+    $states = [ 'optional', 'required', 'hidden' ];
+    $after  = [];
+    foreach ( array_keys( sp_lineage_app_parts() ) as $part ) {
+        $rows     = is_array( $posted[ $part ] ?? null ) ? $posted[ $part ] : [];
+        $defaults = sp_lineage_app_default_fields( $part, $program );
+        $was      = is_array( $before[ $part ] ?? null ) ? $before[ $part ] : [];
+        foreach ( $defaults as $key => $f ) {
+            if ( ! is_array( $rows[ $key ] ?? null ) ) {
+                // Not on the screen that was sent: leave it as it was.
+                if ( isset( $was[ $key ] ) ) {
+                    $after[ $part ][ $key ] = $was[ $key ];
+                }
+                continue;
+            }
+            $label = mb_substr( sanitize_text_field( (string) ( $rows[ $key ]['label'] ?? '' ) ), 0, 500 );
+            $state = (string) ( $rows[ $key ]['state'] ?? '' );
+            if ( 'essay' === $key ) {
+                // The essay question already has a home in the program's wording.
+                if ( '' !== $label && $label !== $f[0] ) {
+                    $saved['essay_help'] = $label;
+                }
+            } elseif ( '' !== $label && $label !== $f[0] ) {
+                $after[ $part ][ $key ]['label'] = $label;
+            }
+            if ( in_array( $state, $states, true ) && $state !== sp_lineage_app_default_state( $part, $key ) ) {
+                $after[ $part ][ $key ]['state'] = $state;
+            }
+        }
+        // Their own questions, in the order they were added.
+        foreach ( $was as $key => $c ) {
+            if ( empty( $c['own'] ) ) {
+                continue;
+            }
+            $row = is_array( $rows[ $key ] ?? null ) ? $rows[ $key ] : [];
+            if ( $row && 'gone' !== $c['state'] ) {
+                $label = mb_substr( sanitize_text_field( (string) ( $row['label'] ?? '' ) ), 0, 500 );
+                if ( '' !== $label ) {
+                    $c['label'] = $label;
+                }
+                if ( in_array( $row['state'] ?? '', $states, true ) ) {
+                    $c['state'] = $row['state'];
+                }
+                if ( ! empty( $row['gone'] ) ) {
+                    // Kept, not deleted, so old applications can still show the answer.
+                    $c['state'] = 'gone';
+                }
+            }
+            $after[ $part ][ $key ] = $c;
+        }
+        foreach ( $rows as $key => $row ) {
+            $label = is_array( $row ) ? mb_substr( sanitize_text_field( (string) ( $row['label'] ?? '' ) ), 0, 500 ) : '';
+            if ( ! str_starts_with( (string) $key, 'new' ) || '' === $label ) {
+                continue;
+            }
+            $after[ $part ][ 'x_' . strtolower( wp_generate_password( 8, false ) ) ] = [
+                'own'   => 1,
+                'label' => $label,
+                'type'  => isset( sp_lineage_app_own_types()[ $row['type'] ?? '' ] ) ? $row['type'] : 'text',
+                'state' => in_array( $row['state'] ?? '', $states, true ) ? $row['state'] : 'optional',
+            ];
+        }
+    }
+    $saved['questions'] = $after;
+    $ok = $wpdb->update( $wpdb->prefix . 'sp_lineage_programs', [ 'form_settings' => wp_json_encode( $saved ) ], [ 'id' => $program->id ] );
+    wp_safe_redirect( admin_url( 'admin.php?page=sp-lineage-questions&id=' . (int) $program->id . ( false === $ok ? '&sp_error=1' : '&sp_updated=1' ) ) );
+    exit;
+}
+sp_handle_screen_load( 'sp-lineage-questions', 'sp_handle_lineage_questions_load' );
+
+/** One row on the questions screen. $f is null for the blank row that "Add a question" copies. */
+function sp_lineage_question_row( string $part, string $key, ?array $f ): void {
+    $name  = 'q[' . $part . '][' . $key . ']';
+    $id    = 'sp-lq-' . $part . '-' . $key;
+    $state = $f[3] ?? 'optional';
+    $own   = ! $f || str_starts_with( $key, 'x_' );
+    ?>
+    <li class="sp-lq-row<?php echo 'hidden' === $state ? ' sp-lq-off' : ''; ?>">
+        <span class="sp-lq-label">
+            <label class="screen-reader-text" for="<?php echo esc_attr( $id ); ?>"><?php esc_html_e( 'Wording', 'societypress' ); ?></label>
+            <input type="text" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>[label]" value="<?php echo esc_attr( $f[0] ?? '' ); ?>" maxlength="500"<?php echo $f ? '' : ' placeholder="' . esc_attr__( 'Type your question', 'societypress' ) . '"'; ?>>
+        </span>
+        <?php if ( ! $f ) : ?>
+            <select name="<?php echo esc_attr( $name ); ?>[type]" aria-label="<?php esc_attr_e( 'Kind of answer', 'societypress' ); ?>">
+                <?php foreach ( sp_lineage_app_own_types() as $k => $label ) : ?><option value="<?php echo esc_attr( $k ); ?>"><?php echo esc_html( $label ); ?></option><?php endforeach; ?>
+            </select>
+        <?php endif; ?>
+        <?php if ( in_array( $state, [ 'locked', 'always' ], true ) ) : ?>
+            <span class="sp-lq-fixed"><?php esc_html_e( 'Always asked', 'societypress' ); ?></span>
+        <?php else : ?>
+            <select name="<?php echo esc_attr( $name ); ?>[state]" aria-label="<?php esc_attr_e( 'On the form', 'societypress' ); ?>">
+                <option value="optional" <?php selected( $state, 'optional' ); ?>><?php esc_html_e( 'Optional', 'societypress' ); ?></option>
+                <option value="required" <?php selected( $state, 'required' ); ?>><?php esc_html_e( 'Required', 'societypress' ); ?></option>
+                <option value="hidden" <?php selected( $state, 'hidden' ); ?>><?php esc_html_e( 'Hidden', 'societypress' ); ?></option>
+            </select>
+        <?php endif; ?>
+        <?php if ( $own && $f ) : ?>
+            <label class="sp-lq-gone"><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[gone]" value="1"> <?php esc_html_e( 'Remove', 'societypress' ); ?></label>
+        <?php endif; ?>
+    </li>
+    <?php
+}
+
+/** ADMIN: the questions on a program's full application. */
+function sp_render_lineage_questions_page(): void {
+    if ( ! current_user_can( 'sp_manage_content' ) && ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'Insufficient permissions.', 'societypress' ) );
+    }
+    $program = sp_lineage_program_get( (int) ( $_GET['id'] ?? 0 ) );
+    if ( ! $program ) {
+        return;
+    }
+    $forms = sp_qn_can_manage();
+    ?>
+    <style id="sp-lineage-questions-css">
+        .sp-lq-part { background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 4px 20px 18px; margin: 18px 0; max-width: 900px; }
+        .sp-lq-list { margin: 0; }
+        .sp-lq-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 8px 0; border-bottom: 1px solid #f0f0f1; }
+        .sp-lq-label { flex: 1 1 320px; }
+        .sp-lq-label input { width: 100%; }
+        .sp-lq-off .sp-lq-label input { background: #f6f7f7; color: #50575e; }
+        .sp-lq-fixed { min-width: 100px; color: #50575e; }
+        .sp-lq-add { margin-top: 12px !important; }
+    </style>
+    <div class="wrap">
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=' . ( $forms ? 'sp-qn' : 'sp-lineage-programs' ) ) ); ?>">&larr; <?php echo $forms ? esc_html__( 'Forms & Surveys', 'societypress' ) : esc_html__( 'Lineage Programs', 'societypress' ); ?></a></p>
+        <?php /* translators: %s: lineage program name */ ?>
+        <h1><?php echo esc_html( sprintf( __( '%s: application questions', 'societypress' ), $program->name ) ); ?></h1>
+        <hr class="wp-header-end">
+        <?php if ( ! empty( $_GET['sp_updated'] ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Saved. The application shows your changes now.', 'societypress' ); ?></p></div>
+        <?php elseif ( ! empty( $_GET['sp_error'] ) ) : ?>
+            <div class="notice notice-error"><p><?php esc_html_e( 'Your changes could not be saved. Please try again.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+        <p><?php esc_html_e( 'Change the wording, choose which questions are required, hide the ones you don’t need, or add your own. Answers already given are always kept.', 'societypress' ); ?></p>
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-programs&edit=' . (int) $program->id ) ); ?>"><?php esc_html_e( 'Edit the welcome text, help text and fee', 'societypress' ); ?></a></p>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-questions&id=' . (int) $program->id ) ); ?>">
+            <?php wp_nonce_field( 'sp_lineage_questions_' . $program->id ); ?>
+            <input type="hidden" name="sp_save_lineage_questions" value="1">
+            <?php foreach ( sp_lineage_app_parts() as $part => $heading ) : ?>
+                <div class="sp-lq-part">
+                    <h2><?php echo esc_html( $heading ); ?></h2>
+                    <ul class="sp-lq-list">
+                        <?php
+                        foreach ( sp_lineage_app_fields( $part, $program ) as $key => $f ) {
+                            if ( 'gone' !== $f[3] ) {
+                                sp_lineage_question_row( $part, $key, $f );
+                            }
+                        }
+                        ?>
+                    </ul>
+                    <template><?php sp_lineage_question_row( $part, 'new0', null ); ?></template>
+                    <button type="button" class="button sp-lq-add"><?php esc_html_e( 'Add a question', 'societypress' ); ?></button>
+                </div>
+            <?php endforeach; ?>
+            <?php submit_button( __( 'Save questions', 'societypress' ) ); ?>
+        </form>
+    </div>
+    <script>
+    ( function () {
+        var n = 0;
+        document.querySelectorAll( '.sp-lq-add' ).forEach( function ( button ) {
+            button.addEventListener( 'click', function () {
+                var part = button.closest( '.sp-lq-part' );
+                var hold = document.createElement( 'ul' );
+                hold.innerHTML = part.querySelector( 'template' ).innerHTML.replace( /new0/g, 'new' + ( ++n ) );
+                var row = part.querySelector( '.sp-lq-list' ).appendChild( hold.querySelector( 'li' ) );
+                row.querySelector( 'input' ).focus();
+            } );
+        } );
+    }() );
+    </script>
+    <?php
+}
+
 /** The posted wording, cleaned, ready for the program's row. */
-function sp_lineage_program_form_input(): array {
+function sp_lineage_program_form_input( int $program_id = 0 ): array {
     $in  = wp_unslash( $_POST['fs'] ?? [] ); // phpcs:ignore WordPress.Security.NonceVerification -- the caller has checked it.
     $out = [ 'max_generations' => min( 30, max( 2, (int) ( $in['max_generations'] ?? 15 ) ) ), 'notify_email' => sp_email_list_string( (string) ( $in['notify_email'] ?? '' ) ) ];
     foreach ( [ 'intro', 'help_early', 'help_late', 'check_instructions' ] as $k ) {
@@ -132735,6 +133079,11 @@ function sp_lineage_program_form_input(): array {
     }
     foreach ( [ 'abbreviations', 'essay_help', 'acknowledgment' ] as $k ) {
         $out[ $k ] = sanitize_textarea_field( (string) ( $in[ $k ] ?? '' ) );
+    }
+    // The questions have their own screen. Saving this one must not undo them.
+    $questions = $program_id ? sp_lineage_form_settings( sp_lineage_program_get( $program_id ) )['questions'] : [];
+    if ( $questions ) {
+        $out['questions'] = $questions;
     }
     return [
         'form_style'    => 'full' === ( $_POST['form_style'] ?? '' ) ? 'full' : 'short', // phpcs:ignore WordPress.Security.NonceVerification -- as above.
@@ -152010,6 +152359,20 @@ function sp_qn_render_list_page(): void {
     $rows  = $args ? $wpdb->get_results( $wpdb->prepare( $sql, $args ) ) : $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL -- built from fixed pieces above.
     $owners = $wpdb->get_col( "SELECT DISTINCT created_by FROM {$wpdb->prefix}sp_qn_items WHERE created_by > 0" );
 
+    // Lineage applications are forms too, so people look for them here. They
+    // have their own editor and no folder or owner, so those filters skip them.
+    $applications = [];
+    if ( sp_module_enabled( 'lineage' ) && ! $folder && ! $owner && 'survey' !== $kind ) {
+        foreach ( $wpdb->get_results( "SELECT p.*, ( SELECT COUNT(*) FROM {$wpdb->prefix}sp_lineage_applications a WHERE a.program_id = p.id ) AS n FROM {$wpdb->prefix}sp_lineage_programs p WHERE p.form_style = 'full' ORDER BY p.sort_order, p.name" ) as $p ) {
+            /* translators: %s: lineage program name */
+            $p->title = sprintf( __( '%s application', 'societypress' ), $p->name );
+            $p->state = $p->active && $p->accepts_applications ? 'open' : 'closed';
+            if ( ( '' === $status || $status === $p->state ) && ( '' === $search || false !== mb_stripos( $p->title, $search ) ) ) {
+                $applications[] = $p;
+            }
+        }
+    }
+
     $statuses = sp_qn_statuses();
     $base     = admin_url( 'admin.php?page=sp-qn' );
     $current_folder = null;
@@ -152117,10 +152480,31 @@ function sp_qn_render_list_page(): void {
                     <button type="submit" class="button"><?php esc_html_e( 'Show', 'societypress' ); ?></button>
                 </form>
 
+                <?php if ( $applications ) : ?>
+                    <ul class="sp-qn-rows sp-qn-applications">
+                    <?php foreach ( $applications as $p ) : $edit = admin_url( 'admin.php?page=sp-lineage-questions&id=' . (int) $p->id ); ?>
+                        <li class="sp-qn-row">
+                            <span class="sp-qn-badge sp-qn-badge--<?php echo esc_attr( $p->state ); ?>"><?php echo esc_html( $statuses[ $p->state ] ); ?></span>
+                            <div class="sp-qn-row-main">
+                                <a class="sp-qn-row-title" href="<?php echo esc_url( $edit ); ?>"><?php echo esc_html( $p->title ); ?></a>
+                                <div class="sp-qn-row-meta"><span class="sp-qn-kind"><?php esc_html_e( 'Lineage application', 'societypress' ); ?></span></div>
+                            </div>
+                            <?php if ( $p->n ) : ?>
+                                <?php /* translators: %s: number of applications */ ?>
+                                <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-lineage-applications&program=' . (int) $p->id ) ); ?>"><?php echo esc_html( sprintf( __( 'Applications (%s)', 'societypress' ), number_format_i18n( (int) $p->n ) ) ); ?></a>
+                            <?php endif; ?>
+                            <a class="button" href="<?php echo esc_url( $edit ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a>
+                        </li>
+                    <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+
                 <?php if ( ! $rows ) : ?>
+                    <?php if ( ! $applications ) : ?>
                     <div class="sp-qn-empty">
                         <p><?php echo $total ? esc_html__( 'Nothing matches. Try a different search or filter.', 'societypress' ) : esc_html__( 'Nothing here yet. Press "Start new" to make your first form or survey.', 'societypress' ); ?></p>
                     </div>
+                    <?php endif; ?>
                 <?php else : ?>
                 <form method="post" id="sp-qn-bulk">
                     <?php wp_nonce_field( 'sp_qn_list' ); ?>
@@ -153412,6 +153796,7 @@ function sp_qn_admin_styles(): void {
     .sp-qn-folder-tools { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
     .sp-qn-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .sp-qn-rows { margin: 0; background: #fff; border: 1px solid #dcdcde; border-radius: 6px; }
+    .sp-qn-applications { margin-bottom: 16px; }
     .sp-qn-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-bottom: 1px solid #f0f0f1; margin: 0; }
     .sp-qn-row:last-child { border-bottom: 0; }
     .sp-qn-row-main { flex: 1; min-width: 0; }

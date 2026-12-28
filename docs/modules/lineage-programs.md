@@ -51,6 +51,21 @@ The form asks for:
 
 If the program has a fee, **Submit for Review** goes on to Stripe Checkout, and the application is marked paid when Stripe confirms. If Stripe isn't set up, the application is still submitted and marked as payment due, so you can collect the fee another way.
 
+## How to change the questions on the full application
+
+Programs that use the **Full application** (open to anyone, one page per generation) have their own questions screen. Open **Forms & Surveys** and click **Edit** beside the application, or open the program and click **Edit the questions**.
+
+- **Wording** — type over any question to change it.
+- **Optional, Required, Hidden** — choose for each question. A few say **Always asked**, because the certificate and the line of descent depend on them.
+- **Add a question** — at the bottom of each part. Pick a short answer, long answer, date, or yes or no.
+- **Remove** — takes one of your own questions off the form.
+
+Click **Save questions**. The application changes right away. Answers already given are kept, and still show on the printed copy, even if you hide or remove the question.
+
+Questions under **Generation 2 and back** are asked again for each generation.
+
+The welcome text, help text and fee are on the program itself, under **Research → Lineage Programs**.
+
 ## How to review an application
 
 **Research → Lineage Applications.** The list shows all applications across all programs with filters (status, program, search by ancestor or applicant name). Click "Review" on a row.

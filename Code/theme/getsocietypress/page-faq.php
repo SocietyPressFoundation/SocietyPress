@@ -487,22 +487,27 @@ get_header();
 
             <details class="faq-item">
                 <summary class="faq-item__question">
-                    We don't see other societies running SocietyPress yet. Are we taking a risk by being early?
+                    SocietyPress is new. Are we taking a risk by being early?
                     <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </summary>
                 <div class="faq-item__answer">
                     <p>
-                        Yes &mdash; and that is the trade. Early adopters get
-                        attention from the maintainer that later adopters
-                        will not. They get input into priorities. Their bug
-                        reports get fixed in days, not quarters. The
+                        Some, yes. You also get something for it. Early
+                        societies have a say in what gets built next, and their
+                        bug reports get fixed in days, not quarters.
+                    </p>
+                    <p>
+                        You don't have to take our word for how it works. Our
+                        <a href="/showcase/">gallery</a> shows SocietyPress in
+                        use on a real society's site, and the
                         <a href="https://demo.societypress.net">live demo</a>
-                        runs every feature against real settings every day,
-                        so what you see is what you get. The risk you are
-                        actually weighing is whether the platform you switch
-                        to is still going to exist in five years &mdash; and
-                        the answer to that question is in the GPL license,
-                        not in the customer count.
+                        lets you look around for yourself.
+                    </p>
+                    <p>
+                        The bigger question is whether your platform will still
+                        be here in five years. SocietyPress is licensed under
+                        the GPL, so your society keeps the right to use, change,
+                        and share the software no matter what happens to us.
                     </p>
                 </div>
             </details>

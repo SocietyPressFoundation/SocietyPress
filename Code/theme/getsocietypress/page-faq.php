@@ -509,27 +509,6 @@ get_header();
 
             <details class="faq-item">
                 <summary class="faq-item__question">
-                    Why is SocietyPress still pre-1.0? Is it not ready?
-                    <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-                </summary>
-                <div class="faq-item__answer">
-                    <p>
-                        The version number is conservative on purpose. Every
-                        release ships the full feature set with no
-                        upgrade-locked tier &mdash; the 1.0 milestone is an
-                        internal threshold for "first society in production"
-                        rather than a feature gate. The
-                        <a href="/changelog/">changelog</a> shows the actual
-                        rate of progress, and the
-                        <a href="https://demo.societypress.net">demo</a>
-                        shows the actual surface area. Don't read 1.0 as a
-                        ship date &mdash; read the changelog and the demo.
-                    </p>
-                </div>
-            </details>
-
-            <details class="faq-item">
-                <summary class="faq-item__question">
                     SocietyPress isn't a 501(c)(3) yet. Is that a governance risk?
                     <svg class="faq-item__chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </summary>

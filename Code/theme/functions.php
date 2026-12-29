@@ -33,7 +33,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // the parent theme safe against child theme copies. If a child theme wants
 // its own version it should define a differently-named constant.
 if ( ! defined( 'SOCIETYPRESS_THEME_VERSION' ) ) {
-	define( 'SOCIETYPRESS_THEME_VERSION', '1.5.276' );
+	define( 'SOCIETYPRESS_THEME_VERSION', '1.5.277' );
 }
 
 
@@ -285,7 +285,20 @@ add_action( 'widgets_init', function () {
         3 => esc_html__( 'Footer Column 3', 'societypress' ),
     ];
 
+    /*
+     * A child theme with its own footer.php may never print these columns.
+     * WHY leave those out: the Footer & Sidebar screen would list them anyway,
+     * so a volunteer could fill one in, save it, and see nothing change.
+     */
+    $child_footer = get_stylesheet_directory() . '/footer.php';
+    $child_footer = is_child_theme() && is_readable( $child_footer ) ? (string) file_get_contents( $child_footer ) : null;
+    $unused       = [];
+
     foreach ( $footer_columns as $number => $label ) {
+        if ( null !== $child_footer && ! preg_match( '/dynamic_sidebar\(\s*[\'"]sp-footer-' . $number . '[\'"]/', $child_footer ) ) {
+            $unused[] = 'sp-footer-' . $number;
+            continue;
+        }
         register_sidebar([
             'name'          => $label,
             'id'            => 'sp-footer-' . $number,
@@ -298,6 +311,21 @@ add_action( 'widgets_init', function () {
             'before_title'  => '<h3 class="footer-heading">',
             'after_title'   => '</h3>',
         ]);
+    }
+
+    // Anything already in a column that was left out goes to Inactive Widgets.
+    // WHY by hand: WordPress guesses a new home for it by comparing names, and
+    // can drop it into a footer box that visitors do see.
+    if ( $unused ) {
+        add_filter( 'sidebars_widgets', function ( $areas ) use ( $unused ) {
+            foreach ( $unused as $id ) {
+                if ( is_array( $areas ) && isset( $areas[ $id ] ) ) {
+                    $areas['wp_inactive_widgets'] = array_merge( (array) ( $areas['wp_inactive_widgets'] ?? [] ), (array) $areas[ $id ] );
+                    unset( $areas[ $id ] );
+                }
+            }
+            return $areas;
+        } );
     }
 });
 

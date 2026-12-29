@@ -42,7 +42,7 @@ A case's rate and hours can be changed on its own admin page after it comes in â
 
 ## How to put the intake form on a page
 
-Drop the **Research Case Request** widget on a page with the page builder, or use the `[sp_research_request]` shortcode.
+Drop the **Research Case Request** section on a page with the page builder, or use the `[sp_research_request]` shortcode.
 
 The form has fields for case title, description, surname, ancestor name, time period, location, and "what have you already tried?" (optional). At the bottom is a quote box that shows the up-front cost calculated from your defaults.
 
@@ -72,7 +72,7 @@ Two postboxes auto-inject below the main case detail:
 
 ## How members track their cases
 
-Members see their cases via `[sp_my_research_cases]` (matching page-builder widget). Each card shows status, researcher (if assigned), paid amount, hours authorized, and SLA.
+Members see their cases via `[sp_my_research_cases]` (matching page-builder section). Each card shows status, researcher (if assigned), paid amount, hours authorized, and SLA.
 
 If there's a pending invoice for additional hours, the card shows it inline as a yellow callout with an "Authorize & Pay" button. Clicking the button creates a Stripe Checkout for that invoice; on payment success, hours bump and the case continues.
 

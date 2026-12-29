@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.276
+ * Version:     1.5.277
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.276' );
+define( 'SOCIETYPRESS_VERSION', '1.5.277' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -5250,7 +5250,7 @@ function sp_maybe_create_newsletter_category(): void {
     if ( ! term_exists( 'newsletter', 'category' ) ) {
         wp_insert_term( __( 'Newsletter', 'societypress' ), 'category', [
             'slug'        => 'newsletter',
-            'description' => __( 'Newsletter posts displayed in the Newsletter Archive widget.', 'societypress' ),
+            'description' => __( 'Newsletter posts displayed in the Newsletter Archive page section.', 'societypress' ),
         ] );
     }
 }
@@ -8664,8 +8664,8 @@ add_action( 'admin_menu', function () {
     // sp_default_menu_config().
     sp_add_admin_page(
         'societypress',
-        __( 'Admin Sidebar — SocietyPress', 'societypress' ),
-        __( 'Admin Sidebar', 'societypress' ),
+        __( 'Backend Admin Sidebar — SocietyPress', 'societypress' ),
+        __( 'Backend Admin Sidebar', 'societypress' ),
         'manage_options',
         'sp-menu-layout',
         'sp_render_menu_layout_page'
@@ -9630,8 +9630,8 @@ add_action( 'admin_menu', function () {
 
     sp_add_admin_page(
         'societypress',
-        __( 'Widgets', 'societypress' ),
-        __( 'Widgets', 'societypress' ),
+        __( 'Footer & Sidebar', 'societypress' ),
+        __( 'Footer & Sidebar', 'societypress' ),
         'manage_options',
         'widgets.php'
     );
@@ -14537,6 +14537,19 @@ add_filter( 'parent_file', function ( $parent_file ) {
 });
 
 /**
+ * Call WordPress's Widgets screen what our menu calls it.
+ *
+ * WHY: the page builder used to say "widgets" too, and volunteers couldn't
+ *      tell which was which. This one is the footer and sidebar, shown across
+ *      the site; the page builder's pieces are "sections" of a single page.
+ */
+add_action( 'load-widgets.php', function () {
+    add_filter( 'gettext', function ( $translated, $text, $domain ) {
+        return 'default' === $domain && 'Widgets' === $text ? __( 'Footer & Sidebar', 'societypress' ) : $translated;
+    }, 10, 3 );
+} );
+
+/**
  * Tell WordPress which submenu item to highlight on Pages & Media screens.
  *
  * WHY: The parent_file filter above tells WordPress which top-level menu to
@@ -15345,7 +15358,7 @@ add_action( 'admin_head', function () {
 }
 
 /* Sub-heading — a labelled divider inside a drop down (admin-added via
-   Settings → Admin Sidebar). Not clickable; it just groups the items below. */
+   Settings → Backend Admin Sidebar). Not clickable; it just groups the items below. */
 .sp-flyout-subheading {
     display: block;
     padding: 9px 16px 4px;
@@ -16466,7 +16479,7 @@ function sp_render_menu_layout_page(): void {
     $nonce = wp_create_nonce( 'sp_menu_layout_nonce' );
     ?>
     <div class="wrap sp-ml">
-        <h1><?php esc_html_e( 'Admin Sidebar', 'societypress' ); ?></h1>
+        <h1><?php esc_html_e( 'Backend Admin Sidebar', 'societypress' ); ?></h1>
         <p class="description sp-ml-intro">
             <?php esc_html_e( 'Arrange the sidebar people see after they sign in to run the society. Drag a group or an item by its handle to reorder it, drag an item from one group into another, rename a group, or hide anything you don\'t use. This changes the back office only — it does not affect what visitors see on your website.', 'societypress' ); ?>
         </p>
@@ -37131,7 +37144,7 @@ add_action( 'admin_init', function () {
                 '<input type="url" name="societypress_settings[community_forum_url]" value="%s" placeholder="https://www.facebook.com/groups/your-society" class="regular-text">',
                 esc_attr( $value )
             );
-            echo '<p class="description">' . esc_html__( 'Link to your community discussion forum (Facebook group, Google Group, etc.). Used by the Community Link page builder widget. Leave empty to hide the widget from visitors.', 'societypress' ) . '</p>';
+            echo '<p class="description">' . esc_html__( 'Link to your community discussion forum (Facebook group, Google Group, etc.). Used by the Community Link section in the page builder. Leave empty to hide that section from visitors.', 'societypress' ) . '</p>';
         },
         'sp-settings-org',
         'sp_org_section'
@@ -44183,7 +44196,7 @@ function sp_render_page_edit(): void {
                             // New page — can't render widgets until the page exists.
                             // Harold picks the type, creates the page, then edits it
                             // to add widgets. This avoids orphaned widget data.
-                            echo '<p class="description">' . esc_html__( 'Save this page first, then edit it to add widgets.', 'societypress' ) . '</p>';
+                            echo '<p class="description">' . esc_html__( 'Save this page first, then edit it to add sections.', 'societypress' ) . '</p>';
                         }
                         ?>
                     </td>
@@ -46670,7 +46683,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.276',
+            'version'     => '1.5.277',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46678,7 +46691,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.276',
+            'version'     => '1.5.277',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46686,7 +46699,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.276',
+            'version'     => '1.5.277',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46694,7 +46707,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.276',
+            'version'     => '1.5.277',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46702,7 +46715,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.276',
+            'version'     => '1.5.277',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -54617,7 +54630,7 @@ function sp_render_builder_ui( WP_Post $post ): void {
         <div class="sp-builder-add-btn-wrap">
             <button type="button" id="sp-builder-add-btn" class="button button-primary button-large">
                 <span class="dashicons dashicons-plus-alt2 sp-mt-4"></span>
-                <?php esc_html_e( 'Add Widget', 'societypress' ); ?>
+                <?php esc_html_e( 'Add Section', 'societypress' ); ?>
             </button>
         </div>
 
@@ -54625,7 +54638,7 @@ function sp_render_builder_ui( WP_Post $post ): void {
         <div id="sp-builder-picker" class="sp-builder-picker" role="dialog" aria-modal="true" aria-labelledby="sp-builder-picker-title" style="display: none;">
             <div class="sp-builder-picker-inner">
                 <div class="sp-builder-picker-header">
-                    <h3 id="sp-builder-picker-title" class="sp-builder-picker-heading"><?php esc_html_e( 'Choose a Widget', 'societypress' ); ?></h3>
+                    <h3 id="sp-builder-picker-title" class="sp-builder-picker-heading"><?php esc_html_e( 'Choose a Section', 'societypress' ); ?></h3>
                     <button type="button" class="sp-builder-picker-close" aria-label="<?php esc_attr_e( 'Close', 'societypress' ); ?>">&times;</button>
                 </div>
 
@@ -54711,7 +54724,7 @@ function sp_render_builder_card( $index, array $widget, array $registry ): void 
                 <input type="text" name="sp_widgets[<?php echo esc_attr( $index ); ?>][settings][section_heading]" id="sp-w-<?php echo esc_attr( $index ); ?>-section_heading"
                        value="<?php echo esc_attr( $settings['section_heading'] ?? '' ); ?>"
                        class="widefat" placeholder="<?php esc_attr_e( 'e.g., Classes & Events', 'societypress' ); ?>">
-                <p class="description sp-builder-section-heading-hint"><?php esc_html_e( 'Adds a centered heading with a decorative divider above this widget.', 'societypress' ); ?></p>
+                <p class="description sp-builder-section-heading-hint"><?php esc_html_e( 'Adds a centered heading with a decorative divider above this section.', 'societypress' ); ?></p>
             </div>
 
             <?php
@@ -55251,7 +55264,7 @@ function sp_builder_fields_community_link( $index, array $settings ): void {
     $style       = $settings['style'] ?? 'primary';
     ?>
     <div class="sp-builder-field">
-        <p class="description"><?php echo esc_html__( 'Links to the Community Forum URL set in Settings > Organization. If that URL is empty, this widget will be invisible to visitors.', 'societypress' ); ?></p>
+        <p class="description"><?php echo esc_html__( 'Links to the Community Forum URL set in Settings > Organization. If that URL is empty, this section will be invisible to visitors.', 'societypress' ); ?></p>
         <label class="sp-field-label" for="sp-w-<?php echo esc_attr( $index ); ?>-label"><?php esc_html_e( 'Button label', 'societypress' ); ?></label>
         <input type="text" name="sp_widgets[<?php echo esc_attr( $index ); ?>][settings][label]" id="sp-w-<?php echo esc_attr( $index ); ?>-label" value="<?php echo esc_attr( $label ); ?>" class="widefat">
     </div>
@@ -56463,7 +56476,7 @@ add_action( 'admin_footer', function () {
                 if (!removeBtn) return;
                 e.stopPropagation();
                 var card = removeBtn.closest('.sp-builder-card');
-                spConfirm('<?php echo esc_js( __( 'Remove this widget?', 'societypress' ) ); ?>', function() {
+                spConfirm('<?php echo esc_js( __( 'Remove this section?', 'societypress' ) ); ?>', function() {
                     spTeardownEditors();
                     if (card) card.remove();
                     reindex();
@@ -133506,7 +133519,7 @@ add_shortcode( 'sp_picture_wall', function ( $atts ) {
         // Anonymous visitors should see nothing meaningful here. Only show
         // configuration guidance to admins who can act on it.
         if ( current_user_can( 'manage_options' ) ) {
-            return '<p>' . esc_html__( 'Picture Wall: choose an album in the page builder widget settings.', 'societypress' ) . '</p>';
+            return '<p>' . esc_html__( 'Picture Wall: choose an album in this section\'s settings in the page builder.', 'societypress' ) . '</p>';
         }
         return '<p>' . esc_html__( 'Album not found.', 'societypress' ) . '</p>';
     }
@@ -133616,7 +133629,7 @@ add_shortcode( 'sp_picture_wall_submit', function ( $atts ) {
         // Don't surface "slug" jargon to public visitors. Show admins a
         // useful note; show everyone else a friendly empty-state line.
         if ( current_user_can( 'manage_options' ) ) {
-            return '<p>' . esc_html__( 'Picture submission form is missing its album setting. In the page-builder widget, choose which album these photos should be added to.', 'societypress' ) . '</p>';
+            return '<p>' . esc_html__( 'Picture submission form is missing its album setting. In the page builder, open this section and choose which album these photos should be added to.', 'societypress' ) . '</p>';
         }
         return '<p>' . esc_html__( 'This photo submission form is not configured correctly. Please contact the site administrator.', 'societypress' ) . '</p>';
     }
@@ -137053,7 +137066,7 @@ function sp_render_database_subscriptions_page(): void {
     <div class="wrap">
         <h1><?php esc_html_e( 'Research Subscriptions', 'societypress' ); ?></h1>
         <p class="description sp-dbs-desc">
-            <?php esc_html_e( 'Genealogy databases your society pays for and shares with members — Ancestry, Fold3, FamilySearch (affiliate), NEHGS, etc. Add an entry here, then add the "Database Subscriptions" widget to a page in the page builder to display them.', 'societypress' ); ?>
+            <?php esc_html_e( 'Genealogy databases your society pays for and shares with members — Ancestry, Fold3, FamilySearch (affiliate), NEHGS, etc. Add an entry here, then add the "Database Subscriptions" section to a page in the page builder to display them.', 'societypress' ); ?>
         </p>
 
         <?php if ( ! empty( $_GET['sp_updated'] ) ) : ?>
@@ -137285,7 +137298,7 @@ function sp_render_research_guides_page(): void {
                     <tr>
                         <th scope="col"><label for="rg-slug"><?php esc_html_e( 'URL Name', 'societypress' ); ?></label></th>
                         <td><input type="text" id="rg-slug" name="slug" value="<?php echo esc_attr( $edit_slug ); ?>" class="regular-text" required>
-                            <p class="description"><?php esc_html_e( 'URL-safe identifier used by the widget to look up this guide. e.g. "researching-sample-county".', 'societypress' ); ?></p></td>
+                            <p class="description"><?php esc_html_e( 'URL-safe identifier used by the page section to look up this guide. e.g. "researching-sample-county".', 'societypress' ); ?></p></td>
                     </tr>
                     <tr>
                         <th scope="col"><label for="rg-intro"><?php esc_html_e( 'Intro', 'societypress' ); ?></label></th>
@@ -137429,7 +137442,7 @@ function sp_render_research_guides_page(): void {
             <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-research-guides&new=1' ) ); ?>" class="page-title-action">+ <?php esc_html_e( 'New Guide', 'societypress' ); ?></a>
         </h1>
         <p class="description sp-rg-list-desc">
-            <?php esc_html_e( 'Categorized resource guides for visitors — for example, "Researching Sample County" with sections for Births, Marriages, Cemeteries, etc., each containing local and external resource links. Authored here, displayed via the page-builder Research Guide widget.', 'societypress' ); ?>
+            <?php esc_html_e( 'Categorized resource guides for visitors — for example, "Researching Sample County" with sections for Births, Marriages, Cemeteries, etc., each containing local and external resource links. Authored here, displayed via the page-builder Research Guide section.', 'societypress' ); ?>
         </p>
 
         <?php if ( ! empty( $_GET['sp_deleted'] ) ) : ?>
@@ -137472,7 +137485,7 @@ function sp_render_research_guides_page(): void {
         </table>
 
         <p class="sp-rg-list-footer">
-            <?php esc_html_e( 'To display a guide on a page, add the "Research Guide" widget from the page builder and choose the guide you want.', 'societypress' ); ?>
+            <?php esc_html_e( 'To display a guide on a page, add the "Research Guide" section from the page builder and choose the guide you want.', 'societypress' ); ?>
         </p>
     </div>
     <?php
@@ -139922,7 +139935,7 @@ function sp_render_research_cases_page(): void {
             <tbody>
                 <?php if ( empty( $rows ) ) : ?>
                     <tr class="sp-rc-empty"><td colspan="7">
-                        <?php esc_html_e( 'No research cases yet. Add the "Research Request Form" widget to a page to let members submit new requests.', 'societypress' ); ?>
+                        <?php esc_html_e( 'No research cases yet. Add the "Research Request Form" section to a page to let members submit new requests.', 'societypress' ); ?>
                     </td></tr>
                 <?php else : foreach ( $rows as $r ) : ?>
                     <tr>

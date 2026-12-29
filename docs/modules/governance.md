@@ -60,7 +60,7 @@ Signing up for a volunteer opportunity does not log hours; add them afterwards.
 
 **Export CSV** downloads every entry — name, activity, committee, hours and date. For a year's total for a grant report or Form 990, filter the date column in your spreadsheet and sum the hours.
 
-Members can see their own hours for the year on a page with the **My Volunteer Hours** widget (or `[sp_my_volunteer_hours]`), broken down by kind of work. The **Volunteer Stats** widget shows the society's total hours, active volunteers and top contributors.
+Members can see their own hours for the year on a page with the **My Volunteer Hours** section (or `[sp_my_volunteer_hours]`), broken down by kind of work. The **Volunteer Stats** section shows the society's total hours, active volunteers and top contributors.
 
 ## If something looks wrong
 

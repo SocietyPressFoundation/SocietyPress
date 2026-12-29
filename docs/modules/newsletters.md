@@ -22,7 +22,7 @@ Got fifty back issues in a folder? **Newsletters → Import Newsletters.** Choos
 
 ## How to put the archive on a page
 
-SocietyPress makes a **Newsletters** page when it's first switched on, showing the archive as a grid of covers, newest first; click one to open the PDF. You can also drop the **Newsletter Archive** widget on any page with the page builder.
+SocietyPress makes a **Newsletters** page when it's first switched on, showing the archive as a grid of covers, newest first; click one to open the PDF. You can also drop the **Newsletter Archive** section on any page with the page builder.
 
 ## How to control access
 

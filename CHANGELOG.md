@@ -20,6 +20,13 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.277] — 2026-12-28
+
+### Changed
+- **"Widgets" no longer means two things.** The menu item for the footer and sidebar is now called Footer & Sidebar, and the pieces you add to a page in the page builder are called sections. Only the names changed. Your pages, footer and sidebar stay as they were.
+- **Admin Sidebar is now called Backend Admin Sidebar**, so it isn't mistaken for the sidebar visitors see.
+- **Footer boxes your theme doesn't use are no longer listed.** The Footer & Sidebar screen used to show Footer Column 1, 2 and 3 on themes that never display them. Anything already in one moves to Inactive Widgets, so nothing is lost.
+
 ## [1.5.276] — 2026-12-28
 
 ### Added

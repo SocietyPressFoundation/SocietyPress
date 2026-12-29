@@ -59,7 +59,7 @@ Your own calendar is published as a feed too. Your public events pages have a **
 
 ## How to put the calendar on a page
 
-Use the page builder: drop the **Events Calendar** widget on a page for a month grid, or **Upcoming Events** for a list.
+Use the page builder: drop the **Events Calendar** section on a page for a month grid, or **Upcoming Events** for a list.
 
 Most societies put Upcoming Events on the homepage and a full calendar on a dedicated events page.
 

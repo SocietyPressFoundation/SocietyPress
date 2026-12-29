@@ -45,7 +45,7 @@ Importing the same file twice adds nothing: a row is skipped when the collection
 
 ## How to put records on the public site
 
-SocietyPress makes a **Records** page when it's first switched on. Or, with the page builder, drop the **Genealogical Records Search** widget on any page and set:
+SocietyPress makes a **Records** page when it's first switched on. Or, with the page builder, drop the **Genealogical Records Search** section on any page and set:
 
 - A collection, to search only that one — or leave it blank to let visitors choose.
 - Require login, or not.

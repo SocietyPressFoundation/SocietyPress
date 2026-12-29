@@ -20,8 +20,8 @@ The one page you need is a **Research Help** page. **Research → Research Help*
 
 You can also put the pieces on other pages:
 
-- **Ask page** — the **Help Request Submission Form** widget, or `[sp_help_request_submit]`. The form takes name, email, title, description and optional tags, and asks the sum.
-- **Archive** — the **Help Requests Archive** widget, or `[sp_help_requests_archive]`. It lists open questions first, then resolved ones, each with its tags, and has a search box. Clicking a question opens its thread on the Research Help page, so keep that page even if you use the widget elsewhere.
+- **Ask page** — the **Help Request Submission Form** section, or `[sp_help_request_submit]`. The form takes name, email, title, description and optional tags, and asks the sum.
+- **Archive** — the **Help Requests Archive** section, or `[sp_help_requests_archive]`. It lists open questions first, then resolved ones, each with its tags, and has a search box. Clicking a question opens its thread on the Research Help page, so keep that page even if you use the section elsewhere.
 
 A homepage button reading "Got a research question? Ask the community" that links to the ask page works well.
 

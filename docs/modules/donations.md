@@ -25,7 +25,7 @@ Two paths:
 
 Two paths:
 
-- **Page builder.** Drop the **Donation Form** widget and fill in the same three settings below.
+- **Page builder.** Drop the **Donation Form** section and fill in the same three settings below.
 - **Shortcode.** Put `[sp_donate]` on any page.
 
 Either way there are three optional settings:
@@ -42,7 +42,7 @@ The form has preset amount buttons ($25 / $50 / $100 / $250 / $500 by default) p
 
 **Money → Campaigns.** Add a campaign with its name and details, and save.
 
-To credit online gifts to it, give the donate form its slug — in the Donation Form widget's Campaign box, or `[sp_donate campaign="library-fund"]`. A gift you record by hand can be assigned to a campaign on the Record Donation screen. **Donations** can be filtered by campaign to see what each has raised.
+To credit online gifts to it, give the donate form its slug — in the Donation Form section's Campaign box, or `[sp_donate campaign="library-fund"]`. A gift you record by hand can be assigned to a campaign on the Record Donation screen. **Donations** can be filtered by campaign to see what each has raised.
 
 ## How to read the receipt
 

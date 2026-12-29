@@ -85,7 +85,7 @@ Needs Attention also looks for two mistakes that come with shared addresses: **P
 Two paths:
 
 - **The Directory page.** SocietyPress creates a page called Directory, when it is first switched on, that shows the full membership directory. It's members-only by design: visitors who aren't signed in don't see it, and it's left out of the menu for them.
-- **Page builder.** Create a page and drop the **Member Directory** widget on it. Tick **Require login to view** to keep it to members, and set how many results show per page.
+- **Page builder.** Create a page and drop the **Member Directory** section on it. Tick **Require login to view** to keep it to members, and set how many results show per page.
 
 Every active member is listed by default. A member leaves the directory by unticking **Show name** — on their record under **Preferences → Directory Visibility**, or themselves in My Account — and the same place has separate choices for address, phone, email, website and photo. **Settings → Directory** decides which of those columns the directory shows at all, whatever members choose.
 

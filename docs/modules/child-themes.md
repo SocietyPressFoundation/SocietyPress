@@ -73,7 +73,7 @@ To share it with other societies, submit it to the [Theme Exchange](https://soci
 
 **Custom CSS I added isn't applying.** CSS in the **Custom CSS** box on Colors & Fonts carries over to whichever theme is active. CSS added by editing a theme's own `style.css` is lost when you switch away from that theme — move it into the Custom CSS box, or into your own copy of the theme.
 
-**The page-builder pages look different.** Builder pages keep their widgets when you switch themes, but take on the new theme's colors, fonts and layout — a sidebar theme, for instance, gives them less width. That's expected; check them after switching.
+**The page-builder pages look different.** Builder pages keep their sections when you switch themes, but take on the new theme's colors, fonts and layout — a sidebar theme, for instance, gives them less width. That's expected; check them after switching.
 
 ## Related guides
 

@@ -9,7 +9,7 @@ If you just installed SocietyPress and the site is empty:
 1. **[Setup Wizard](setup-wizard.md)** — the first ten minutes: your society's details, your colors, and your membership year.
 2. **[Members](members.md)** — get your roster in. CSV import or one-by-one. This is the foundation; most other modules attach to members.
 3. **[Child Themes](child-themes.md)** — pick a look. Fastest path to a site that doesn't feel default.
-4. **[Page Builder](page-builder.md)** — build pages from ready-made widgets: events, the directory, a donate form and more.
+4. **[Page Builder](page-builder.md)** — build pages from ready-made sections: events, the directory, a donate form and more.
 
 ## All modules
 
@@ -51,7 +51,7 @@ If you just installed SocietyPress and the site is empty:
 - **[Glossary](glossary.md)** — words SocietyPress uses, defined in plain English. Look here when a term in another guide isn't obvious.
 - **[Theme Presets](theme-presets.md)** — save your colors and fonts as a look, and share it.
 - **[Child Themes](child-themes.md)** — Heritage, Coastline, Prairie, Ledger, Parlor — when to pick which.
-- **[Page Builder](page-builder.md)** — stack ready-made widgets on a page, no code.
+- **[Page Builder](page-builder.md)** — stack ready-made sections on a page, no code.
 
 ### For developers
 

@@ -54,11 +54,11 @@ Words SocietyPress uses, defined in plain English. If a term in another guide is
 
 **Surname research** — A members-only inquiry index where each member registers the surnames they're researching, plus county/state/year range. Visitors search with Soundex + Metaphone phonetic matching and contact the researching member through an anti-spam form.
 
-**Page builder** — SocietyPress's page composer. You stack **widgets** on a page and put them in order with arrow buttons. No code.
+**Page builder** — SocietyPress's page composer. You stack **sections** on a page and put them in order with arrow buttons. No code.
 
-**Widget** — A ready-made block in the page builder. Examples: Member Directory, Upcoming Events, Donation Form, Contact Card. Each has its own settings.
+**Section** — A ready-made piece of a page in the page builder. The footer and sidebar, which show across the whole site, are edited under **Footer & Sidebar** instead. Examples: Member Directory, Upcoming Events, Donation Form, Contact Card. Each has its own settings.
 
-**Shortcode** — A bracketed code (`[sp_donate]`, `[societypress_join]`, etc.) you can paste into any page or post, which SocietyPress replaces with the live feature. Many widgets have one, but not all, and some shortcodes have no widget.
+**Shortcode** — A bracketed code (`[sp_donate]`, `[societypress_join]`, etc.) you can paste into any page or post, which SocietyPress replaces with the live feature. Many sections have one, but not all, and some shortcodes have no section.
 
 ## Donations and money
 
@@ -104,7 +104,7 @@ Words SocietyPress uses, defined in plain English. If a term in another guide is
 
 **Picture Wall** — A gallery of member-submitted photos (typically ancestor portraits). Submissions wait for staff approval before they appear. Albums can't yet be marked to accept submissions from the admin — see the [roadmap](https://github.com/SocietyPressFoundation/SocietyPress/blob/main/ROADMAP.md).
 
-**Society Sidebar** — An auto-assembled member-portal nav widget that lists the enabled modules a logged-in member has access to. Drop the widget on any page (or use the `[sp_society_sidebar]` shortcode) for an ENS-style left rail without configuring a menu.
+**Society Sidebar** — An auto-assembled member-portal nav section that lists the enabled modules a logged-in member has access to. Drop the section on any page (or use the `[sp_society_sidebar]` shortcode) for an ENS-style left rail without configuring a menu.
 
 **Lineage program** — A membership-recognition program for descendants of a specific ancestor group (First Families of [your county], Pioneer Settlers, Civil War Veterans Descendants, Mayflower Descendants). Members apply, staff reviews proofs, approved applicants appear on a public roster with a printable certificate.
 

@@ -43,7 +43,7 @@ Afterwards, **Library → Fill In Book Details** works through every item with a
 
 ## How to put the catalog on the public site
 
-SocietyPress makes a **Library** page when it's first switched on. You can also drop the **Library Catalog** widget on any page with the page builder. Its settings:
+SocietyPress makes a **Library** page when it's first switched on. You can also drop the **Library Catalog** section on any page with the page builder. Its settings:
 
 - Items per page.
 - Show the landing page — collection stats, browse by type, popular subjects.

@@ -33,7 +33,7 @@ Click **Add Program**.
 
 ## How members apply
 
-Make an Apply page with the **Lineage Application Form** widget, or `[sp_lineage_apply]`. Applicants must sign in.
+Make an Apply page with the **Lineage Application Form** section, or `[sp_lineage_apply]`. Applicants must sign in.
 
 The form asks for:
 
@@ -93,7 +93,7 @@ An approved application has no Delete button, because the roster and the certifi
 
 ## How members see their applications
 
-Members see their own applications on a page with the **My Lineage Applications** widget, or `[sp_lineage_my_applications apply_url="/apply/"]`. The list shows each application's status, ancestor, certificate number once approved, and your notes when you've asked for more information or not approved it. Members can withdraw an application they no longer want reviewed.
+Members see their own applications on a page with the **My Lineage Applications** section, or `[sp_lineage_my_applications apply_url="/apply/"]`. The list shows each application's status, ancestor, certificate number once approved, and your notes when you've asked for more information or not approved it. Members can withdraw an application they no longer want reviewed.
 
 The `apply_url` setting points at your Apply page, so members can click **Edit** on a draft, or on an application you've asked for more information about.
 
@@ -101,7 +101,7 @@ For each approved application, the member sees a **View / Print Certificate** li
 
 ## How to put the public roster on a page
 
-Drop the "Lineage Roster" widget (or `[sp_lineage_roster]`). Configure:
+Drop the "Lineage Roster" section (or `[sp_lineage_roster]`). Configure:
 
 - Specific program (filter to one program's roster) or blank (show all programs grouped).
 - Show ancestor dates (default on).

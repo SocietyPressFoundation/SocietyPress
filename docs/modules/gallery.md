@@ -7,7 +7,7 @@ Photo albums for your society's events and collections, plus a member-submitted 
 - Create photo albums with a title, description and cover image.
 - Make an album public or members-only, and set the order albums appear in.
 - Add many photos at once, and view an album's photos as thumbnails or as a list by name.
-- Show albums on any page with the **Photo Gallery** page-builder widget; photos open in a lightbox.
+- Show albums on any page with the **Photo Gallery** page-builder section; photos open in a lightbox.
 - Picture Wall — a gallery of ancestor portraits that members submit and staff approve. (See the note below: it can't be switched on from the admin yet.)
 
 ## How to make an album
@@ -18,7 +18,7 @@ Then click **Add Photos** and choose them from your computer or the Media Librar
 
 ## How to display albums
 
-Drop the **Photo Gallery** widget on a page with the page builder and pick the album, or leave the album unset to show all of them as cards — click a card to open the album. The grid narrows on a phone, and clicking a photo opens it larger with its caption.
+Drop the **Photo Gallery** section on a page with the page builder and pick the album, or leave the album unset to show all of them as cards — click a card to open the album. The grid narrows on a phone, and clicking a photo opens it larger with its caption.
 
 ## The Picture Wall
 

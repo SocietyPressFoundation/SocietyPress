@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.278] — 2026-12-28
+
+### Fixed
+- The title of the Footer & Sidebar screen is no longer hidden behind the admin menu, and it now says Footer & Sidebar.
+- Boxes on that screen now say "Click to edit" in the corner. They used to show the public site's "Report a problem" button, which did nothing there.
+
 ## [1.5.277] — 2026-12-28
 
 ### Changed

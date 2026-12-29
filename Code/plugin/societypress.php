@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.277
+ * Version:     1.5.278
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.277' );
+define( 'SOCIETYPRESS_VERSION', '1.5.278' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -14547,6 +14547,11 @@ add_action( 'load-widgets.php', function () {
     add_filter( 'gettext', function ( $translated, $text, $domain ) {
         return 'default' === $domain && 'Widgets' === $text ? __( 'Footer & Sidebar', 'societypress' ) : $translated;
     }, 10, 3 );
+    // The title across the top is drawn by WordPress's script, which has its
+    // own copy of the wording.
+    add_action( 'admin_enqueue_scripts', function () {
+        wp_add_inline_script( 'wp-i18n', 'wp.hooks.addFilter( "i18n.gettext_default", "societypress/footer-sidebar", function ( translated, text ) { return "Widgets" === text ? ' . wp_json_encode( __( 'Footer & Sidebar', 'societypress' ) ) . ' : translated; } );' );
+    } );
 } );
 
 /**
@@ -15078,6 +15083,15 @@ add_action( 'admin_head', function () {
     }
     body:not(.folded) #adminmenu li.wp-has-current-submenu .wp-submenu {
         left: auto;
+    }
+    /* WordPress's Footer & Sidebar (widgets) screen is pinned to the old 160px
+       edge too, which hid its title behind the wider menu. */
+    body:not(.folded):not(.is-fullscreen-mode) .interface-interface-skeleton {
+        left: 220px;
+    }
+    body.rtl:not(.folded):not(.is-fullscreen-mode) .interface-interface-skeleton {
+        left: 0;
+        right: 220px;
     }
 }
 
@@ -23686,7 +23700,11 @@ add_action( 'admin_menu', function () {
  *      bottom-right corner that chat buttons and "back to top" arrows use.
  */
 add_action( 'wp_footer', function () {
-    if ( ! sp_can_report_problem() || is_admin_bar_showing() ) {
+    // The Footer & Sidebar screen draws each box as a tiny copy of the public
+    // site, this footer included. A click anywhere on that copy opens the box
+    // for editing, so the label there says so instead.
+    $in_preview = defined( 'REST_REQUEST' ) && REST_REQUEST && defined( 'IFRAME_REQUEST' ) && IFRAME_REQUEST;
+    if ( ! $in_preview && ( ! sp_can_report_problem() || is_admin_bar_showing() ) ) {
         return;
     }
     ?>
@@ -23696,6 +23714,7 @@ add_action( 'wp_footer', function () {
             border-radius: 999px; background: #1f2937; color: #fff !important;
             font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             text-decoration: none !important; box-shadow: 0 2px 8px rgba(0,0,0,0.25); opacity: 0.85; }
+        .sp-report-problem-btn--edit { left: auto; right: 8px; bottom: 8px; }
         .sp-report-problem-btn:hover, .sp-report-problem-btn:focus { opacity: 1; outline: 2px solid #fff; outline-offset: 2px; }
         @media print { .sp-report-problem-btn { display: none; } }
         /* WHY hide it while the phone menu is open: the open menu runs to the
@@ -23703,6 +23722,12 @@ add_action( 'wp_footer', function () {
            which is where My Account and Log Out live. */
         body:has(.main-navigation.sp-nav-open) .sp-report-problem-btn { display: none; }
     </style>
+    <?php if ( $in_preview ) : ?>
+        <span class="sp-report-problem-btn sp-report-problem-btn--edit"><?php esc_html_e( 'Click to edit', 'societypress' ); ?></span>
+        <?php
+        return;
+    endif;
+    ?>
     <a class="sp-report-problem-btn sp-report-problem" href="<?php echo esc_url( sp_report_problem_url() ); ?>"
        title="<?php esc_attr_e( 'Only people who look after the website see this button.', 'societypress' ); ?>">
         <?php esc_html_e( 'Report a problem', 'societypress' ); ?>
@@ -46683,7 +46708,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.277',
+            'version'     => '1.5.278',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46691,7 +46716,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.277',
+            'version'     => '1.5.278',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46699,7 +46724,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.277',
+            'version'     => '1.5.278',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46707,7 +46732,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.277',
+            'version'     => '1.5.278',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46715,7 +46740,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.277',
+            'version'     => '1.5.278',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',

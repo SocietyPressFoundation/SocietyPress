@@ -24,6 +24,27 @@ Ask your members questions and see everyone's answers added up. You write the qu
 4. Optional: set **Opens on** and **Last day to answer**. Leave them empty to open when you press Publish and close when you press Close.
 5. Press **Publish**. The box on the right shows the link. Press **Copy** and paste it into your email or newsletter.
 
+## Pasting in questions you already have
+
+Go to **Forms & Surveys** and press **Start now**. Fill in the title and settings, then press **Paste in questions** at the bottom.
+
+- Put the question on one line.
+- Put each answer choice on its own line right under it, with no blank line between.
+- Leave one blank line before the next question.
+- For a written answer, type the question by itself.
+- Leave out numbers, letters and bullets.
+
+```
+How did you hear about our society?
+A friend or relative
+Facebook
+The library
+
+Which surnames are you researching?
+```
+
+A question with choices becomes **Multiple choice**. A question by itself becomes **Short answer**. After you press **Add these questions**, click any question to change the kind of answer or make it required, then press **Save**.
+
 ## Starting from a template
 
 At the bottom of the Surveys screen, **Start from a template** offers a ready-made **Seminar feedback** survey and a **Membership survey** (age group, years in the society, what members use, and satisfaction). Either one makes a new draft you can change before publishing.
@@ -67,6 +88,12 @@ Open the survey and choose the **Results** tab. You'll see:
 - **Download answers as a spreadsheet** for your own analysis (anonymous surveys are shuffled, so row order says nothing about who answered first)
 - **Break the answers down by** any single-choice question, such as age group, to see how each group answered everything else
 - **Printable Summary** opens a clean page to print for the board
+
+## Replying to someone
+
+Open the form or survey, choose **Results**, then **One at a time**. Press **Reply** beside the person's answers, type your message and press **Send reply**. If they write back, it goes to your own email. Their answers then show who replied and when.
+
+You need an email address to reply to. Members who were signed in have one already. For everyone else, add a **Contact details** question. Anonymous surveys never offer a reply.
 
 ## Closing and reopening
 

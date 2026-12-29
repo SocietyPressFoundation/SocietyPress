@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.275
+ * Version:     1.5.276
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.275' );
+define( 'SOCIETYPRESS_VERSION', '1.5.276' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -2296,6 +2296,7 @@ function sp_create_tables(): void {
         item_id          BIGINT(20) UNSIGNED NOT NULL,
         user_id          BIGINT(20) UNSIGNED NULL,
         answers          LONGTEXT            NULL,
+        replies          LONGTEXT            NULL,
         ip_hash          VARCHAR(64)         NULL,
         is_read          TINYINT(1)          NOT NULL DEFAULT 0,
         created_at       DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -46669,7 +46670,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.275',
+            'version'     => '1.5.276',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46677,7 +46678,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.275',
+            'version'     => '1.5.276',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46685,7 +46686,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.275',
+            'version'     => '1.5.276',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46693,7 +46694,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.275',
+            'version'     => '1.5.276',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46701,7 +46702,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.275',
+            'version'     => '1.5.276',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -152524,7 +152525,9 @@ function sp_qn_render_list_page(): void {
     $statuses = sp_qn_statuses();
     $base     = admin_url( 'admin.php?page=sp-qn' );
     $current_folder = null;
+    $folder_names   = [];
     foreach ( $folders as $f ) {
+        $folder_names[ (int) $f->id ] = $f->name;
         if ( (int) $f->id === $folder ) {
             $current_folder = $f;
         }
@@ -152545,8 +152548,7 @@ function sp_qn_render_list_page(): void {
         <?php endif; ?>
 
         <div class="sp-qn-start">
-            <a class="button button-primary button-hero" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-qn-settings' . ( $folder ? '&folder=' . $folder : '' ) ) ); ?>"><?php esc_html_e( 'Start new', 'societypress' ); ?></a>
-            <a class="button button-hero" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-qn-settings&then=paste' . ( $folder ? '&folder=' . $folder : '' ) ) ); ?>"><?php esc_html_e( 'Paste in questions', 'societypress' ); ?></a>
+            <a class="button button-primary button-hero" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-qn-settings' . ( $folder ? '&folder=' . $folder : '' ) ) ); ?>"><?php esc_html_e( 'Start now', 'societypress' ); ?></a>
         </div>
 
         <div class="sp-qn-layout">
@@ -152650,7 +152652,15 @@ function sp_qn_render_list_page(): void {
                 <?php if ( ! $rows ) : ?>
                     <?php if ( ! $applications ) : ?>
                     <div class="sp-qn-empty">
-                        <p><?php echo $total ? esc_html__( 'Nothing matches. Try a different search or filter.', 'societypress' ) : esc_html__( 'Nothing here yet. Press "Start new" to make your first form or survey.', 'societypress' ); ?></p>
+                        <p><?php
+                            if ( ! $total ) {
+                                esc_html_e( 'Nothing here yet. Press "Start now" to make your first form or survey.', 'societypress' );
+                            } elseif ( $current_folder && ! (int) $current_folder->n ) {
+                                esc_html_e( 'This folder is empty. To put something in it, click "Everything" on the left, then press "Move to folder" beside a form or survey.', 'societypress' );
+                            } else {
+                                esc_html_e( 'Nothing matches. Try a different search or filter.', 'societypress' );
+                            }
+                        ?></p>
                     </div>
                     <?php endif; ?>
                 <?php else : ?>
@@ -152673,6 +152683,10 @@ function sp_qn_render_list_page(): void {
                                     /* translators: %s: date */
                                     printf( esc_html__( 'Changed %s', 'societypress' ), esc_html( date_i18n( get_option( 'date_format' ), strtotime( $r->updated_at ) ) ) );
                                     ?>
+                                    <?php if ( isset( $folder_names[ (int) $r->folder_id ] ) ) : ?>
+                                        <span class="dashicons dashicons-category" aria-hidden="true"></span>
+                                        <?php echo esc_html( $folder_names[ (int) $r->folder_id ] ); ?>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                             <?php $n_row = sp_qn_answer_count( (int) $r->id ); ?>
@@ -152682,6 +152696,23 @@ function sp_qn_render_list_page(): void {
                                 <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=sp-qn-send&id=' . (int) $r->id ) ); ?>"><?php esc_html_e( 'Open & Send', 'societypress' ); ?></a>
                             <?php else : ?>
                                 <a class="button" href="<?php echo esc_url( $edit ); ?>"><?php esc_html_e( 'Edit', 'societypress' ); ?></a>
+                            <?php endif; ?>
+                            <?php if ( $folders ) : ?>
+                            <details class="sp-qn-menu">
+                                <summary class="button"><?php esc_html_e( 'Move to folder', 'societypress' ); ?></summary>
+                                <div class="sp-qn-menu-panel">
+                                    <div class="sp-qn-menu-move">
+                                        <label for="sp-qn-move-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Move to folder', 'societypress' ); ?></label>
+                                        <select id="sp-qn-move-<?php echo (int) $r->id; ?>" form="sp-qn-move-form-<?php echo (int) $r->id; ?>" name="folder_id">
+                                            <option value="0"><?php esc_html_e( '— No folder —', 'societypress' ); ?></option>
+                                            <?php foreach ( $folders as $f ) : ?>
+                                                <option value="<?php echo (int) $f->id; ?>" <?php selected( (int) $r->folder_id, (int) $f->id ); ?>><?php echo esc_html( $f->name ); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="submit" class="button button-small" form="sp-qn-move-form-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Move', 'societypress' ); ?></button>
+                                    </div>
+                                </div>
+                            </details>
                             <?php endif; ?>
                             <details class="sp-qn-menu">
                                 <summary aria-label="<?php esc_attr_e( 'More actions', 'societypress' ); ?>"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span></summary>
@@ -152693,16 +152724,6 @@ function sp_qn_render_list_page(): void {
                                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-qn-results&id=' . (int) $r->id ) ); ?>"><?php esc_html_e( 'See results', 'societypress' ); ?></a>
                                     <a href="<?php echo esc_url( $set . '#sp-qn-audience' ); ?>"><?php esc_html_e( 'Who can answer', 'societypress' ); ?></a>
                                     <a href="<?php echo esc_url( $set . '#sp-qn-notify' ); ?>"><?php esc_html_e( 'Notifications', 'societypress' ); ?></a>
-                                    <div class="sp-qn-menu-move">
-                                        <label for="sp-qn-move-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Move to folder', 'societypress' ); ?></label>
-                                        <select id="sp-qn-move-<?php echo (int) $r->id; ?>" form="sp-qn-move-form-<?php echo (int) $r->id; ?>" name="folder_id">
-                                            <option value="0"><?php esc_html_e( '— No folder —', 'societypress' ); ?></option>
-                                            <?php foreach ( $folders as $f ) : ?>
-                                                <option value="<?php echo (int) $f->id; ?>" <?php selected( (int) $r->folder_id, (int) $f->id ); ?>><?php echo esc_html( $f->name ); ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <button type="submit" class="button button-small" form="sp-qn-move-form-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Move', 'societypress' ); ?></button>
-                                    </div>
                                     <button type="submit" class="button-link" form="sp-qn-copy-form-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Make a copy', 'societypress' ); ?></button>
                                     <button type="submit" class="button-link sp-qn-danger" form="sp-qn-delete-form-<?php echo (int) $r->id; ?>"><?php esc_html_e( 'Delete', 'societypress' ); ?></button>
                                 </div>
@@ -152918,7 +152939,51 @@ function sp_qn_render_header( object $item, string $current ): void {
 }
 
 /**
- * Settings screen. With no id it is the "Start new" screen.
+ * How to lay out questions for pasting. Shown on the "Start now" screen, so
+ * people can get a list ready first, and again in the paste window itself.
+ * It describes parsePaste() in the editor script: change them together.
+ */
+function sp_qn_render_paste_guide(): void {
+    ?>
+    <details class="sp-qn-guide">
+        <summary><?php esc_html_e( 'How to format your questions', 'societypress' ); ?></summary>
+
+        <h3><?php esc_html_e( 'The rules', 'societypress' ); ?></h3>
+        <ol>
+            <li><?php esc_html_e( 'Put the question on one line. A long question is fine, but don\'t press Enter in the middle of it.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'Put each answer choice on its own line, right under the question. Don\'t leave a blank line between the question and its choices.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'Leave one blank line before the next question.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'If people should write their own answer, type the question by itself with nothing under it.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'Leave out numbers, letters and bullets, such as "1." or "a)". They would show up as part of your wording. Questions are numbered for you.', 'societypress' ); ?></li>
+        </ol>
+
+        <h3><?php esc_html_e( 'Example', 'societypress' ); ?></h3>
+        <pre class="sp-qn-guide-example"><?php echo esc_html( __( "How did you hear about our society?\nA friend or relative\nFacebook\nThe library\n\nWould you come to an evening meeting?\nYes\nNo\nMaybe\n\nWhich surnames are you researching?", 'societypress' ) ); ?></pre>
+        <p><?php esc_html_e( 'That makes three questions. People pick one answer for the first two, and type their own for the third.', 'societypress' ); ?></p>
+
+        <h3><?php esc_html_e( 'What you get', 'societypress' ); ?></h3>
+        <ul>
+            <li><?php esc_html_e( 'A question with choices under it becomes Multiple choice: people pick one answer.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'A question by itself becomes Short answer: one line to type in.', 'societypress' ); ?></li>
+        </ul>
+
+        <h3><?php esc_html_e( 'After you paste', 'societypress' ); ?></h3>
+        <ol>
+            <li><?php esc_html_e( 'Check the preview beside the box. If a choice shows up as its own question, take out the blank line above it.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'Press "Add these questions". They go after any questions you already have.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'To change a question, click it. The menu beside the question changes the kind of answer. Choose Checkboxes to let people tick several, Drop down menu for a long list, or Comment box for a long written answer. Your choices stay when you switch to Checkboxes or Drop down menu.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'While a question is open, tick "Required" if everyone must answer it. For an "Other" answer with a box to type in, tick that option instead of pasting "Other" as a choice.', 'societypress' ); ?></li>
+            <li><?php esc_html_e( 'Press Save at the top of the page.', 'societypress' ); ?></li>
+        </ol>
+
+        <h3><?php esc_html_e( 'Copying from Word or an email', 'societypress' ); ?></h3>
+        <p><?php esc_html_e( 'Only the words come across, not bold, colors or pictures. Word often adds automatic numbers or bullets, so look for them in the box and delete them. Star ratings, grids, dates and file uploads can\'t be pasted. Add those with "Add a question".', 'societypress' ); ?></p>
+    </details>
+    <?php
+}
+
+/**
+ * Settings screen. With no id it is the "Start now" screen.
  */
 function sp_qn_render_settings_page(): void {
     if ( ! sp_qn_can_manage() ) {
@@ -152966,7 +153031,6 @@ function sp_qn_render_settings_page(): void {
             <input type="hidden" name="id" value="<?php echo (int) $id; ?>">
             <?php if ( $is_new ) : ?>
                 <input type="hidden" name="is_new" value="1">
-                <input type="hidden" name="then" value="<?php echo esc_attr( sanitize_key( $_GET['then'] ?? $val( 'then' ) ) ); ?>">
 
                 <fieldset class="sp-qn-card">
                     <legend><?php esc_html_e( 'What are you making?', 'societypress' ); ?></legend>
@@ -153071,9 +153135,21 @@ function sp_qn_render_settings_page(): void {
             </div>
             <?php endif; ?>
 
+            <?php if ( $is_new ) : ?>
+            <div class="sp-qn-card">
+                <p><strong><?php esc_html_e( 'Now add your questions', 'societypress' ); ?></strong></p>
+                <p><?php esc_html_e( 'Write them one at a time, or paste in a list you already have. You can do both.', 'societypress' ); ?></p>
+                <p class="sp-qn-next">
+                    <button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Create and add questions', 'societypress' ); ?></button>
+                    <button type="submit" class="button button-hero" name="then" value="paste"><?php esc_html_e( 'Paste in questions', 'societypress' ); ?></button>
+                </p>
+                <?php sp_qn_render_paste_guide(); ?>
+            </div>
+            <?php else : ?>
             <p class="submit">
-                <button type="submit" class="button button-primary button-hero"><?php echo $is_new ? esc_html__( 'Create and add questions', 'societypress' ) : esc_html__( 'Save settings', 'societypress' ); ?></button>
+                <button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Save settings', 'societypress' ); ?></button>
             </p>
+            <?php endif; ?>
         </form>
     </div>
     <script>
@@ -153265,6 +153341,7 @@ function sp_qn_render_editor_page(): void {
             <button type="button" class="button button-primary" id="sp-qn-save-btn"><?php esc_html_e( 'Save', 'societypress' ); ?></button>
         </div>
         <div class="sp-qn-canvas" id="sp-qn-canvas"></div>
+        <template id="sp-qn-paste-guide"><?php sp_qn_render_paste_guide(); ?></template>
         <script type="application/json" id="sp-qn-boot"><?php echo wp_json_encode( $boot, JSON_HEX_TAG | JSON_HEX_AMP ); ?></script>
     </div>
     <?php
@@ -153790,6 +153867,7 @@ function sp_qn_editor_script(): void {
                 el( 'button', { type: 'button', 'class': 'button-link sp-qn-paste-x', 'aria-label': T.cancel, title: T.cancel, onclick: close }, [ icon( 'dashicons-no-alt' ) ] ),
                 el( 'h2', { text: T.pasteTitle } ),
                 el( 'p', { 'class': 'description', text: T.pasteHelp } ),
+                document.getElementById( 'sp-qn-paste-guide' ).content.firstElementChild.cloneNode( true ),
                 el( 'div', { 'class': 'sp-qn-paste-cols' }, [ ta, out ] ),
                 el( 'p', {}, [
                     el( 'button', { type: 'button', 'class': 'button button-primary', text: T.pasteAdd, onclick: function () {
@@ -153859,7 +153937,7 @@ function sp_qn_editor_script(): void {
                 page.appendChild( el( 'p', { 'class': 'sp-qn-page-tools' }, [
                     el( 'button', { type: 'button', 'class': 'button', onclick: function () { state.sections.push( { id: 0, title: '', description: '', questions: [] } ); mark(); render(); } }, [ icon( 'dashicons-plus-alt2' ), ' ' + T.addSection ] ),
                     ' ',
-                    el( 'button', { type: 'button', 'class': 'button-link', text: T.paste, onclick: function () { pasteOpen = true; pendingFocus = 'paste'; render(); } } )
+                    el( 'button', { type: 'button', 'class': 'button', text: T.paste, onclick: function () { pasteOpen = true; pendingFocus = 'paste'; render(); } } )
                 ] ) );
                 if ( pasteOpen ) { page.appendChild( pastePanel() ); }
             }
@@ -153935,6 +154013,7 @@ function sp_qn_editor_script(): void {
 function sp_qn_admin_styles(): void {
     ?>
     <style id="sp-qn-css">
+    .sp-qn [hidden] { display: none !important; }
     .sp-qn .sp-qn-start { display: flex; gap: 12px; margin: 16px 0 24px; flex-wrap: wrap; }
     .sp-qn-layout { display: grid; grid-template-columns: 220px 1fr; gap: 24px; align-items: start; }
     .sp-qn-folders a { display: block; padding: 8px 10px; border-left: 3px solid transparent; text-decoration: none; color: #1d2327; }
@@ -153963,7 +154042,8 @@ function sp_qn_admin_styles(): void {
     .sp-qn-menu-panel > strong { display: block; padding: 6px 16px 10px; border-bottom: 1px solid #f0f0f1; }
     .sp-qn-menu-panel > a, .sp-qn-menu-panel > .button-link { display: block; width: 100%; text-align: left; padding: 9px 16px; text-decoration: none; }
     .sp-qn-menu-panel > a:hover, .sp-qn-menu-panel > .button-link:hover { background: #f0f6fc; }
-    .sp-qn-menu-move { padding: 8px 16px; border-top: 1px solid #f0f0f1; border-bottom: 1px solid #f0f0f1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .sp-qn-menu summary.button { padding: 0 10px; }
+    .sp-qn-menu-move { padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .sp-qn-menu-move label { width: 100%; }
     .sp-qn-danger, .sp-qn-danger:hover { color: #b32d2e !important; }
     .sp-qn-bulkbar { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 12px 16px; margin-top: 12px; box-shadow: 0 -4px 12px rgba(0,0,0,.06); }
@@ -154058,6 +154138,13 @@ function sp_qn_admin_styles(): void {
     .sp-qn-paste-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     .sp-qn-overlay { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
     .sp-qn-overlay .sp-qn-paste { position: relative; width: min(1000px, 100%); max-height: 90vh; overflow-y: auto; margin: 0; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+    .sp-qn-next { display: flex; gap: 12px; flex-wrap: wrap; }
+    .sp-qn-guide { margin: 14px 0; }
+    .sp-qn-guide summary { cursor: pointer; color: #2271b1; font-weight: 600; }
+    .sp-qn-guide h3 { font-size: 14px; margin: 16px 0 6px; }
+    .sp-qn-guide ul { list-style: disc; }
+    .sp-qn-guide ul, .sp-qn-guide ol { margin-left: 22px; }
+    .sp-qn-guide-example { background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 4px; padding: 12px; white-space: pre-wrap; }
     .sp-qn-paste-x { position: absolute; top: 12px; right: 12px; }
     .sp-qn-typemore button { justify-content: center; color: #2271b1; border-top: 1px solid #f0f0f1 !important; }
     .sp-qn-paste-preview { border-left: 1px solid #dcdcde; padding-left: 16px; max-height: 360px; overflow-y: auto; }
@@ -154495,6 +154582,38 @@ function sp_qn_answer_text( string $type, $a ): string {
 }
 
 /**
+ * Where a reply to one set of answers goes, or '' when there is nowhere to
+ * send it. An address typed into the form wins over the one on the person's
+ * account, because it is the one they asked to be written to at.
+ *
+ * WHY never on an anonymous survey, whatever was typed: offering a reply
+ * would show whose answers these are.
+ */
+function sp_qn_reply_address( object $item, array $answers, int $uid ): string {
+    if ( 'survey' === $item->kind && (int) $item->anonymous ) {
+        return '';
+    }
+    $typed = '';
+    foreach ( $answers as $a ) {
+        $type  = $a['type'] ?? '';
+        $value = $a['answer'] ?? '';
+        if ( 'contact' === $type && is_array( $value ) && is_email( trim( (string) ( $value['email'] ?? '' ) ) ) ) {
+            return sanitize_email( trim( $value['email'] ) );
+        }
+        // A one-line question counts only when it asked for an email, so an
+        // address given for some other reason isn't mistaken for the sender's.
+        if ( '' === $typed && 'short_answer' === $type && is_string( $value ) && is_email( trim( $value ) ) && preg_match( '/e-?mail/i', (string) ( $a['prompt'] ?? '' ) ) ) {
+            $typed = sanitize_email( trim( $value ) );
+        }
+    }
+    if ( '' !== $typed ) {
+        return $typed;
+    }
+    $user = $uid ? get_userdata( $uid ) : null;
+    return $user ? (string) sp_real_email( $user->user_email ) : '';
+}
+
+/**
  * Email the people listed under "Email me when someone answers".
  */
 function sp_qn_notify( object $item, array $answers, int $uid ): void {
@@ -154540,8 +154659,9 @@ function sp_qn_notify( object $item, array $answers, int $uid ): void {
         /* translators: %s: form or survey title */
         : sprintf( __( 'New answer: %s', 'societypress' ), $item->title );
     $headers = [];
-    if ( $who && ! empty( $who->user_email ) && 'form' === $item->kind ) {
-        $headers[] = 'Reply-To: ' . $who->display_name . ' <' . $who->user_email . '>';
+    $reply_to = sp_qn_reply_address( $item, $answers, $uid );
+    if ( '' !== $reply_to ) {
+        $headers[] = 'Reply-To: ' . $reply_to;
     }
     add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
     foreach ( $to as $addr ) {
@@ -155346,12 +155466,12 @@ function sp_qn_render_send_page(): void {
 /**
  * Every set of answers for a form or survey, newest first, decoded.
  *
- * @return array[] Each: id, user_id, created_at, answers (question id => answer).
+ * @return array[] Each: id, user_id, created_at, answers (question id => answer), replies.
  */
 function sp_qn_responses( int $item_id ): array {
     global $wpdb;
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT id, user_id, answers, created_at FROM {$wpdb->prefix}sp_qn_responses WHERE item_id = %d ORDER BY created_at DESC, id DESC", $item_id
+        "SELECT id, user_id, answers, replies, created_at FROM {$wpdb->prefix}sp_qn_responses WHERE item_id = %d ORDER BY created_at DESC, id DESC", $item_id
     ) );
     $out = [];
     foreach ( (array) $rows as $r ) {
@@ -155359,7 +155479,7 @@ function sp_qn_responses( int $item_id ): array {
         foreach ( (array) json_decode( (string) $r->answers, true ) as $a ) {
             $by[ (int) ( $a['id'] ?? 0 ) ] = $a;
         }
-        $out[] = [ 'id' => (int) $r->id, 'user_id' => (int) $r->user_id, 'created_at' => $r->created_at, 'answers' => $by ];
+        $out[] = [ 'id' => (int) $r->id, 'user_id' => (int) $r->user_id, 'created_at' => $r->created_at, 'answers' => $by, 'replies' => (array) json_decode( (string) $r->replies, true ) ];
     }
     return $out;
 }
@@ -155691,6 +155811,17 @@ function sp_qn_handle_results_load(): void {
         wp_safe_redirect( admin_url( 'admin.php?page=sp-qn-results&tab=each&id=' . (int) $item->id . '&deleted=1' ) );
         exit;
     }
+    if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) && isset( $_POST['sp_qn_reply'] ) ) {
+        check_admin_referer( 'sp_qn_results' );
+        $rid   = absint( $_POST['sp_qn_reply'] );
+        $error = sp_qn_send_reply( $item, $rid, sanitize_textarea_field( wp_unslash( $_POST['reply_text'] ?? '' ) ) );
+        if ( '' === $error ) {
+            wp_safe_redirect( admin_url( 'admin.php?page=sp-qn-results&tab=each&id=' . (int) $item->id . '&replied=1#sp-qn-r-' . $rid ) );
+            exit;
+        }
+        sp_screen_post_error( $error );
+        return;
+    }
     if ( isset( $_GET['csv'] ) ) {
         check_admin_referer( 'sp_qn_csv_' . (int) $item->id );
         sp_qn_send_csv( $item );
@@ -155698,6 +155829,42 @@ function sp_qn_handle_results_load(): void {
     if ( isset( $_GET['print'] ) ) {
         sp_qn_print_page( $item );
     }
+}
+
+/**
+ * Email one person back about their answers and keep a record of it, so two
+ * volunteers don't both reply. Returns '' on success, or what went wrong.
+ */
+function sp_qn_send_reply( object $item, int $response_id, string $text ): string {
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_qn_responses';
+    $row   = $wpdb->get_row( $wpdb->prepare( "SELECT user_id, answers, replies FROM {$table} WHERE id = %d AND item_id = %d", $response_id, (int) $item->id ) );
+    if ( ! $row ) {
+        return __( 'Those answers are no longer there, so nothing was sent.', 'societypress' );
+    }
+    if ( '' === trim( $text ) ) {
+        return __( 'Please type your reply first.', 'societypress' );
+    }
+    // Worked out again here, never taken from the page, so a reply only ever
+    // goes to the person who sent the answers.
+    $to = sp_qn_reply_address( $item, (array) json_decode( (string) $row->answers, true ), (int) $row->user_id );
+    if ( '' === $to ) {
+        return __( 'There is no email address to reply to.', 'societypress' );
+    }
+    $me      = wp_get_current_user();
+    $mine    = (string) sp_real_email( $me->user_email );
+    $headers = '' !== $mine ? [ 'Reply-To: ' . $mine ] : [];
+    add_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+    /* translators: %s: form or survey title */
+    $sent = wp_mail( $to, sprintf( __( 'Re: %s', 'societypress' ), $item->title ), sp_build_email_html( $item->title, wpautop( esc_html( $text ) ) ), $headers );
+    remove_filter( 'wp_mail_content_type', 'sp_email_content_type_html' );
+    if ( ! $sent ) {
+        return __( 'The email could not be sent. Your reply is still in the box, so you can try again.', 'societypress' );
+    }
+    $replies   = (array) json_decode( (string) $row->replies, true );
+    $replies[] = [ 'at' => current_time( 'mysql' ), 'by' => $me->display_name, 'to' => $to, 'text' => $text ];
+    $wpdb->update( $table, [ 'replies' => wp_json_encode( $replies ) ], [ 'id' => $response_id ] );
+    return '';
 }
 
 /**
@@ -155821,6 +155988,11 @@ function sp_qn_results_styles(): void {
     .sp-qn-r-each dt { font-weight: 600; margin-top: 8px; }
     .sp-qn-r-each dd { margin: 2px 0 0; white-space: pre-wrap; }
     .sp-qn-r-eachhead { display: flex; justify-content: space-between; gap: 10px; align-items: center; color: #50575e; }
+    .sp-qn-r-reply, .sp-qn-r-replied { margin-top: 14px; }
+    .sp-qn-r-reply summary { list-style: none; }
+    .sp-qn-r-reply summary::-webkit-details-marker { display: none; }
+    .sp-qn-r-replied { border-left: 3px solid #68de7c; padding: 4px 0 4px 12px; }
+    .sp-qn-r-replytext { white-space: pre-wrap; margin-top: 4px; }
     </style>
     <?php
 }
@@ -155840,6 +156012,8 @@ function sp_qn_render_results_page(): void {
     $questions = sp_qn_answerable( (int) $item->id );
     $possible  = sp_qn_possible_count( $item );
     $anon      = 'survey' === $item->kind && (int) $item->anonymous;
+    $reply_error = sp_screen_post_error();
+    $my_email    = (string) sp_real_email( wp_get_current_user()->user_email );
     // Opening the results counts as reading the messages, for the dashboard.
     $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->prefix . 'sp_qn_responses', [ 'is_read' => 1 ], [ 'item_id' => (int) $item->id, 'is_read' => 0 ] );
     $tab       = in_array( $_GET['tab'] ?? '', [ 'compare', 'each' ], true ) ? $_GET['tab'] : 'summary';
@@ -155852,6 +156026,11 @@ function sp_qn_render_results_page(): void {
         <?php sp_qn_render_header( $item, 'results' ); ?>
         <?php if ( isset( $_GET['deleted'] ) ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'That set of answers was deleted.', 'societypress' ); ?></p></div>
+        <?php elseif ( isset( $_GET['replied'] ) && '' === $reply_error ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Your reply was sent.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+        <?php if ( '' !== $reply_error ) : ?>
+            <div class="notice notice-error"><p><?php echo esc_html( $reply_error ); ?></p></div>
         <?php endif; ?>
 
         <div class="sp-qn-r-top">
@@ -155912,7 +156091,7 @@ function sp_qn_render_results_page(): void {
             <?php endif; ?>
         <?php else : ?>
             <?php foreach ( $responses as $n => $r ) : $u = ( ! $anon && $r['user_id'] ) ? get_userdata( $r['user_id'] ) : null; ?>
-                <div class="sp-qn-r-each">
+                <div class="sp-qn-r-each" id="sp-qn-r-<?php echo (int) $r['id']; ?>">
                     <div class="sp-qn-r-eachhead">
                         <span><strong>#<?php echo (int) ( count( $responses ) - $n ); ?></strong>
                             <?php echo esc_html( $u ? $u->display_name . ' · ' : ( $anon ? '' : __( 'Not logged in', 'societypress' ) . ' · ' ) ); ?>
@@ -155928,6 +156107,36 @@ function sp_qn_render_results_page(): void {
                             <dd><?php if ( 'file_upload' === $q['type'] && $a ) : ?><a href="<?php echo esc_url( (string) $a ); ?>" target="_blank" rel="noopener"><?php echo esc_html( wp_basename( (string) $a ) ); ?></a><?php else : echo esc_html( sp_qn_answer_text( $q['type'], $a ) ); endif; ?></dd>
                         <?php endforeach; ?>
                     </dl>
+                    <?php foreach ( $r['replies'] as $re ) : ?>
+                        <div class="sp-qn-r-replied">
+                            <strong><?php
+                                /* translators: 1: volunteer's name, 2: date and time, 3: email address */
+                                printf( esc_html__( 'Replied: %1$s, %2$s, to %3$s', 'societypress' ), esc_html( $re['by'] ), esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $re['at'] ) ) ), esc_html( $re['to'] ) );
+                            ?></strong>
+                            <div class="sp-qn-r-replytext"><?php echo esc_html( $re['text'] ); ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php
+                    $to     = sp_qn_reply_address( $item, $r['answers'], $r['user_id'] );
+                    $failed = '' !== $reply_error && absint( $_POST['sp_qn_reply'] ?? 0 ) === $r['id'];
+                    ?>
+                    <?php if ( '' !== $to ) : ?>
+                        <details class="sp-qn-r-reply" <?php echo $failed ? 'open' : ''; ?>>
+                            <summary class="button"><?php echo $r['replies'] ? esc_html__( 'Reply again', 'societypress' ) : esc_html__( 'Reply', 'societypress' ); ?></summary>
+                            <form method="post">
+                                <?php wp_nonce_field( 'sp_qn_results' ); ?>
+                                <p><?php /* translators: %s: email address */ printf( esc_html__( 'To: %s', 'societypress' ), '<strong>' . esc_html( $to ) . '</strong>' ); ?></p>
+                                <label class="screen-reader-text" for="sp-qn-reply-<?php echo (int) $r['id']; ?>"><?php esc_html_e( 'Your reply', 'societypress' ); ?></label>
+                                <textarea id="sp-qn-reply-<?php echo (int) $r['id']; ?>" name="reply_text" class="large-text" rows="6" required placeholder="<?php esc_attr_e( 'Type your reply', 'societypress' ); ?>"><?php echo $failed ? esc_textarea( sanitize_textarea_field( wp_unslash( $_POST['reply_text'] ?? '' ) ) ) : ''; ?></textarea>
+                                <?php if ( '' !== $my_email ) : ?>
+                                    <p class="description"><?php /* translators: %s: the volunteer's own email address */ printf( esc_html__( 'If they write back, it goes to you at %s.', 'societypress' ), esc_html( $my_email ) ); ?></p>
+                                <?php endif; ?>
+                                <p><button type="submit" class="button button-primary" name="sp_qn_reply" value="<?php echo (int) $r['id']; ?>"><?php esc_html_e( 'Send reply', 'societypress' ); ?></button></p>
+                            </form>
+                        </details>
+                    <?php elseif ( ! $anon ) : ?>
+                        <p class="description"><?php esc_html_e( 'No email address to reply to. To get one next time, add a "Contact details" question.', 'societypress' ); ?></p>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         <?php endif; ?>
@@ -156028,13 +156237,16 @@ function sp_privacy_export_form_data( string $email_address, int $page = 1 ): ar
     if ( $user ) {
         global $wpdb;
         $rows = $wpdb->get_results( $wpdb->prepare(
-            "SELECT r.id, r.answers, r.created_at, i.title FROM {$wpdb->prefix}sp_qn_responses r JOIN {$wpdb->prefix}sp_qn_items i ON i.id = r.item_id WHERE r.user_id = %d",
+            "SELECT r.id, r.answers, r.replies, r.created_at, i.title FROM {$wpdb->prefix}sp_qn_responses r JOIN {$wpdb->prefix}sp_qn_items i ON i.id = r.item_id WHERE r.user_id = %d",
             $user->ID
         ) );
         foreach ( (array) $rows as $r ) {
             $fields = [ [ 'name' => __( 'Form or survey', 'societypress' ), 'value' => $r->title ], [ 'name' => __( 'Answered', 'societypress' ), 'value' => $r->created_at ] ];
             foreach ( (array) json_decode( (string) $r->answers, true ) as $a ) {
                 $fields[] = [ 'name' => (string) ( $a['prompt'] ?? '' ), 'value' => sp_qn_answer_text( (string) ( $a['type'] ?? '' ), $a['answer'] ?? null ) ];
+            }
+            foreach ( (array) json_decode( (string) $r->replies, true ) as $re ) {
+                $fields[] = [ 'name' => __( 'Our reply', 'societypress' ), 'value' => ( $re['at'] ?? '' ) . ' ' . ( $re['text'] ?? '' ) ];
             }
             $data[] = [ 'group_id' => 'sp-form-answers', 'group_label' => __( 'Form and survey answers', 'societypress' ), 'item_id' => 'sp-qn-response-' . (int) $r->id, 'data' => $fields ];
         }

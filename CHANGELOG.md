@@ -20,6 +20,18 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.276] — 2026-12-28
+
+### Added
+- **Reply to a form or survey from its Results.** Under "One at a time", press Reply beside someone's answers, type your message and send it. Their answers then show who replied, when and what was said. Anonymous surveys never offer a reply.
+
+### Changed
+- **Forms & Surveys starts with one button, Start now.** The next page lets you write questions one at a time or paste in a list, with full instructions on how to lay the list out. The same instructions open in the paste window.
+- **Every form and survey has a Move to folder button** once you've made a folder, and shows which folder it's in. An empty folder now tells you how to fill it.
+
+### Fixed
+- Pressing Reply in a "someone answered" email now reaches a visitor who typed their email address into the form. Before, it went to the website's own address.
+
 ## [1.5.275] — 2026-12-28
 
 ### Added

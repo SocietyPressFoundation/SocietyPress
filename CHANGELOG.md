@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.279] — 2026-12-28
+
+### Fixed
+- Opening a Custom HTML box on the Footer & Sidebar screen now shows its contents right away, with the line numbers beside the text. The box used to open blank until you clicked in it, and the text then covered the line numbers.
+
 ## [1.5.278] — 2026-12-28
 
 ### Fixed

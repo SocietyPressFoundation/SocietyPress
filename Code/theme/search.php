@@ -50,7 +50,8 @@ get_header();
                     <?php if ( has_post_thumbnail() ) : ?>
                     <div class="post-thumbnail">
                         <a href="<?php the_permalink(); ?>">
-                            <?php the_post_thumbnail( 'large' ); ?>
+                            <?php // The title stands in when the picture has no description, so the link has a name.
+                            the_post_thumbnail( 'large', trim( (string) get_post_meta( get_post_thumbnail_id(), '_wp_attachment_image_alt', true ) ) === '' ? [ 'alt' => get_the_title() ] : [] ); ?>
                         </a>
                     </div>
                     <?php endif; ?>

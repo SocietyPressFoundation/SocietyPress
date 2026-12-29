@@ -4,7 +4,7 @@ Theme URI: https://societypress.net
 Author: SocietyPress Contributors
 Author URI: https://societypress.net
 Description: The official theme for societypress.net — the home of SocietyPress, a free, open-source WordPress platform for genealogical society administrators.
-Version: 1.1.58
+Version: 1.1.59
 License: GNU General Public License v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: getsocietypress
@@ -1024,14 +1024,15 @@ body {
 .feature-card__link {
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
-    color: var(--color-accent);
+    /* Navy, not gold: the accent is only 2.63:1 on a white card. */
+    color: var(--color-primary);
     display: inline-flex;
     align-items: center;
     gap: var(--spacing-xs);
 }
 
 .feature-card__link:hover {
-    color: var(--color-primary);
+    text-decoration: underline;
 }
 
 

@@ -375,16 +375,13 @@
             overflow-wrap: anywhere;
             transition: opacity 0.15s;
         }
-        /* Themes recolor hovered links, which put dark text on the dark label. */
-        .sp-calendar-grid .sp-cal-event:hover,
-        .sp-calendar-grid .sp-cal-event:focus { color: #fff; }
         .sp-cal-event:hover .sp-cal-event-title { text-decoration: underline; }
         /* Notice-only events: italic and no pointer to signal "informational".
            Never faded, which made the white text too faint to read. */
         .sp-cal-event--notice { font-style: italic; cursor: default; }
         .sp-cal-event--notice:hover .sp-cal-event-title { text-decoration: none; }
         /* External events: subtle dashed border so Harold can distinguish at a glance */
-        .sp-cal-event--external { border: 1px dashed rgba(255,255,255,0.5); }
+        .sp-cal-event--external { border: 1px dashed currentColor; }
         .sp-cal-event-title { font-weight: 500; }
         .sp-cal-event-time {
             font-size: 10px;

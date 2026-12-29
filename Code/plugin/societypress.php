@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.282
+ * Version:     1.5.283
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.282' );
+define( 'SOCIETYPRESS_VERSION', '1.5.283' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -22132,7 +22132,7 @@ function sp_render_news_frontend(): void {
                 ?>
             </p>
             <?php if ( has_post_thumbnail() ) : ?>
-                <a class="sp-news-cover" href="<?php the_permalink(); ?>"><?php the_post_thumbnail( 'medium_large' ); ?></a>
+                <a class="sp-news-cover" href="<?php the_permalink(); ?>"><?php the_post_thumbnail( 'medium_large', sp_linked_thumbnail_attr() ); ?></a>
             <?php endif; ?>
             <?php
             // WHY the whole item and not an excerpt: a society notice is three
@@ -22297,7 +22297,7 @@ function sp_render_builder_widget_latest_news( array $settings ): void {
         ?>
         <article class="sp-latest-news-card">
             <?php if ( has_post_thumbnail() ) : ?>
-                <a href="<?php the_permalink(); ?>" class="sp-latest-news-cover"><?php the_post_thumbnail( 'medium' ); ?></a>
+                <a href="<?php the_permalink(); ?>" class="sp-latest-news-cover"><?php the_post_thumbnail( 'medium', sp_linked_thumbnail_attr() ); ?></a>
             <?php endif; ?>
             <p class="sp-latest-news-date"><?php echo esc_html( get_the_date() ); ?></p>
             <h3 class="sp-latest-news-title"><a href="<?php the_permalink(); ?>"><?php the_title(); ?></a></h3>
@@ -46738,7 +46738,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.282',
+            'version'     => '1.5.283',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46746,7 +46746,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.282',
+            'version'     => '1.5.283',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46754,7 +46754,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.282',
+            'version'     => '1.5.283',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46762,7 +46762,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.282',
+            'version'     => '1.5.283',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46770,7 +46770,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.282',
+            'version'     => '1.5.283',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -47664,6 +47664,39 @@ function sp_color_luminance( string $hex ): float {
     $b = ( $b <= 0.03928 ) ? $b / 12.92 : pow( ( $b + 0.055 ) / 1.055, 2.4 );
 
     return 0.2126 * $r + 0.7152 * $g + 0.0722 * $b;
+}
+
+/**
+ * Image attributes for a featured picture that is itself a link.
+ *
+ * WHY: A linked picture with no alt text is announced as a bare "link". The
+ *      post title stands in when nobody typed a description.
+ */
+function sp_linked_thumbnail_attr(): array {
+    $alt = (string) get_post_meta( (int) get_post_thumbnail_id(), '_wp_attachment_image_alt', true );
+    return '' === trim( $alt ) ? [ 'alt' => get_the_title() ] : [];
+}
+
+/**
+ * Black or white, whichever can be read on the given background color.
+ *
+ * WHY: Societies choose their own event category colors, and white text on a
+ *      pale one is unreadable. White stays the choice wherever it meets the
+ *      WCAG AA ratio of 4.5:1. Below that, pure black always does.
+ *
+ * @param string $background Hex color, 3 or 6 digits.
+ * @return string '#ffffff' or '#000000'.
+ */
+function sp_text_color_on( string $background ): string {
+    $hex = ltrim( trim( $background ), '#' );
+    if ( preg_match( '/^[0-9a-f]{3}$/i', $hex ) ) {
+        $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+    }
+    if ( ! preg_match( '/^[0-9a-f]{6}$/i', $hex ) ) {
+        return '#ffffff';
+    }
+
+    return 1.05 / ( sp_color_luminance( $hex ) + 0.05 ) >= 4.5 ? '#ffffff' : '#000000';
 }
 
 /**
@@ -59709,8 +59742,9 @@ class SP_Events_List_Table extends WP_List_Table {
         }
         // Category name and color are pre-fetched via JOIN in prepare_items()
         return sprintf(
-            '<span class="sp-category-badge" style="background: %s;">%s</span>',
+            '<span class="sp-category-badge" style="background: %s; color: %s;">%s</span>',
             esc_attr( $item->category_color ?: '#2271b1' ),
+            esc_attr( sp_text_color_on( $item->category_color ?: '#2271b1' ) ),
             esc_html( $item->category_name )
         );
     }
@@ -66653,7 +66687,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                                 <?php if ( $detail_url ) : ?>
                                 <a href="<?php echo esc_url( $detail_url ); ?>"
                                    class="sp-cal-event<?php echo $notice_class . $external_class; ?>"
-                                   style="background: <?php echo esc_attr( $color ); ?>;"
+                                   style="background: <?php echo esc_attr( $color ); ?>; color: <?php echo esc_attr( sp_text_color_on( $color ) ); ?>;"
                                    title="<?php echo esc_attr( $ce->title ); ?>"<?php echo $link_target; ?>>
                                     <span class="sp-cal-event-title"><?php echo esc_html( $ce->title ); ?><?php if ( $is_external ) { echo ' <span aria-hidden="true">&#8599;</span><span class="screen-reader-text">' . esc_html__( '(opens in new tab)', 'societypress' ) . '</span>'; } ?></span>
                                     <?php if ( $ce->cal_time ) : ?>
@@ -66662,7 +66696,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                                 </a>
                                 <?php else : ?>
                                 <span class="sp-cal-event<?php echo $notice_class; ?>"
-                                      style="background: <?php echo esc_attr( $color ); ?>;"
+                                      style="background: <?php echo esc_attr( $color ); ?>; color: <?php echo esc_attr( sp_text_color_on( $color ) ); ?>;"
                                       title="<?php echo esc_attr( $ce->title ); ?>">
                                     <span class="sp-cal-event-title"><?php echo esc_html( $ce->title ); ?></span>
                                     <?php if ( $ce->cal_time ) : ?>
@@ -67383,7 +67417,7 @@ function sp_render_events_listing( array $settings ): void {
 
                             <div class="sp-event-badges">
                                 <?php if ( ! empty( $ev->category_name ) ) : ?>
-                                    <span class="sp-event-badge" style="background: <?php echo esc_attr( $ev->category_color ?: '#2271b1' ); ?>;">
+                                    <span class="sp-event-badge" style="background: <?php echo esc_attr( $ev->category_color ?: '#2271b1' ); ?>; color: <?php echo esc_attr( sp_text_color_on( $ev->category_color ?: '#2271b1' ) ); ?>;">
                                         <?php echo esc_html( $ev->category_name ); ?>
                                     </span>
                                 <?php endif; ?>
@@ -67556,7 +67590,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
             <h1 class="sp-event-detail-title"><?php echo esc_html( $event->title ); ?></h1>
 
             <?php if ( ! empty( $event->category_name ) ) : ?>
-                <span class="sp-event-badge" style="background: <?php echo esc_attr( $event->category_color ?: '#2271b1' ); ?>; margin-bottom: 16px; display: inline-block;">
+                <span class="sp-event-badge" style="background: <?php echo esc_attr( $event->category_color ?: '#2271b1' ); ?>; color: <?php echo esc_attr( sp_text_color_on( $event->category_color ?: '#2271b1' ) ); ?>; margin-bottom: 16px; display: inline-block;">
                     <?php echo esc_html( $event->category_name ); ?>
                 </span>
             <?php endif; ?>
@@ -67817,7 +67851,7 @@ function sp_render_event_detail( string $slug, array $settings ): void {
 
             <div class="sp-event-detail-badges">
                 <?php if ( ! empty( $event->category_name ) ) : ?>
-                    <span class="sp-event-badge" style="background: <?php echo esc_attr( $event->category_color ?: '#2271b1' ); ?>;">
+                    <span class="sp-event-badge" style="background: <?php echo esc_attr( $event->category_color ?: '#2271b1' ); ?>; color: <?php echo esc_attr( sp_text_color_on( $event->category_color ?: '#2271b1' ) ); ?>;">
                         <?php echo esc_html( $event->category_name ); ?>
                     </span>
                 <?php endif; ?>
@@ -77697,7 +77731,7 @@ function sp_render_builder_widget_upcoming_events( array $s ): void {
 
             if ( ! empty( $event->category_name ) ) {
                 $color = $event->category_color ?: '#2271b1';
-                echo '<span class="sp-ue-category-badge" style="background:' . esc_attr( $color ) . ';">'
+                echo '<span class="sp-ue-category-badge" style="background:' . esc_attr( $color ) . ';color:' . esc_attr( sp_text_color_on( $color ) ) . ';">'
                      . esc_html( $event->category_name ) . '</span>';
             }
 
@@ -77940,16 +77974,13 @@ function sp_events_calendar_styles(): void {
             overflow-wrap: anywhere;
             transition: opacity 0.15s;
         }
-        /* Themes recolor hovered links, which put dark text on the dark label. */
-        .sp-calendar-grid .sp-cal-event:hover,
-        .sp-calendar-grid .sp-cal-event:focus { color: #fff; }
         .sp-cal-event:hover .sp-cal-event-title { text-decoration: underline; }
         /* Notice-only events: italic and no pointer to signal "informational".
            Never faded, which made the white text too faint to read. */
         .sp-cal-event--notice { font-style: italic; cursor: default; }
         .sp-cal-event--notice:hover .sp-cal-event-title { text-decoration: none; }
         /* External events: subtle dashed border so Harold can distinguish at a glance */
-        .sp-cal-event--external { border: 1px dashed rgba(255,255,255,0.5); }
+        .sp-cal-event--external { border: 1px dashed currentColor; }
         .sp-cal-event-title { font-weight: 500; }
         .sp-cal-event-time {
             font-size: 0.625rem;

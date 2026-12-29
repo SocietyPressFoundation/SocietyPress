@@ -20,6 +20,12 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.283] — 2026-12-29
+
+### Fixed
+- **Event category labels are readable in any color.** If you pick a pale category color, its label now uses black text instead of white. Your colors stay as you set them.
+- Linked pictures on news items now have a name for screen readers. The item's title is used when the picture has no description.
+
 ## [1.5.282] — 2026-12-29
 
 ### Fixed

@@ -16,6 +16,10 @@ get_header();
     <div class="content-area-with-sidebar">
 
         <main id="main-content" class="main-content">
+            <?php // The front page's <h1> is the site name in the header. ?>
+            <?php if ( ! is_front_page() ) : ?>
+                <h1 class="screen-reader-text"><?php echo esc_html( is_home() ? single_post_title( '', false ) : wp_strip_all_tags( get_the_archive_title() ) ); ?></h1>
+            <?php endif; ?>
             <?php if ( have_posts() ) : ?>
 
                 <?php while ( have_posts() ) : the_post(); ?>

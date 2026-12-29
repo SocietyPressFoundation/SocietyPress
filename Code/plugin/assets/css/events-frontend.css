@@ -98,7 +98,7 @@
         /* ================================================================ */
         .sp-events-count {
             margin-bottom: 8px;
-            color: #787c82;
+            color: #646970;
             font-size: 14px;
         }
         .sp-events-list {
@@ -137,7 +137,7 @@
             font-size: 12px;
             font-weight: 600;
             text-transform: uppercase;
-            color: #d63638;
+            color: #b32d2e;
             letter-spacing: 0.5px;
         }
         .sp-event-day {
@@ -148,7 +148,7 @@
         }
         .sp-event-dow {
             font-size: 12px;
-            color: #787c82;
+            color: #646970;
             text-transform: uppercase;
         }
         .sp-event-card-image {
@@ -204,8 +204,8 @@
             border-radius: 4px;
             white-space: nowrap;
         }
-        .sp-badge-postponed { background: #dba617; }
-        .sp-badge-members { background: #787c82; }
+        .sp-badge-postponed { background: #8a6500; }
+        .sp-badge-members { background: #646970; }
         .sp-badge-prereg { background: #b32d2e; }
         .sp-badge-external { background: #2271b1; }
         .sp-event-price {
@@ -213,10 +213,10 @@
             font-weight: 600;
             color: #1d2327;
         }
-        .sp-event-free { color: #00a32a; }
+        .sp-event-free { color: #007017; }
         .sp-event-reg-info {
             font-size: 12px;
-            color: #787c82;
+            color: #646970;
         }
 
         /* ================================================================ */
@@ -305,6 +305,9 @@
             border-radius: 8px;
             overflow: hidden;
         }
+        /* The week rows exist for screen readers only; display:contents keeps
+           the seven-column grid on the parent laying the cells out. */
+        .sp-cal-row { display: contents; }
         .sp-cal-header {
             padding: 10px;
             font-size: 13px;
@@ -381,7 +384,6 @@
         .sp-cal-event-title { font-weight: 500; }
         .sp-cal-event-time {
             font-size: 10px;
-            opacity: 0.85;
             margin-left: 4px;
         }
 

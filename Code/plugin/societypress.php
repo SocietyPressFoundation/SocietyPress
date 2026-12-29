@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.279
+ * Version:     1.5.280
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.279' );
+define( 'SOCIETYPRESS_VERSION', '1.5.280' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46738,7 +46738,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.279',
+            'version'     => '1.5.280',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46746,7 +46746,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.279',
+            'version'     => '1.5.280',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46754,7 +46754,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.279',
+            'version'     => '1.5.280',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46762,7 +46762,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.279',
+            'version'     => '1.5.280',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46770,7 +46770,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.279',
+            'version'     => '1.5.280',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -52071,6 +52071,9 @@ add_filter( 'template_include', function ( $template ) {
         get_header();
 
         echo '<div class="sp-directory-wrap">';
+        // Hidden because this template never showed a title; screen reader
+        // users still need a main heading to land on.
+        echo '<h1 class="screen-reader-text">' . esc_html( get_the_title() ) . '</h1>';
 
         // WHY: The membership directory is always members-only. Non-members
         //      have no business browsing member contact info, phone numbers,
@@ -66215,6 +66218,11 @@ add_filter( 'template_include', function ( $template ) {
             // detail has its own heading and would read oddly under the page
             // intro. Pages with an empty editor are unchanged.
             $sp_evt_page = get_post();
+            // Hidden main heading for screen readers, unless the society
+            // already typed one into the page itself.
+            if ( ! $sp_evt_page || false === stripos( (string) $sp_evt_page->post_content, '<h1' ) ) {
+                echo '<h1 class="screen-reader-text">' . esc_html( get_the_title() ) . '</h1>';
+            }
             if ( $sp_evt_page && '' !== trim( (string) $sp_evt_page->post_content ) ) {
                 echo '<div class="sp-page-template-intro">'
                    . apply_filters( 'the_content', $sp_evt_page->post_content )
@@ -66525,7 +66533,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
         <div class="sp-calendar-nav">
             <a href="<?php echo esc_url( $prev_url ); ?>"
                class="sp-cal-nav-btn"
-               aria-label="<?php /* translators: %s: name of the previous month */ echo esc_attr( sprintf( __( 'Previous month — %s', 'societypress' ), $prev_label ) ); ?>">&laquo; <?php echo esc_html__( 'Prev', 'societypress' ); ?></a>
+               aria-label="<?php /* translators: %s: name of the previous month */ echo esc_attr( sprintf( __( 'Prev month — %s', 'societypress' ), $prev_label ) ); ?>">&laquo; <?php echo esc_html__( 'Prev', 'societypress' ); ?></a>
             <h2 class="sp-cal-month-label"><?php echo esc_html( $month_label ); ?></h2>
             <a href="<?php echo esc_url( $next_url ); ?>"
                class="sp-cal-nav-btn"
@@ -66571,20 +66579,32 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
         </div>
 
         <!-- Calendar Grid -->
-        <div class="sp-calendar-grid" role="grid">
+        <?php
+        // WHY role="table" and not "grid": a grid promises arrow-key movement
+        // between cells, which this read-only month view does not have.
+        ?>
+        <div class="sp-calendar-grid" role="table" aria-label="<?php echo esc_attr( $month_label ); ?>">
             <!-- Day headers -->
+            <div class="sp-cal-row" role="row">
             <?php foreach ( $day_names as $dn ) : ?>
                 <div class="sp-cal-header" role="columnheader"><?php echo esc_html( $dn ); ?></div>
             <?php endforeach; ?>
+            </div>
 
-            <!-- Empty cells before first day -->
+            <!-- Empty cells before first day. Not hidden from screen readers:
+                 dropping them would shift every date under the wrong weekday. -->
+            <div class="sp-cal-row" role="row">
             <?php for ( $i = 0; $i < $first_offset; $i++ ) : ?>
-                <div class="sp-cal-day sp-cal-empty" aria-hidden="true"></div>
+                <div class="sp-cal-day sp-cal-empty" role="cell"></div>
             <?php endfor; ?>
 
-            <!-- Day cells — each gets role="gridcell" and aria-label with the full
-                 date + event count so screen readers announce e.g. "March 15, 2026 — 3 events" -->
+            <!-- Day cells. The full date + event count is hidden text, not an
+                 aria-label, because a label would replace the event links inside. -->
             <?php for ( $d = 1; $d <= $days_in; $d++ ) :
+                // Start a new week row after every seventh cell.
+                if ( $d > 1 && 0 === ( $first_offset + $d - 1 ) % 7 ) {
+                    echo '</div><div class="sp-cal-row" role="row">';
+                }
                 $date_str  = sprintf( '%04d-%02d-%02d', $cal_year, $cal_mon, $d );
                 $is_today  = ( $date_str === $today_str );
                 $has_events = isset( $events_by_day[ $d ] );
@@ -66598,11 +66618,12 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                 $event_count = isset( $events_by_day[ $d ] ) ? count( $events_by_day[ $d ] ) : 0;
                 $aria_label  = $event_count > 0
                     /* translators: 1: date, 2: number of events on that date */
-                    ? sprintf( __( '%1$s — %2$d events', 'societypress' ), $aria_date, $event_count )
+                    ? sprintf( _n( '%1$s — %2$d event', '%1$s — %2$d events', $event_count, 'societypress' ), $aria_date, $event_count )
                     : $aria_date;
             ?>
-                <div class="<?php echo $day_class; ?>" role="gridcell" aria-label="<?php echo esc_attr( $aria_label ); ?>">
-                    <div class="sp-cal-day-num"><?php echo $d; ?></div>
+                <div class="<?php echo $day_class; ?>" role="cell">
+                    <span class="screen-reader-text"><?php echo esc_html( $aria_label ); ?></span>
+                    <div class="sp-cal-day-num" aria-hidden="true"><?php echo $d; ?></div>
                     <?php if ( $has_events ) : ?>
                         <div class="sp-cal-events">
                             <?php foreach ( $events_by_day[ $d ] as $ce ) :
@@ -66666,8 +66687,9 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
             if ( $remainder > 0 ) :
                 for ( $i = 0; $i < ( 7 - $remainder ); $i++ ) :
             ?>
-                <div class="sp-cal-day sp-cal-empty" aria-hidden="true"></div>
+                <div class="sp-cal-day sp-cal-empty" role="cell"></div>
             <?php endfor; endif; ?>
+            </div>
         </div>
 
         <!-- Mobile: expanded day panel (populated by JS on tap) -->
@@ -67127,11 +67149,11 @@ function sp_render_events_listing( array $settings ): void {
                 <!-- Search -->
                 <div class="sp-events-search-wrap">
                     <input type="text" name="sp_search" value="<?php echo esc_attr( $search ); ?>"
-                           placeholder="<?php echo esc_attr__( 'Search events...', 'societypress' ); ?>" class="sp-events-search-input">
+                           placeholder="<?php echo esc_attr__( 'Search events...', 'societypress' ); ?>" aria-label="<?php esc_attr_e( 'Search events', 'societypress' ); ?>" class="sp-events-search-input">
                 </div>
 
                 <!-- Category -->
-                <select name="sp_cat" class="sp-events-filter-select">
+                <select name="sp_cat" class="sp-events-filter-select" aria-label="<?php esc_attr_e( 'Event category', 'societypress' ); ?>">
                     <option value="0"><?php esc_html_e( 'All Categories', 'societypress' ); ?></option>
                     <?php foreach ( $categories as $cat ) : ?>
                         <option value="<?php echo esc_attr( $cat->id ); ?>"
@@ -67142,7 +67164,7 @@ function sp_render_events_listing( array $settings ): void {
                 </select>
 
                 <!-- Timeframe -->
-                <select name="sp_time" class="sp-events-filter-select">
+                <select name="sp_time" class="sp-events-filter-select" aria-label="<?php esc_attr_e( 'Time period', 'societypress' ); ?>">
                     <?php
                     $timeframes = [
                         '30days'   => __( 'Next 30 Days', 'societypress' ),
@@ -77896,6 +77918,9 @@ function sp_events_calendar_styles(): void {
             border-radius: 8px;
             overflow: hidden;
         }
+        /* The week rows exist for screen readers only; display:contents keeps
+           the seven-column grid on the parent laying the cells out. */
+        .sp-cal-row { display: contents; }
         .sp-cal-header {
             padding: 10px;
             font-size: 13px;
@@ -77970,7 +77995,6 @@ function sp_events_calendar_styles(): void {
         .sp-cal-event-title { font-weight: 500; }
         .sp-cal-event-time {
             font-size: 0.625rem;
-            opacity: 0.85;
             margin-left: 4px;
         }
 
@@ -104717,7 +104741,7 @@ add_filter( 'template_include', function ( $template ) {
     }
 
     get_header();
-    echo '<style id="sp-privacy-page-css">.sp-privacy-content-wrap{max-width:var(--sp-content-width,800px);margin:40px auto;padding:0 20px;}</style>';
+    echo '<style id="sp-privacy-page-css">.sp-privacy-content-wrap{max-width:var(--sp-content-width,800px);margin:40px auto;padding:0 20px;}.sp-privacy-content-wrap th,.sp-privacy-content-wrap td{overflow-wrap:anywhere;}</style>';
     echo '<div class="entry-content sp-privacy-content-wrap">';
     echo '<h1 class="entry-title">' . esc_html( get_the_title() ) . '</h1>';
     sp_render_privacy_policy_content();
@@ -115515,6 +115539,8 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
         .sp-records-sort-mobile { display: none; }
         .sp-records-table tbody td { padding: 10px 14px; border-bottom: 1px solid #eee; font-size: 14px; vertical-align: top; }
         .sp-records-table tbody tr:hover { background: #f8f9fa; cursor: pointer; }
+        .sp-record-toggle, .sp-record-toggle:hover, .sp-record-toggle:focus { position: relative; display: inline; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: none; text-align: left; cursor: pointer; }
+        .sp-record-toggle:focus-visible { outline: 2px solid var(--sp-color-primary, #2271b1); outline-offset: 2px; }
         .sp-records-coll-badge { font-size: 0.75rem; color: #666; background: #f0f0f0; padding: 2px 8px; border-radius: 10px; display: inline-block; }
         .sp-records-detail-row td { padding: 0 !important; border-bottom: 2px solid var(--sp-color-accent, #667eea) !important; }
         .sp-records-detail { padding: 20px 24px; background: #fafbfc; animation: spRecDetailSlide 0.25s ease-out; }
@@ -115627,22 +115653,12 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
             $rec_fields = $fields_by_coll[ $rec->collection_id ] ?? [];
             $rec_values = $values_map[ $rec->id ] ?? [];
 
-            // tabindex="0" makes the row focusable by keyboard; role="button" tells screen
-            // readers it's clickable; aria-expanded tracks whether the detail panel is open.
-            // Build an accessible row label from the first non-empty field value so screen
-            // reader users know which record they're about to expand.
-            $row_label_value = '';
-            foreach ( $rec_fields as $rf_label ) {
-                if ( 'photos' !== $rf_label->field_type && ! empty( $rec_values[ $rf_label->id ] ) ) {
-                    $row_label_value = wp_trim_words( (string) $rec_values[ $rf_label->id ], 6 );
-                    break;
-                }
-            }
-            $row_label = $row_label_value
-                /* translators: %s: short record description */
-                ? sprintf( __( 'View record: %s', 'societypress' ), $row_label_value )
-                : __( 'View record', 'societypress' );
-            echo '<tr class="sp-record-row" data-record-id="' . esc_attr( $rec->id ) . '" data-collection-id="' . esc_attr( $rec->collection_id ) . '" tabindex="0" role="button" aria-expanded="false" aria-label="' . esc_attr( $row_label ) . '">';
+            // WHY a real button in one cell and not role="button" on the row: that
+            // role hides the table cells from screen readers, so only the surname
+            // was ever read. Clicking anywhere on the row still works.
+            $toggle_open  = '<button type="button" class="sp-record-toggle" aria-expanded="false"><span class="screen-reader-text">' . esc_html__( 'View record:', 'societypress' ) . ' </span>';
+            $toggle_close = '</button>';
+            echo '<tr class="sp-record-row" data-record-id="' . esc_attr( $rec->id ) . '" data-collection-id="' . esc_attr( $rec->collection_id ) . '">';
 
             if ( $show_coll_column ) {
                 echo '<td data-label="' . esc_attr__( 'Collection', 'societypress' ) . '"><span class="sp-records-coll-badge">' . esc_html( $rec->collection_name ) . '</span></td>';
@@ -115650,8 +115666,11 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
 
             if ( $display_fields ) {
                 foreach ( $display_fields as $df ) {
-                    $val = $rec_values[ $df->id ] ?? '';
-                    echo '<td data-label="' . esc_attr( $df->field_name ) . '">' . esc_html( wp_trim_words( $val, 8 ) ?: '—' ) . '</td>';
+                    $val  = $rec_values[ $df->id ] ?? '';
+                    $cell = esc_html( wp_trim_words( $val, 8 ) ?: '—' );
+                    echo '<td data-label="' . esc_attr( $df->field_name ) . '">' . $toggle_open . $cell . $toggle_close . '</td>';
+                    // Only the first column carries the button.
+                    $toggle_open = $toggle_close = '';
                 }
             } else {
                 // Multi-collection: show first few field values as a summary
@@ -115664,7 +115683,7 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
                         if ( $shown >= 4 ) break;
                     }
                 }
-                echo '<td data-label="' . esc_attr__( 'Summary', 'societypress' ) . '">' . esc_html( implode( ' · ', $summary_parts ) ?: '—' ) . '</td>';
+                echo '<td data-label="' . esc_attr__( 'Summary', 'societypress' ) . '">' . $toggle_open . esc_html( implode( ' · ', $summary_parts ) ?: '—' ) . $toggle_close . '</td>';
             }
 
             echo '</tr>';
@@ -115742,8 +115761,12 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
             echo wp_json_encode( $js_data );
         ?>;
 
-        // WHY extracted into a function: both click and keyboard (Enter/Space) handlers
-        // need the same toggle logic. Also manages aria-expanded for screen readers.
+        // Tells screen readers whether a row's detail panel is open.
+        function setRowExpanded(row, open) {
+            var btn = row.querySelector('.sp-record-toggle');
+            if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
         function toggleRecordRow(row) {
             var recId = row.getAttribute('data-record-id');
 
@@ -115751,14 +115774,14 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
             var existing = row.nextElementSibling;
             if (existing && existing.classList.contains('sp-records-detail-row')) {
                 existing.remove();
-                row.setAttribute('aria-expanded', 'false');
+                setRowExpanded(row, false);
                 openRow = null;
                 return;
             }
             // Close any other open row first
             if (openRow) {
                 var prevRow = openRow.previousElementSibling;
-                if (prevRow) prevRow.setAttribute('aria-expanded', 'false');
+                if (prevRow) setRowExpanded(prevRow, false);
                 openRow.remove();
                 openRow = null;
             }
@@ -115788,7 +115811,7 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
             td.innerHTML = html;
             detailRow.appendChild(td);
             row.after(detailRow);
-            row.setAttribute('aria-expanded', 'true');
+            setRowExpanded(row, true);
             openRow = detailRow;
         }
 
@@ -115807,16 +115830,6 @@ function sp_render_records_frontend( array $widget_settings = [] ): void {
             if (el && el.classList && el.classList.contains('sp-rec-autosubmit') && el.form) {
                 el.form.submit();
             }
-        });
-
-        // Keyboard support: Enter and Space toggle the record detail panel,
-        // matching the behavior sighted users get with a click
-        container.addEventListener('keydown', function(e) {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            var row = e.target.closest('.sp-record-row');
-            if (!row) return;
-            e.preventDefault();
-            toggleRecordRow(row);
         });
 
         function escHtml(s) {

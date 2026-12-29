@@ -20,6 +20,13 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.280] — 2026-12-28
+
+### Fixed
+- **Easier to use with a screen reader.** The event filters now say what they are, the calendar reads out as weeks and days, and each row in a records search reads every column, not only the surname. The Events, Directory and News pages now have a main heading.
+- **Easier to read.** Small gray, red and green text on the Events page, the times on the calendar, the Postponed and Members badges, and the footer links in the Heritage theme are now darker or lighter as needed to stand out from their background.
+- The Privacy Policy page no longer runs off the side of a phone screen.
+
 ## [1.5.279] — 2026-12-28
 
 ### Fixed

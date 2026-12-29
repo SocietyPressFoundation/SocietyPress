@@ -20,6 +20,13 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.281] — 2026-12-29
+
+### Fixed
+- **The phone-size calendar now works from a keyboard.** Tab to a day with events, press Enter to see them, and press Escape to go back to the calendar.
+- Notice-only events on the calendar are no longer faded, so they are easier to read. They now appear in italics. Tapping one on a phone no longer offers a link that goes nowhere.
+- Event names on the calendar stay white when you point at them, and days on the phone calendar no longer overlap.
+
 ## [1.5.280] — 2026-12-28
 
 ### Fixed

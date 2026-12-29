@@ -375,10 +375,14 @@
             overflow-wrap: anywhere;
             transition: opacity 0.15s;
         }
-        .sp-cal-event:hover { opacity: 0.85; }
-        /* Notice-only events: no pointer, slightly transparent to signal "informational" */
-        .sp-cal-event--notice { opacity: 0.75; cursor: default; }
-        .sp-cal-event--notice:hover { opacity: 0.75; }
+        /* Themes recolor hovered links, which put dark text on the dark label. */
+        .sp-calendar-grid .sp-cal-event:hover,
+        .sp-calendar-grid .sp-cal-event:focus { color: #fff; }
+        .sp-cal-event:hover .sp-cal-event-title { text-decoration: underline; }
+        /* Notice-only events: italic and no pointer to signal "informational".
+           Never faded, which made the white text too faint to read. */
+        .sp-cal-event--notice { font-style: italic; cursor: default; }
+        .sp-cal-event--notice:hover .sp-cal-event-title { text-decoration: none; }
         /* External events: subtle dashed border so Harold can distinguish at a glance */
         .sp-cal-event--external { border: 1px dashed rgba(255,255,255,0.5); }
         .sp-cal-event-title { font-weight: 500; }
@@ -386,6 +390,8 @@
             font-size: 10px;
             margin-left: 4px;
         }
+
+        .sp-cal-day-open { display: none; }
 
         /* Mobile dots (hidden on desktop) */
         .sp-cal-dots { display: none; }
@@ -436,7 +442,7 @@
         }
         .sp-cal-mobile-event-time {
             font-size: 13px;
-            color: #787c82;
+            color: #646970;
             margin-top: 2px;
         }
 
@@ -1156,6 +1162,9 @@
 
             /* Calendar — dots instead of full event titles */
             .sp-cal-day {
+                /* A square with a 48px minimum height is also 48px wide, which
+                   is wider than a phone column and overlapped the next day. */
+                aspect-ratio: auto;
                 min-height: 48px;
                 padding: 4px;
             }
@@ -1166,6 +1175,27 @@
 
             /* Calendar day tap interaction */
             .sp-cal-has-events { cursor: pointer; }
+            .sp-cal-has-events .sp-cal-day-label { display: none; }
+            .sp-cal-day-open,
+            .sp-cal-day-open:hover,
+            .sp-cal-day-open:focus {
+                display: block;
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                margin: 0;
+                padding: 0;
+                border: 0;
+                border-radius: 0;
+                background: transparent;
+                box-shadow: none;
+                cursor: pointer;
+            }
+            .sp-cal-day-open:focus-visible {
+                outline: 3px solid var(--sp-color-primary, #1e3a5f);
+                outline-offset: -3px;
+            }
 
             /* Detail page */
             .sp-event-detail-title { font-size: 22px; }

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.280
+ * Version:     1.5.281
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.280' );
+define( 'SOCIETYPRESS_VERSION', '1.5.281' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -46738,7 +46738,7 @@ function sp_get_theme_registry(): array {
         'heritage' => [
             'slug'        => 'heritage',
             'name'        => 'Heritage',
-            'version'     => '1.5.280',
+            'version'     => '1.5.281',
             'description' => __( 'Warm, traditional theme inspired by old library stacks and leather-bound journals. Rich browns, soft cream, and antique gold.', 'societypress' ),
             'colors'      => [ '#3E2723', '#FDF6EC', '#B8860B', '#D4C5A9' ],
             'repo_path'   => 'theme-heritage',
@@ -46746,7 +46746,7 @@ function sp_get_theme_registry(): array {
         'coastline' => [
             'slug'        => 'coastline',
             'name'        => 'Coastline',
-            'version'     => '1.5.280',
+            'version'     => '1.5.281',
             'description' => __( 'Clean, modern theme with an airy coastal feel. Navy and white with soft blue accents — professional and welcoming.', 'societypress' ),
             'colors'      => [ '#1B3A5C', '#FFFFFF', '#5B9BD5', '#EFF6FC' ],
             'repo_path'   => 'theme-coastline',
@@ -46754,7 +46754,7 @@ function sp_get_theme_registry(): array {
         'prairie' => [
             'slug'        => 'prairie',
             'name'        => 'Prairie',
-            'version'     => '1.5.280',
+            'version'     => '1.5.281',
             'description' => __( 'Earthy, welcoming theme with warm greens and natural tones. Inspired by open landscapes and community gathering places.', 'societypress' ),
             'colors'      => [ '#2D5016', '#FAF7F2', '#7A9A5E', '#C4A265' ],
             'repo_path'   => 'theme-prairie',
@@ -46762,7 +46762,7 @@ function sp_get_theme_registry(): array {
         'ledger' => [
             'slug'        => 'ledger',
             'name'        => 'Ledger',
-            'version'     => '1.5.280',
+            'version'     => '1.5.281',
             'description' => __( 'Formal, archival theme with sharp contrasts and buttoned-up elegance. Charcoal, ivory, and burgundy evoke courthouses and official records.', 'societypress' ),
             'colors'      => [ '#2C2C2C', '#F8F5F0', '#7B2D3B', '#D4D0CB' ],
             'repo_path'   => 'theme-ledger',
@@ -46770,7 +46770,7 @@ function sp_get_theme_registry(): array {
         'parlor' => [
             'slug'        => 'parlor',
             'name'        => 'Parlor',
-            'version'     => '1.5.280',
+            'version'     => '1.5.281',
             'description' => __( 'Elegant, refined theme inspired by Victorian parlor rooms and fine stationery. Deep plum, warm ivory, and rose gold.', 'societypress' ),
             'colors'      => [ '#3C1053', '#FFF8F0', '#B76E79', '#E8C4C4' ],
             'repo_path'   => 'theme-parlor',
@@ -66622,7 +66622,11 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
                     : $aria_date;
             ?>
                 <div class="<?php echo $day_class; ?>" role="cell">
-                    <span class="screen-reader-text"><?php echo esc_html( $aria_label ); ?></span>
+                    <span class="screen-reader-text sp-cal-day-label"><?php echo esc_html( $aria_label ); ?></span>
+                    <?php if ( $has_events ) : ?>
+                        <?php // Phone widths only: covers the day so it opens by tap or keyboard. ?>
+                        <button type="button" class="sp-cal-day-open" aria-expanded="false" aria-controls="sp-cal-mobile-panel"><span class="screen-reader-text"><?php echo esc_html( $aria_label ); ?></span></button>
+                    <?php endif; ?>
                     <div class="sp-cal-day-num" aria-hidden="true"><?php echo $d; ?></div>
                     <?php if ( $has_events ) : ?>
                         <div class="sp-cal-events">
@@ -66693,7 +66697,7 @@ function sp_render_calendar_grid( int $category_id = 0, string $base_url = '', a
         </div>
 
         <!-- Mobile: expanded day panel (populated by JS on tap) -->
-        <div class="sp-cal-mobile-panel" id="sp-cal-mobile-panel" style="display: none;">
+        <div class="sp-cal-mobile-panel" id="sp-cal-mobile-panel" role="region" aria-labelledby="sp-cal-mobile-date" tabindex="-1" style="display: none;">
             <div class="sp-cal-mobile-panel-header">
                 <span id="sp-cal-mobile-date"></span>
                 <button type="button" class="sp-cal-mobile-close" id="sp-cal-mobile-close" aria-label="<?php esc_attr_e( 'Close event panel', 'societypress' ); ?>">&times;</button>
@@ -68470,62 +68474,12 @@ function sp_events_frontend_styles(): void {
  *      titles are hidden and replaced with dots on small screens).
  */
 function sp_events_frontend_scripts(): void {
+    // The calendar's tap-a-day panel is shared with the page-builder calendar.
+    sp_events_calendar_scripts();
     ?>
     <script id="sp-events-frontend-js">
     (function() {
         'use strict';
-
-        // Guard against double-binding when this module's JS fires alongside
-        // sp_events_calendar_scripts (e.g., calendar widget on the events
-        // template page). Whichever lands first wins.
-        if (window.spCalendarTapPanelInit) return;
-        window.spCalendarTapPanelInit = true;
-
-        // ---- Calendar mobile: tap day to show events panel ----
-        var calDays = document.querySelectorAll('.sp-cal-has-events');
-        var panel   = document.getElementById('sp-cal-mobile-panel');
-        var panelDate   = document.getElementById('sp-cal-mobile-date');
-        var panelEvents = document.getElementById('sp-cal-mobile-events');
-        var closeBtn    = document.getElementById('sp-cal-mobile-close');
-
-        if (calDays.length && panel) {
-            calDays.forEach(function(day) {
-                day.addEventListener('click', function(e) {
-                    // Only on mobile (when dots are visible)
-                    if (window.innerWidth > 768) return;
-
-                    // Don't intercept link clicks inside event titles
-                    if (e.target.closest('.sp-cal-event')) return;
-
-                    var dayNum = this.querySelector('.sp-cal-day-num').textContent;
-                    var monthLabel = document.querySelector('.sp-cal-month-label');
-                    panelDate.textContent = monthLabel ? monthLabel.textContent + ' ' + dayNum : <?php echo wp_json_encode( __( 'Day', 'societypress' ) ); ?> + ' ' + dayNum;
-
-                    // Build event list from the hidden .sp-cal-events links
-                    var events = this.querySelectorAll('.sp-cal-event');
-                    var html = '';
-                    events.forEach(function(ev) {
-                        var title = ev.querySelector('.sp-cal-event-title');
-                        var time  = ev.querySelector('.sp-cal-event-time');
-                        html += '<a class="sp-cal-mobile-event" href="' + ev.href + '">';
-                        html += '<div class="sp-cal-mobile-event-title">' + (title ? title.textContent : '') + '</div>';
-                        if (time) {
-                            html += '<div class="sp-cal-mobile-event-time">' + time.textContent + '</div>';
-                        }
-                        html += '</a>';
-                    });
-                    panelEvents.innerHTML = html;
-                    panel.style.display = 'block';
-                    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                });
-            });
-
-            if (closeBtn) {
-                closeBtn.addEventListener('click', function() {
-                    panel.style.display = 'none';
-                });
-            }
-        }
 
         // ---- Registration AJAX (member + guest + payment) ----
         var regBtn     = document.getElementById('sp-register-btn');
@@ -77986,10 +77940,14 @@ function sp_events_calendar_styles(): void {
             overflow-wrap: anywhere;
             transition: opacity 0.15s;
         }
-        .sp-cal-event:hover { opacity: 0.85; }
-        /* Notice-only events: no pointer, slightly transparent to signal "informational" */
-        .sp-cal-event--notice { opacity: 0.75; cursor: default; }
-        .sp-cal-event--notice:hover { opacity: 0.75; }
+        /* Themes recolor hovered links, which put dark text on the dark label. */
+        .sp-calendar-grid .sp-cal-event:hover,
+        .sp-calendar-grid .sp-cal-event:focus { color: #fff; }
+        .sp-cal-event:hover .sp-cal-event-title { text-decoration: underline; }
+        /* Notice-only events: italic and no pointer to signal "informational".
+           Never faded, which made the white text too faint to read. */
+        .sp-cal-event--notice { font-style: italic; cursor: default; }
+        .sp-cal-event--notice:hover .sp-cal-event-title { text-decoration: none; }
         /* External events: subtle dashed border so Harold can distinguish at a glance */
         .sp-cal-event--external { border: 1px dashed rgba(255,255,255,0.5); }
         .sp-cal-event-title { font-weight: 500; }
@@ -77997,6 +77955,8 @@ function sp_events_calendar_styles(): void {
             font-size: 0.625rem;
             margin-left: 4px;
         }
+
+        .sp-cal-day-open { display: none; }
 
         /* Mobile dots (hidden on desktop) */
         .sp-cal-dots { display: none; }
@@ -78054,6 +78014,9 @@ function sp_events_calendar_styles(): void {
         /* Mobile responsive */
         @media (max-width: 768px) {
             .sp-cal-day {
+                /* A square with a 48px minimum height is also 48px wide, which
+                   is wider than a phone column and overlapped the next day. */
+                aspect-ratio: auto;
                 min-height: 48px;
                 padding: 4px;
             }
@@ -78062,6 +78025,27 @@ function sp_events_calendar_styles(): void {
             .sp-cal-day-num { font-size: 12px; text-align: center; }
             .sp-cal-header { padding: 6px 2px; font-size: 0.75rem; }
             .sp-cal-has-events { cursor: pointer; }
+            .sp-cal-has-events .sp-cal-day-label { display: none; }
+            .sp-cal-day-open,
+            .sp-cal-day-open:hover,
+            .sp-cal-day-open:focus {
+                display: block;
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                margin: 0;
+                padding: 0;
+                border: 0;
+                border-radius: 0;
+                background: transparent;
+                box-shadow: none;
+                cursor: pointer;
+            }
+            .sp-cal-day-open:focus-visible {
+                outline: 3px solid var(--sp-color-primary, #1e3a5f);
+                outline-offset: -3px;
+            }
         }
 
         /* ================================================================ */
@@ -78194,9 +78178,8 @@ function sp_events_calendar_styles(): void {
  *
  * WHY: On mobile, the full event titles are hidden and replaced with dots.
  *      Tapping a day cell opens a panel below the calendar that lists the
- *      day's events. This JS is identical to what's in sp_events_frontend_scripts()
- *      but isolated so it can be loaded independently for the Page Builder
- *      widget and standalone calendar template.
+ *      day's events. The one copy of this script, used by the events page, the
+ *      Page Builder widget and the standalone calendar template.
  */
 function sp_events_calendar_scripts(): void {
     ?>
@@ -78204,57 +78187,84 @@ function sp_events_calendar_scripts(): void {
     (function() {
         'use strict';
 
-        // Guard against double-binding when this widget fires alongside
-        // sp_events_frontend_scripts (e.g., on the events template).
+        // Runs once even when the events page and a calendar widget both print it.
         if (window.spCalendarTapPanelInit) return;
         window.spCalendarTapPanelInit = true;
 
-        // ---- Calendar mobile: tap day to show events panel ----
+        // ---- Calendar mobile: tap (or press Enter on) a day to show its events ----
         var calDays = document.querySelectorAll('.sp-cal-has-events');
         var panel   = document.getElementById('sp-cal-mobile-panel');
         var panelDate   = document.getElementById('sp-cal-mobile-date');
         var panelEvents = document.getElementById('sp-cal-mobile-events');
         var closeBtn    = document.getElementById('sp-cal-mobile-close');
+        var openBtn     = null; // the day button whose events are showing
 
-        if (calDays.length && panel) {
-            calDays.forEach(function(day) {
-                day.addEventListener('click', function(e) {
-                    // Only on mobile (when dots are visible)
-                    if (window.innerWidth > 768) return;
+        if (!calDays.length || !panel) return;
 
-                    // Don't intercept link clicks inside event titles
-                    if (e.target.closest('.sp-cal-event')) return;
-
-                    var dayNum = this.querySelector('.sp-cal-day-num').textContent;
-                    var monthLabel = document.querySelector('.sp-cal-month-label');
-                    panelDate.textContent = monthLabel ? monthLabel.textContent + ' ' + dayNum : <?php echo wp_json_encode( __( 'Day', 'societypress' ) ); ?> + ' ' + dayNum;
-
-                    // Build event list from the hidden .sp-cal-events links
-                    var events = this.querySelectorAll('.sp-cal-event');
-                    var html = '';
-                    events.forEach(function(ev) {
-                        var title = ev.querySelector('.sp-cal-event-title');
-                        var time  = ev.querySelector('.sp-cal-event-time');
-                        var href  = ev.href || '#';
-                        html += '<a class="sp-cal-mobile-event" href="' + href + '">';
-                        html += '<div class="sp-cal-mobile-event-title">' + (title ? title.textContent : '') + '</div>';
-                        if (time) {
-                            html += '<div class="sp-cal-mobile-event-time">' + time.textContent + '</div>';
-                        }
-                        html += '</a>';
-                    });
-                    panelEvents.innerHTML = html;
-                    panel.style.display = 'block';
-                    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                });
-            });
-
-            if (closeBtn) {
-                closeBtn.addEventListener('click', function() {
-                    panel.style.display = 'none';
-                });
+        function closePanel() {
+            panel.style.display = 'none';
+            if (openBtn) {
+                openBtn.setAttribute('aria-expanded', 'false');
+                // Put keyboard users back on the day they came from.
+                openBtn.focus();
+                openBtn = null;
             }
         }
+
+        calDays.forEach(function(day) {
+            day.addEventListener('click', function(e) {
+                // Only on mobile (when dots are visible)
+                if (window.innerWidth > 768) return;
+
+                // Don't intercept link clicks inside event titles
+                if (e.target.closest('.sp-cal-event')) return;
+
+                if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
+                openBtn = day.querySelector('.sp-cal-day-open');
+                if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
+                panelDate.textContent = openBtn ? openBtn.textContent : '';
+
+                // Build the list as elements, never as an HTML string: event
+                // titles are typed by people and must stay plain text.
+                panelEvents.textContent = '';
+                day.querySelectorAll('.sp-cal-event').forEach(function(ev) {
+                    var title = ev.querySelector('.sp-cal-event-title');
+                    var time  = ev.querySelector('.sp-cal-event-time');
+                    // Notice-only events have no page to open, so no link.
+                    var item  = document.createElement(ev.href ? 'a' : 'div');
+                    item.className = 'sp-cal-mobile-event';
+                    if (ev.href) {
+                        item.href = ev.href;
+                        if (ev.target) { item.target = ev.target; item.rel = 'noopener'; }
+                    }
+                    var t = document.createElement('div');
+                    t.className = 'sp-cal-mobile-event-title';
+                    if (title) {
+                        title.childNodes.forEach(function(n) { t.appendChild(n.cloneNode(true)); });
+                    }
+                    item.appendChild(t);
+                    if (time) {
+                        var tm = document.createElement('div');
+                        tm.className = 'sp-cal-mobile-event-time';
+                        tm.textContent = time.textContent;
+                        item.appendChild(tm);
+                    }
+                    panelEvents.appendChild(item);
+                });
+                panel.style.display = 'block';
+                // Move focus so the events are the next thing read or tabbed to.
+                panel.focus({ preventScroll: true });
+                panel.scrollIntoView({
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                    block: 'nearest'
+                });
+            });
+        });
+
+        if (closeBtn) closeBtn.addEventListener('click', closePanel);
+        panel.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closePanel();
+        });
     })();
     </script>
     <?php

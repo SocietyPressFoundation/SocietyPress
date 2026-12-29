@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.282] — 2026-12-29
+
+### Fixed
+- A long society name no longer runs into the menu button on a phone. It wraps onto a second line instead.
+
 ## [1.5.281] — 2026-12-29
 
 ### Fixed

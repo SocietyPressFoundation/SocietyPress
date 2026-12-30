@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.285] — 2026-12-30
+
+### Fixed
+- The counts beside subjects in the library catalog are darker, so they are easier to read. They also stay readable when you point at a subject.
+
 ## [1.5.284] — 2026-12-30
 
 ### Added

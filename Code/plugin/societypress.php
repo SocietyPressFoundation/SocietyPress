@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.284
+ * Version:     1.5.285
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.284' );
+define( 'SOCIETYPRESS_VERSION', '1.5.285' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -83418,9 +83418,9 @@ function sp_render_builder_widget_library_catalog( array $s ): void {
             border-color: var(--sp-color-primary, #1a1a2e);
         }
         .sp-catalog-subject-tag .sp-tag-count {
-            font-size: 0.75rem; color: #6d7175; margin-left: 4px;
+            font-size: 0.75rem; color: #50575e; margin-left: 4px;
         }
-        .sp-catalog-subject-tag:hover .sp-tag-count { color: rgba(255,255,255,0.7); }
+        .sp-catalog-subject-tag:hover .sp-tag-count { color: inherit; }
 
         /* Divider between landing and results */
         .sp-catalog-divider {

@@ -263,9 +263,24 @@ $build = static function () use ( $wpdb, $p, $sql, $today, $year, $jan1, $dec31 
     $t = spnc_screen( 'sp-donations' );
     $add( 'Donations: This Year', spnc_beside( $t, 'This Year', 'after' ), $donated );
     $t = spnc_screen( 'sp-finances' );
-    $add( 'Payment History: Transactions', spnc_beside( $t, 'Transactions', 'after' ), $sql( "SELECT COUNT(*) FROM {$p}member_payments" ) );
-    $add( 'Payment History: Dues', spnc_beside( $t, 'Dues', 'after' ), $sql( "SELECT COALESCE(SUM(amount),0) FROM {$p}member_payments WHERE type = 'dues'" ) );
-    $add( 'Payment History: Store Sales', spnc_beside( $t, 'Store Sales', 'after' ), $sql( "SELECT COALESCE(SUM(total),0) FROM {$p}orders WHERE status IN ('paid','shipped','completed')" ) );
+    // Written out from each table, not through the plugin's combined list.
+    $kept_orders = "status IN ('paid','shipped','completed') AND total > 0";
+    $paid_regs   = "payment_status = 'paid' AND fee_amount > 0";
+    $paid_apps   = "payment_status IN ('paid','check_received') AND payment_amount > 0";
+    $cash_gifts  = "type <> 'in_kind' AND status NOT IN ({$unpaid})";
+    $add( 'Payment History: Transactions', spnc_beside( $t, 'Transactions', 'after' ),
+        $sql( "SELECT COUNT(*) FROM {$p}member_payments" ) + $sql( "SELECT COUNT(*) FROM {$p}donations WHERE {$cash_gifts}" )
+        + $sql( "SELECT COUNT(*) FROM {$p}orders WHERE {$kept_orders}" ) + $sql( "SELECT COUNT(*) FROM {$p}event_registrations WHERE {$paid_regs}" )
+        + $sql( "SELECT COUNT(*) FROM {$p}lineage_applications WHERE {$paid_apps}" ) );
+    $add( 'Payment History: Total Income', spnc_beside( $t, 'Total Income', 'after' ),
+        $sql( "SELECT COALESCE(SUM(amount),0) FROM {$p}member_payments" ) + $sql( "SELECT COALESCE(SUM(amount),0) FROM {$p}donations WHERE {$cash_gifts}" )
+        + $sql( "SELECT COALESCE(SUM(total),0) FROM {$p}orders WHERE {$kept_orders}" ) + $sql( "SELECT COALESCE(SUM(fee_amount),0) FROM {$p}event_registrations WHERE {$paid_regs}" )
+        + $sql( "SELECT COALESCE(SUM(payment_amount),0) FROM {$p}lineage_applications WHERE {$paid_apps}" ) );
+    // A society can rename its categories, so look for the name it uses.
+    $names = (array) ( get_option( 'societypress_settings', [] )['income_categories'] ?? [] );
+    $add( 'Payment History: Dues', spnc_beside( $t, $names['dues'] ?? 'Dues', 'after' ), $sql( "SELECT COALESCE(SUM(amount),0) FROM {$p}member_payments WHERE type = 'dues'" ) );
+    $add( 'Payment History: Store Products', spnc_beside( $t, $names['store'] ?? 'Store Products', 'after' ), $sql( "SELECT COALESCE(SUM(total),0) FROM {$p}orders WHERE {$kept_orders}" )
+        + $sql( "SELECT COALESCE(SUM(amount),0) FROM {$p}member_payments WHERE type = 'store'" ) );
     $t = spnc_screen( 'sp-orders' );
     $add( 'Store Orders: All', spnc_match( $t, '/\bAll \(([\d,]+)\)/' ), $sql( "SELECT COUNT(*) FROM {$p}orders" ) );
 

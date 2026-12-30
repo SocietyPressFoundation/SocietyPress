@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.283
+ * Version:     1.5.284
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.283' );
+define( 'SOCIETYPRESS_VERSION', '1.5.284' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -9412,6 +9412,16 @@ add_action( 'admin_menu', function () {
         'sp_render_record_payment_page'
     );
 
+    // Hidden page for the income categories (linked from Payment History)
+    sp_add_admin_page(
+        '',
+        __( 'Income Categories — SocietyPress', 'societypress' ),
+        __( 'Income Categories', 'societypress' ),
+        'manage_options',
+        'sp-income-categories',
+        'sp_render_income_categories_page'
+    );
+
     // Donations — charitable giving tracker, separate from dues payments
     sp_add_admin_page(
         'societypress',
@@ -10101,6 +10111,7 @@ function sp_get_menu_capability_map(): array {
         // Finances
         'sp-finances'              => 'sp_manage_finances',
         'sp-record-payment'        => 'sp_manage_finances',
+        'sp-income-categories'     => 'sp_manage_finances',
         'sp-donations'             => 'sp_manage_finances',
         'sp-donation-edit'         => 'sp_manage_finances',
         'sp-campaigns'             => 'sp_manage_finances',
@@ -29663,7 +29674,7 @@ add_action( 'admin_init', function () {
         $wpdb->insert( $prefix . 'member_payments', [
             'user_id'     => $user_id,
             'amount'      => $new_payment_amount,
-            'type'        => sanitize_text_field( wp_unslash( $_POST['new_payment_type'] ?? 'dues' ) ),
+            'type'        => sp_income_category_from_post( 'new_payment_type' ),
             'method'      => sanitize_text_field( wp_unslash( $_POST['new_payment_method'] ?? '' ) ) ?: null,
             'date'        => sanitize_text_field( wp_unslash( $_POST['new_payment_date'] ?? '' ) ) ?: current_time( 'Y-m-d' ),
             'note'        => sanitize_text_field( wp_unslash( $_POST['new_payment_note'] ?? '' ) ) ?: null,
@@ -30233,7 +30244,7 @@ function sp_render_member_edit_payment_history_section( array $payments ): void 
                             <tr>
                                 <td><?php echo esc_html( date_i18n( 'M j, Y', strtotime( $pay->date ) ) ); ?></td>
                                 <td><?php echo esc_html( sp_format_currency( $pay->amount ) ); ?></td>
-                                <td><?php echo esc_html( sp_localized_status( $pay->type, 'payment_type' ) ); ?></td>
+                                <td><?php echo esc_html( sp_income_category_label( (string) $pay->type ) ); ?></td>
                                 <td><?php echo esc_html( $pay->method ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $pay->note ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $recorder_name ); ?></td>
@@ -30259,12 +30270,9 @@ function sp_render_member_edit_payment_history_section( array $payments ): void 
                     </div>
 
                     <div class="sp-field">
-                        <label for="sp-pay-type"><?php esc_html_e( 'Type', 'societypress' ); ?></label>
+                        <label for="sp-pay-type"><?php esc_html_e( 'Category', 'societypress' ); ?></label>
                         <select name="new_payment_type" id="sp-pay-type">
-                            <option value="dues"><?php esc_html_e( 'Dues', 'societypress' ); ?></option>
-                            <option value="donation"><?php esc_html_e( 'Donation', 'societypress' ); ?></option>
-                            <option value="event"><?php esc_html_e( 'Event Fee', 'societypress' ); ?></option>
-                            <option value="other"><?php esc_html_e( 'Other', 'societypress' ); ?></option>
+                            <?php sp_income_category_options(); ?>
                         </select>
                     </div>
 
@@ -45192,13 +45200,170 @@ function sp_finances_filters_from_request(): array {
 }
 
 /**
+ * Income categories every society has, because SocietyPress files money under
+ * them on its own. They can be renamed but not removed.
+ *
+ * @return array<string, string> Slug => label.
+ */
+function sp_income_builtin_categories(): array {
+    return [
+        'dues'     => __( 'Dues', 'societypress' ),
+        'donation' => __( 'Donations', 'societypress' ),
+        'store'    => __( 'Store Products', 'societypress' ),
+        'event'    => __( 'Event Fees', 'societypress' ),
+        'lineage'  => __( 'Lineage Applications', 'societypress' ),
+        'other'    => __( 'Other', 'societypress' ),
+    ];
+}
+
+/**
+ * Every income category, in the order shown on screen.
+ *
+ * WHY the saved names sit on top of the built-in ones: a society that has never
+ * opened the Income Categories screen still gets a useful list, and one that
+ * has keeps its own wording.
+ *
+ * @return array<string, string> Slug => label.
+ */
+function sp_income_categories(): array {
+    $settings = sp_settings();
+    $saved    = $settings['income_categories'] ?? null;
+    $builtin  = sp_income_builtin_categories();
+    $custom   = is_array( $saved )
+        ? array_diff_key( $saved, $builtin )
+        : [
+            'seminar' => __( 'Seminar', 'societypress' ),
+            'classes' => __( 'Classes', 'societypress' ),
+        ];
+    foreach ( $builtin as $slug => $label ) {
+        if ( is_array( $saved ) && ! empty( $saved[ $slug ] ) ) {
+            $builtin[ $slug ] = (string) $saved[ $slug ];
+        }
+    }
+    if ( ! sp_module_enabled( 'lineage' ) ) {
+        unset( $builtin['lineage'] );
+    }
+
+    // "Other" reads best at the end of the list.
+    $other = [ 'other' => $builtin['other'] ];
+    unset( $builtin['other'] );
+    return $builtin + $custom + $other;
+}
+
+/**
+ * A category's name, including one that was since removed or whose module is off.
+ */
+function sp_income_category_label( string $slug ): string {
+    return sp_income_categories()[ $slug ]
+        ?? sp_income_builtin_categories()[ $slug ]
+        ?? sp_localized_status( $slug, 'payment_type' );
+}
+
+/**
+ * The category chosen on a payment form, or "other" if it isn't a real one.
+ */
+function sp_income_category_from_post( string $field ): string {
+    $slug = sanitize_key( wp_unslash( $_POST[ $field ] ?? 'dues' ) );
+    return isset( sp_income_categories()[ $slug ] ) ? $slug : 'other';
+}
+
+/**
+ * Print the category choices for a payment form.
+ */
+function sp_income_category_options( string $selected = 'dues' ): void {
+    foreach ( sp_income_categories() as $slug => $label ) {
+        printf( '<option value="%s" %s>%s</option>', esc_attr( $slug ), selected( $selected, $slug, false ), esc_html( $label ) );
+    }
+}
+
+/**
+ * Which income category each event category's fees count toward.
+ *
+ * WHY a guess from the name: seminars and classes should land in the right
+ * place before anyone has opened the Income Categories screen. A saved choice
+ * always wins over the guess.
+ *
+ * @return array<int, string> Event category ID => income category slug.
+ */
+function sp_income_event_category_map(): array {
+    global $wpdb;
+    $settings = sp_settings();
+    $saved    = (array) ( $settings['income_event_map'] ?? [] );
+    $known    = sp_income_categories();
+    $map      = [];
+    foreach ( (array) $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sp_event_categories ORDER BY sort_order, name" ) as $cat ) {
+        $id   = (int) $cat->id;
+        $slug = (string) ( $saved[ $id ] ?? '' );
+        if ( '' === $slug ) {
+            if ( preg_match( '/seminar/i', $cat->name ) ) {
+                $slug = 'seminar';
+            } elseif ( preg_match( '/class|workshop|consult/i', $cat->name ) ) {
+                $slug = 'classes';
+            }
+        }
+        $map[ $id ] = isset( $known[ $slug ] ) ? $slug : 'event';
+    }
+    return $map;
+}
+
+/**
+ * Every payment the society has received, from all the places they are kept, as
+ * one SQL subquery.
+ *
+ * WHY a query rather than copying everything into one table: orders, event
+ * registrations, gifts and lineage fees each have their own life (shipping,
+ * refunds, receipts). A second copy would drift from the first. No payment is
+ * in two of these tables, so nothing is counted twice.
+ *
+ * Left out: money that never arrived, and in-kind gifts, which are goods
+ * rather than income.
+ *
+ * @return string "( SELECT … UNION ALL … )", ready to be given an alias.
+ */
+function sp_income_ledger_sql(): string {
+    global $wpdb;
+    $p = $wpdb->prefix . 'sp_';
+
+    $cases = '';
+    foreach ( sp_income_event_category_map() as $id => $slug ) {
+        if ( 'event' !== $slug ) {
+            $cases .= sprintf( " WHEN %d THEN '%s'", $id, esc_sql( $slug ) );
+        }
+    }
+    $event_type = $cases ? "CASE e.category_id{$cases} ELSE 'event' END" : "'event'";
+    $unreceived = sp_donation_unreceived_statuses();
+
+    return "(
+        SELECT 'payment' AS source, id, user_id, NULL AS name, NULL AS email, amount, type, method, date, note, recorded_by, created_at, NULL AS event_id
+          FROM {$p}member_payments
+        UNION ALL
+        SELECT 'donation', id, user_id, donor_name, donor_email, amount, 'donation', payment_method, date, note, recorded_by, created_at, NULL
+          FROM {$p}donations
+         WHERE type <> 'in_kind' AND status NOT IN ({$unreceived})
+        UNION ALL
+        SELECT 'order', id, user_id, customer_name, customer_email, total, 'store', payment_method, DATE(created_at), NULL, NULL, created_at, NULL
+          FROM {$p}orders
+         WHERE status IN ('paid','shipped','completed') AND total > 0
+        UNION ALL
+        SELECT 'registration', r.id, r.user_id, r.guest_name, r.guest_email, r.fee_amount, {$event_type}, r.payment_method, DATE(COALESCE(r.payment_date, r.registered_at)), e.title, NULL, r.registered_at, r.event_id
+          FROM {$p}event_registrations r
+          LEFT JOIN {$p}events e ON e.id = r.event_id
+         WHERE r.payment_status = 'paid' AND r.fee_amount > 0
+        UNION ALL
+        SELECT 'lineage', id, user_id, contact_name, contact_email, payment_amount, 'lineage', IF(payment_status = 'paid', 'stripe', 'check'), DATE(COALESCE(paid_at, submitted_at)), NULL, NULL, COALESCE(paid_at, submitted_at), NULL
+          FROM {$p}lineage_applications
+         WHERE payment_status IN ('paid','check_received') AND payment_amount > 0
+    )";
+}
+
+/**
  * Build the WHERE clause for Payment History.
  *
  * WHY shared: the export has to produce exactly the payments the treasurer is
  *      looking at. Two copies of this filter would drift, and an export that
  *      quietly disagrees with the screen is worse than no export.
  *
- * Expects the query to alias member_payments as p and wp_users as u.
+ * Expects the query to alias sp_income_ledger_sql() as l and wp_users as u.
  *
  * @param array $f Output of sp_finances_filters_from_request().
  * @return array{0: string, 1: array} WHERE SQL with placeholders, and its args.
@@ -45209,26 +45374,25 @@ function sp_finances_filter_where( array $f ): array {
     $args  = [];
 
     if ( $f['type'] ) {
-        $where[] = 'p.type = %s';
+        $where[] = 'l.type = %s';
         $args[]  = $f['type'];
     }
     if ( $f['method'] ) {
-        $where[] = 'p.method = %s';
+        $where[] = 'l.method = %s';
         $args[]  = $f['method'];
     }
     if ( $f['from'] ) {
-        $where[] = 'p.date >= %s';
+        $where[] = 'l.date >= %s';
         $args[]  = $f['from'];
     }
     if ( $f['to'] ) {
-        $where[] = 'p.date <= %s';
+        $where[] = 'l.date <= %s';
         $args[]  = $f['to'];
     }
     if ( $f['s'] ) {
         $like    = '%' . $wpdb->esc_like( $f['s'] ) . '%';
-        $where[] = '(u.display_name LIKE %s OR p.note LIKE %s)';
-        $args[]  = $like;
-        $args[]  = $like;
+        $where[] = '(u.display_name LIKE %s OR l.name LIKE %s OR l.note LIKE %s)';
+        array_push( $args, $like, $like, $like );
     }
 
     return [ implode( ' AND ', $where ), $args ];
@@ -45252,27 +45416,27 @@ function sp_ajax_export_payments(): void {
     }
 
     global $wpdb;
-    $prefix = $wpdb->prefix . 'sp_';
+    $ledger = sp_income_ledger_sql();
 
     [ $where_sql, $args ] = sp_finances_filter_where( sp_finances_filters_from_request() );
 
-    $sql = "SELECT p.*, u.display_name AS member_name, u.user_email AS member_email,
+    $sql = "SELECT l.*, u.display_name AS member_name, u.user_email AS member_email,
                    r.display_name AS recorded_by_name
-            FROM {$prefix}member_payments p
-            LEFT JOIN {$wpdb->users} u ON p.user_id = u.ID
-            LEFT JOIN {$wpdb->users} r ON p.recorded_by = r.ID
+            FROM {$ledger} l
+            LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+            LEFT JOIN {$wpdb->users} r ON l.recorded_by = r.ID
             WHERE {$where_sql}
-            ORDER BY p.date DESC, p.id DESC";
+            ORDER BY l.date DESC, l.source, l.id DESC";
     if ( $args ) {
         $sql = $wpdb->prepare( $sql, ...$args );
     }
 
     $headers = [
         __( 'Date', 'societypress' ),
-        __( 'Member', 'societypress' ),
+        __( 'Name', 'societypress' ),
         __( 'Email', 'societypress' ),
         __( 'Amount', 'societypress' ),
-        __( 'Type', 'societypress' ),
+        __( 'Category', 'societypress' ),
         __( 'Method', 'societypress' ),
         __( 'Note', 'societypress' ),
         __( 'Recorded By', 'societypress' ),
@@ -45291,10 +45455,10 @@ function sp_ajax_export_payments(): void {
     sp_export_stream_csv( $out, $sql, static function ( $p ) {
         return [
             $p->date,
-            $p->member_name ?? '',
-            sp_real_email( $p->member_email ?? '' ),
+            $p->member_name ?: (string) $p->name,
+            sp_real_email( (string) ( $p->member_email ?: $p->email ) ),
             $p->amount,
-            sp_localized_status( (string) $p->type, 'payment_type' ),
+            sp_income_category_label( (string) $p->type ),
             $p->method ? sp_localized_status( (string) $p->method, 'payment_type' ) : '',
             $p->note ?? '',
             $p->recorded_by_name ?? '',
@@ -45356,90 +45520,74 @@ function sp_render_finances_page(): void {
 
     $export_url = wp_nonce_url( add_query_arg( array_merge( [ 'action' => 'sp_export_payments' ], array_filter( $filters ) ), admin_url( 'admin-ajax.php' ) ), 'sp_export_payments' );
 
-    // Summary stats (for the filtered set)
-    $stats_sql = "SELECT
-        COUNT(*) AS total_count,
-        COALESCE(SUM(p.amount), 0) AS total_amount,
-        COALESCE(SUM(CASE WHEN p.type = 'dues' THEN p.amount ELSE 0 END), 0) AS dues_total,
-        COALESCE(SUM(CASE WHEN p.type = 'donation' THEN p.amount ELSE 0 END), 0) AS donation_total
-        FROM {$prefix}member_payments p
-        LEFT JOIN {$wpdb->users} u ON p.user_id = u.ID
-        WHERE {$where_sql}";
+    $ledger = sp_income_ledger_sql();
 
-    if ( $args ) {
-        $stats = $wpdb->get_row( $wpdb->prepare( $stats_sql, ...$args ) );
-    } else {
-        $stats = $wpdb->get_row( $stats_sql );
+    // Category boxes follow every filter except the category itself, so picking
+    // one category doesn't turn all the others to zero.
+    [ $box_where, $box_args ] = sp_finances_filter_where( array_merge( $filters, [ 'type' => '' ] ) );
+    $box_sql = "SELECT l.type, COUNT(*) AS n, SUM(l.amount) AS total
+                  FROM {$ledger} l
+                  LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+                 WHERE {$box_where}
+                 GROUP BY l.type";
+    $by_type = [];
+    foreach ( (array) $wpdb->get_results( $box_args ? $wpdb->prepare( $box_sql, ...$box_args ) : $box_sql ) as $box ) {
+        $by_type[ (string) $box->type ] = $box;
     }
 
-    // All-income summary across modules — gives the treasurer the whole picture
-    // (dues + donations + store sales + event fees) on one screen, respecting the
-    // date range. Independent of the member_payments type filter (those are
-    // separate income sources). Excludes refunded/pending/failed/unpaid.
-    $store_where = "status IN ('paid','shipped','completed')";
-    $store_args  = [];
-    if ( $filter_from ) { $store_where .= ' AND created_at >= %s'; $store_args[] = $filter_from . ' 00:00:00'; }
-    if ( $filter_to )   { $store_where .= ' AND created_at <= %s'; $store_args[] = $filter_to . ' 23:59:59'; }
-    $store_sql    = "SELECT COALESCE(SUM(total), 0) FROM {$prefix}orders WHERE {$store_where}";
-    $store_income = (float) ( $store_args ? $wpdb->get_var( $wpdb->prepare( $store_sql, ...$store_args ) ) : $wpdb->get_var( $store_sql ) );
-
-    $evt_where = "payment_status = 'paid'";
-    $evt_args  = [];
-    if ( $filter_from ) { $evt_where .= ' AND payment_date >= %s'; $evt_args[] = $filter_from . ' 00:00:00'; }
-    if ( $filter_to )   { $evt_where .= ' AND payment_date <= %s'; $evt_args[] = $filter_to . ' 23:59:59'; }
-    $evt_sql      = "SELECT COALESCE(SUM(fee_amount), 0) FROM {$prefix}event_registrations WHERE {$evt_where}";
-    $event_income = (float) ( $evt_args ? $wpdb->get_var( $wpdb->prepare( $evt_sql, ...$evt_args ) ) : $wpdb->get_var( $evt_sql ) );
-
-    // WHY the donations ledger is added in: gifts given through the donate
-    // form, or recorded under Money → Donations, live in their own table and
-    // never touch member_payments. Counting only member_payments left the
-    // Donations box at $0 on a site with thousands in gifts. In-kind gifts
-    // are left out — they're goods, not income in the bank. No gift is in
-    // both tables, so adding them can't count one twice.
-    $don_where = "type <> 'in_kind' AND status NOT IN (" . sp_donation_unreceived_statuses() . ')';
-    $don_args  = [];
-    if ( $filter_from ) { $don_where .= ' AND date >= %s'; $don_args[] = $filter_from; }
-    if ( $filter_to )   { $don_where .= ' AND date <= %s'; $don_args[] = $filter_to; }
-    $don_sql         = "SELECT COALESCE(SUM(amount), 0) FROM {$prefix}donations WHERE {$don_where}";
-    $donation_income = (float) $stats->donation_total
-        + (float) ( $don_args ? $wpdb->get_var( $wpdb->prepare( $don_sql, ...$don_args ) ) : $wpdb->get_var( $don_sql ) );
-
-    $total_income = (float) $stats->dues_total + $donation_income + $store_income + $event_income;
-
-    // Paginated results
-    // WHY: sanitize_sql_orderby() strips dangerous characters but accepts
-    //      arbitrary column names. Restrict to known-safe columns to prevent
-    //      column enumeration via timing/order differences.
-    $orderby_allowed = [ 'p.date', 'p.amount', 'p.type', 'p.method', 'p.status', 'u.display_name' ];
-    $order_by  = sanitize_sql_orderby( $_GET['orderby'] ?? 'p.date' ) ?: 'p.date';
-    if ( ! in_array( $order_by, $orderby_allowed, true ) ) {
-        $order_by = 'p.date';
+    // A category that was removed or comes from older data still gets a box if
+    // there is money in it: the boxes have to add up to the total.
+    $categories = sp_income_categories();
+    foreach ( array_keys( $by_type ) as $slug ) {
+        $categories[ $slug ] ??= sp_income_category_label( (string) $slug );
     }
-    $order_dir = ( strtoupper( $_GET['order'] ?? 'DESC' ) === 'ASC' ) ? 'ASC' : 'DESC';
 
-    $rows_sql = "SELECT p.*, u.display_name AS member_name, u.user_email AS member_email,
-                        r.display_name AS recorded_by_name
-                 FROM {$prefix}member_payments p
-                 LEFT JOIN {$wpdb->users} u ON p.user_id = u.ID
-                 LEFT JOIN {$wpdb->users} r ON p.recorded_by = r.ID
-                 WHERE {$where_sql}
-                 ORDER BY {$order_by} {$order_dir}
-                 LIMIT %d OFFSET %d";
+    $total_income = array_sum( array_map( static fn( $box ) => (float) $box->total, $by_type ) );
+    $total_rows   = '' !== $filter_type
+        ? (int) ( $by_type[ $filter_type ]->n ?? 0 )
+        : (int) array_sum( array_map( static fn( $box ) => (int) $box->n, $by_type ) );
+    $total_pages  = (int) ceil( $total_rows / $per_page );
 
-    $query_args = array_merge( $args, [ $per_page, $offset ] );
-    $rows = $wpdb->get_results( $wpdb->prepare( $rows_sql, ...$query_args ) );
+    $rows = $wpdb->get_results( $wpdb->prepare(
+        "SELECT l.*, u.display_name AS member_name, r.display_name AS recorded_by_name
+           FROM {$ledger} l
+           LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+           LEFT JOIN {$wpdb->users} r ON l.recorded_by = r.ID
+          WHERE {$where_sql}
+          ORDER BY l.date DESC, l.source, l.id DESC
+          LIMIT %d OFFSET %d",
+        ...array_merge( $args, [ $per_page, $offset ] )
+    ) );
 
-    $total_rows = (int) ( $stats->total_count ?? 0 );
-    $total_pages = ceil( $total_rows / $per_page );
+    // Refunds and disputes need the whole payment record, not the ledger line.
+    $payments    = [];
+    $payment_ids = [];
+    foreach ( $rows as $row ) {
+        if ( 'payment' === $row->source ) {
+            $payment_ids[] = (int) $row->id;
+        }
+    }
+    if ( $payment_ids ) {
+        foreach ( $wpdb->get_results( "SELECT * FROM {$prefix}member_payments WHERE id IN (" . implode( ',', $payment_ids ) . ')' ) as $payment ) {
+            $payments[ (int) $payment->id ] = $payment;
+        }
+    }
 
-    // Get distinct types and methods for filter dropdowns
-    $types   = $wpdb->get_col( "SELECT DISTINCT type FROM {$prefix}member_payments ORDER BY type" );
-    $methods = $wpdb->get_col( "SELECT DISTINCT method FROM {$prefix}member_payments WHERE method IS NOT NULL AND method != '' ORDER BY method" );
+    $methods = $wpdb->get_col( "SELECT DISTINCT l.method FROM {$ledger} l WHERE l.method IS NOT NULL AND l.method <> '' ORDER BY l.method" );
+
+    // Where each kind of payment is looked after, and who may open it.
+    $open_links = [
+        'donation'     => [ 'sp_manage_finances', 'admin.php?page=sp-donation-edit&donation_id=' ],
+        'order'        => [ 'sp_manage_finances', 'admin.php?page=sp-order-detail&order_id=' ],
+        'registration' => [ 'sp_manage_events', 'admin.php?page=sp-event-edit&id=' ],
+        'lineage'      => [ 'sp_manage_content', 'admin.php?page=sp-lineage-application-edit&id=' ],
+    ];
 
     ?>
     <div class="wrap sp-admin-wrap">
         <h1 class="wp-heading-inline"><?php esc_html_e( 'Payment History', 'societypress' ); ?></h1>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-payment' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Payment', 'societypress' ); ?></a>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-income-categories' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Income Categories', 'societypress' ); ?></a>
         <a href="<?php echo esc_url( $export_url ); ?>" class="page-title-action"><?php esc_html_e( 'Export CSV', 'societypress' ); ?></a>
 
         <?php if ( isset( $_GET['deleted'] ) ) : ?>
@@ -45450,9 +45598,13 @@ function sp_render_finances_page(): void {
         <style>
             .sp-finance-stats { display: flex; gap: 16px; margin: 16px 0; flex-wrap: wrap; }
             .sp-finance-stat { background: #fff; border: 1px solid #c3c4c7; border-radius: 4px; padding: 12px 20px; min-width: 140px; }
+            a.sp-finance-stat { color: inherit; text-decoration: none; }
+            a.sp-finance-stat:hover,
+            a.sp-finance-stat:focus,
+            a.sp-finance-stat[aria-current] { border-color: #0d1f3c; box-shadow: 0 0 0 1px #0d1f3c; }
             .sp-finance-stat-total { background: #0d1f3c; border-color: #0d1f3c; }
-            .sp-finance-stat-total .stat-label { color: #c9d4e6; }
-            .sp-finance-stat-total .stat-value { color: #fff; }
+            .sp-finance-stat.sp-finance-stat-total .stat-label { color: #c9d4e6; }
+            .sp-finance-stat.sp-finance-stat-total .stat-value.money { color: #fff; }
             .sp-finance-income-note { max-width: 760px; margin-top: -4px; }
             .sp-finance-stat .stat-label { font-size: 12px; color: #646970; text-transform: uppercase; letter-spacing: 0.5px; }
             .sp-finance-stat .stat-value { font-size: 24px; font-weight: 600; margin-top: 4px; }
@@ -45469,42 +45621,28 @@ function sp_render_finances_page(): void {
                 <div class="stat-label"><?php esc_html_e( 'Transactions', 'societypress' ); ?></div>
                 <div class="stat-value"><?php echo number_format( $total_rows ); ?></div>
             </div>
-            <div class="sp-finance-stat">
-                <div class="stat-label"><?php esc_html_e( 'Total Amount', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $stats->total_amount ) ); ?></div>
-            </div>
-            <div class="sp-finance-stat">
-                <div class="stat-label"><?php esc_html_e( 'Dues', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $stats->dues_total ) ); ?></div>
-            </div>
-            <div class="sp-finance-stat">
-                <div class="stat-label"><?php esc_html_e( 'Donations', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $donation_income ) ); ?></div>
-            </div>
-            <div class="sp-finance-stat">
-                <div class="stat-label"><?php esc_html_e( 'Store Sales', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $store_income ) ); ?></div>
-            </div>
-            <div class="sp-finance-stat">
-                <div class="stat-label"><?php esc_html_e( 'Event Fees', 'societypress' ); ?></div>
-                <div class="stat-value money"><?php echo esc_html( sp_format_currency( $event_income ) ); ?></div>
-            </div>
+            <?php foreach ( $categories as $slug => $label ) : ?>
+                <a class="sp-finance-stat" href="<?php echo esc_url( add_query_arg( array_map( 'rawurlencode', array_filter( array_merge( $filters, [ 'type' => (string) $slug ] ) ) ), admin_url( 'admin.php?page=sp-finances' ) ) ); ?>"<?php echo $filter_type === (string) $slug ? ' aria-current="true"' : ''; ?>>
+                    <div class="stat-label"><?php echo esc_html( $label ); ?></div>
+                    <div class="stat-value money"><?php echo esc_html( sp_format_currency( (float) ( $by_type[ $slug ]->total ?? 0 ) ) ); ?></div>
+                </a>
+            <?php endforeach; ?>
             <div class="sp-finance-stat sp-finance-stat-total">
                 <div class="stat-label"><?php esc_html_e( 'Total Income', 'societypress' ); ?></div>
                 <div class="stat-value money"><?php echo esc_html( sp_format_currency( $total_income ) ); ?></div>
             </div>
         </div>
-        <p class="description sp-finance-income-note"><?php esc_html_e( 'Total Income spans all sources for the date range — dues, donations, store sales, and event fees. The list below shows dues and other member payments in detail; donations, store sales and event fees are listed on their own screens.', 'societypress' ); ?></p>
+        <p class="description sp-finance-income-note"><?php esc_html_e( 'Everything received is listed here: dues, donations, store orders, event fees and payments you record by hand. Choose a category to see only its payments. Gifts of goods and unpaid orders are left out.', 'societypress' ); ?></p>
 
         <!-- Filters -->
         <form method="get" class="sp-finance-filters">
             <input type="hidden" name="page" value="sp-finances">
             <div>
-                <label for="sp-f-type"><?php esc_html_e( 'Type', 'societypress' ); ?></label>
+                <label for="sp-f-type"><?php esc_html_e( 'Category', 'societypress' ); ?></label>
                 <select name="type" id="sp-f-type">
-                    <option value=""><?php esc_html_e( 'All Types', 'societypress' ); ?></option>
-                    <?php foreach ( $types as $t ) : ?>
-                        <option value="<?php echo esc_attr( $t ); ?>" <?php selected( $filter_type, $t ); ?>><?php echo esc_html( sp_localized_status( $t, 'payment_type' ) ); ?></option>
+                    <option value=""><?php esc_html_e( 'All Categories', 'societypress' ); ?></option>
+                    <?php foreach ( $categories as $slug => $label ) : ?>
+                        <option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $filter_type, (string) $slug ); ?>><?php echo esc_html( $label ); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -45542,9 +45680,9 @@ function sp_render_finances_page(): void {
             <thead>
                 <tr>
                     <th scope="col"><?php esc_html_e( 'Date', 'societypress' ); ?></th>
-                    <th scope="col"><?php esc_html_e( 'Member', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Name', 'societypress' ); ?></th>
                     <th scope="col"><?php esc_html_e( 'Amount', 'societypress' ); ?></th>
-                    <th scope="col"><?php esc_html_e( 'Type', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Category', 'societypress' ); ?></th>
                     <th scope="col"><?php esc_html_e( 'Method', 'societypress' ); ?></th>
                     <th scope="col"><?php esc_html_e( 'Note', 'societypress' ); ?></th>
                     <th scope="col"><?php esc_html_e( 'Recorded By', 'societypress' ); ?></th>
@@ -45555,7 +45693,10 @@ function sp_render_finances_page(): void {
                 <?php if ( empty( $rows ) ) : ?>
                     <tr><td colspan="8" class="sp-text-center sp-p-20"><?php echo sp_arthur_empty_list( 'treasurer' ); ?><?php esc_html_e( 'No transactions found.', 'societypress' ); ?></td></tr>
                 <?php else : ?>
-                    <?php foreach ( $rows as $row ) : ?>
+                    <?php foreach ( $rows as $row ) :
+                        $payment = 'payment' === $row->source ? ( $payments[ (int) $row->id ] ?? null ) : null;
+                        $open    = $open_links[ $row->source ] ?? null;
+                    ?>
                         <tr>
                             <td><?php echo esc_html( $row->date ); ?></td>
                             <td>
@@ -45563,28 +45704,34 @@ function sp_render_finances_page(): void {
                                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-member-edit&user_id=' . $row->user_id ) ); ?>">
                                         <?php echo esc_html( $row->member_name ); ?>
                                     </a>
+                                <?php elseif ( $row->name ) : ?>
+                                    <?php echo esc_html( $row->name ); ?>
                                 <?php else : ?>
-                                    <span class="sp-text-muted">Unknown (ID <?php echo esc_html( $row->user_id ); ?>)</span>
+                                    <span class="sp-text-muted"><?php esc_html_e( 'Unknown', 'societypress' ); ?></span>
                                 <?php endif; ?>
                             </td>
                             <td class="sp-fw-600 <?php echo (float) $row->amount < 0 ? 'sp-text-error' : 'sp-text-success'; ?>"><?php echo esc_html( sp_format_currency( $row->amount ) ); ?></td>
-                            <td><?php echo esc_html( sp_localized_status( $row->type, 'payment_type' ) ); ?></td>
+                            <td><?php echo esc_html( sp_income_category_label( (string) $row->type ) ); ?></td>
                             <td><?php echo $row->method ? esc_html( sp_localized_status( $row->method, 'payment_type' ) ) : '<span class="sp-text-muted">—</span>'; ?></td>
                             <td>
-                                <?php if ( 'open' === ( $row->dispute_status ?? '' ) ) : ?>
+                                <?php if ( 'open' === ( $payment->dispute_status ?? '' ) ) : ?>
                                     <strong class="sp-text-error"><?php esc_html_e( 'Disputed by the card holder', 'societypress' ); ?></strong><br>
                                 <?php endif; ?>
                                 <?php echo $row->note ? esc_html( wp_trim_words( $row->note, 10 ) ) : ''; ?>
                             </td>
                             <td><?php echo $row->recorded_by_name ? esc_html( $row->recorded_by_name ) : ''; ?></td>
                             <td>
-                                <?php echo sp_refund_form_html( 'payment', $row, 'sp-finances' ); // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
+                                <?php if ( $payment ) : ?>
+                                <?php echo sp_refund_form_html( 'payment', $payment, 'sp-finances' ); // phpcs:ignore WordPress.Security.EscapeOutput -- built escaped ?>
                                 <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-finances' ) ); ?>" class="sp-inline" data-sp-confirm="<?php echo esc_attr( __( 'Delete this payment record?', 'societypress' ) ); ?>">
                                     <?php wp_nonce_field( 'sp_delete_payment_' . $row->id ); ?>
                                     <input type="hidden" name="action" value="delete">
                                     <input type="hidden" name="payment_id" value="<?php echo (int) $row->id; ?>">
                                     <button type="submit" class="sp-link-btn"><?php esc_html_e( 'Delete', 'societypress' ); ?></button>
                                 </form>
+                                <?php elseif ( $open && current_user_can( $open[0] ) ) : ?>
+                                    <a href="<?php echo esc_url( admin_url( $open[1] . (int) ( 'registration' === $row->source ? $row->event_id : $row->id ) ) ); ?>"><?php esc_html_e( 'Open', 'societypress' ); ?></a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -45635,7 +45782,7 @@ function sp_handle_record_payment_post(): void {
             $wpdb->insert( $prefix . 'member_payments', [
                 'user_id'     => $user_id,
                 'amount'      => $amount,
-                'type'        => sanitize_text_field( wp_unslash( $_POST['type'] ?? 'dues' ) ),
+                'type'        => sp_income_category_from_post( 'type' ),
                 'method'      => sanitize_text_field( wp_unslash( $_POST['method'] ?? '' ) ) ?: null,
                 'date'        => sanitize_text_field( wp_unslash( $_POST['date'] ?? '' ) ) ?: current_time( 'Y-m-d' ),
                 'note'        => sanitize_text_field( wp_unslash( $_POST['note'] ?? '' ) ) ?: null,
@@ -45698,13 +45845,10 @@ function sp_render_record_payment_page(): void {
                     <td><input type="number" name="amount" id="sp-pay-amount" step="0.01" min="0.01" required class="sp-w-120"> <?php esc_html_e( 'USD', 'societypress' ); ?></td>
                 </tr>
                 <tr>
-                    <th scope="col"><label for="sp-pay-type"><?php esc_html_e( 'Type', 'societypress' ); ?></label></th>
+                    <th scope="col"><label for="sp-pay-type"><?php esc_html_e( 'Category', 'societypress' ); ?></label></th>
                     <td>
                         <select name="type" id="sp-pay-type">
-                            <option value="dues"><?php esc_html_e( 'Dues', 'societypress' ); ?></option>
-                            <option value="donation"><?php esc_html_e( 'Donation', 'societypress' ); ?></option>
-                            <option value="event"><?php esc_html_e( 'Event Fee', 'societypress' ); ?></option>
-                            <option value="other"><?php esc_html_e( 'Other', 'societypress' ); ?></option>
+                            <?php sp_income_category_options(); ?>
                         </select>
                     </td>
                 </tr>
@@ -45737,6 +45881,178 @@ function sp_render_record_payment_page(): void {
                 <button type="submit" class="button button-primary"><?php esc_html_e( 'Record Payment', 'societypress' ); ?></button>
                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-finances' ) ); ?>" class="button"><?php esc_html_e( 'Cancel', 'societypress' ); ?></a>
             </p>
+        </form>
+    </div>
+    <?php
+}
+
+/**
+ * Save the Income Categories screen.
+ *
+ * Runs before the screen is drawn; see sp_handle_screen_post().
+ */
+function sp_handle_income_categories_post(): void {
+    global $wpdb;
+    check_admin_referer( 'sp_income_categories' );
+    if ( ! current_user_can( 'sp_manage_finances' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ) );
+    }
+
+    $builtin = sp_income_builtin_categories();
+    $names   = array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['category_name'] ?? [] ) );
+    $remove  = array_map( 'sanitize_key', (array) wp_unslash( $_POST['category_remove'] ?? [] ) );
+    $saved   = [];
+    $kept    = [];
+
+    foreach ( sp_income_categories() as $slug => $label ) {
+        $slug = (string) $slug;
+        if ( ! isset( $builtin[ $slug ] ) && in_array( $slug, $remove, true ) ) {
+            // Payments already filed here would be left without a name.
+            $used = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}sp_member_payments WHERE type = %s", $slug ) );
+            if ( ! $used ) {
+                continue;
+            }
+            $kept[] = $label;
+        }
+        $name = trim( (string) ( $names[ $slug ] ?? '' ) );
+        $name = '' === $name ? $label : $name;
+        // An untouched built-in name isn't stored, so it stays translated.
+        if ( ! isset( $builtin[ $slug ] ) || $name !== $builtin[ $slug ] ) {
+            $saved[ $slug ] = $name;
+        }
+    }
+
+    // A name saved while the lineage module was on outlives turning it off.
+    $settings = (array) get_option( 'societypress_settings', [] );
+    if ( ! sp_module_enabled( 'lineage' ) && ! empty( $settings['income_categories']['lineage'] ) ) {
+        $saved['lineage'] = $settings['income_categories']['lineage'];
+    }
+
+    $new = trim( sanitize_text_field( wp_unslash( $_POST['new_category'] ?? '' ) ) );
+    if ( '' !== $new ) {
+        // Payments store the slug in a 20-character column.
+        $base = substr( sanitize_key( remove_accents( $new ) ), 0, 16 ) ?: 'category';
+        $slug = $base;
+        for ( $n = 2; isset( $saved[ $slug ] ) || isset( $builtin[ $slug ] ) || is_numeric( $slug ); $n++ ) {
+            $slug = $base . '_' . $n;
+        }
+        $saved[ $slug ] = $new;
+    }
+
+    $allowed = $saved + $builtin;
+    $map     = [];
+    foreach ( (array) wp_unslash( $_POST['event_map'] ?? [] ) as $id => $slug ) {
+        $slug             = sanitize_key( $slug );
+        $map[ (int) $id ] = isset( $allowed[ $slug ] ) ? $slug : 'event';
+    }
+
+    $settings['income_categories'] = $saved;
+    $settings['income_event_map']  = $map;
+    update_option( 'societypress_settings', $settings );
+
+    $args = [ 'page' => 'sp-income-categories', 'saved' => 1 ];
+    if ( $kept ) {
+        $args['kept'] = count( $kept );
+    }
+    wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+    exit;
+}
+sp_handle_screen_post( 'sp-income-categories', 'sp_handle_income_categories_post' );
+
+/**
+ * Income Categories — the names money is filed under, and which one each kind
+ * of event counts toward.
+ *
+ * WHY events are matched by their category: the person running classes wants
+ * one number for classes, and nobody should have to sort registrations by hand
+ * to get it.
+ */
+function sp_render_income_categories_page(): void {
+    global $wpdb;
+    $categories = sp_income_categories();
+    $builtin    = sp_income_builtin_categories();
+    $event_map  = sp_income_event_category_map();
+    $event_cats = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sp_event_categories ORDER BY sort_order, name" );
+    ?>
+    <style id="sp-income-categories-css">
+        .sp-income-cats table { max-width: 700px; }
+        .sp-income-cats td { vertical-align: middle; }
+        .sp-income-cats input[type="text"] { width: 100%; max-width: 320px; }
+    </style>
+    <div class="wrap sp-admin-wrap sp-income-cats">
+        <h1><?php esc_html_e( 'Income Categories', 'societypress' ); ?></h1>
+        <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-finances' ) ); ?>">&larr; <?php esc_html_e( 'Back to Payment History', 'societypress' ); ?></a></p>
+
+        <?php if ( isset( $_GET['saved'] ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Income categories saved.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+        <?php if ( ! empty( $_GET['kept'] ) ) : ?>
+            <div class="notice notice-warning is-dismissible"><p><?php esc_html_e( 'A category with payments recorded in it can’t be removed, so it was kept. You can rename it instead.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-income-categories' ) ); ?>">
+            <?php wp_nonce_field( 'sp_income_categories' ); ?>
+
+            <h2><?php esc_html_e( 'Categories', 'societypress' ); ?></h2>
+            <p class="description"><?php esc_html_e( 'Rename any category by typing over it. Add your own at the bottom.', 'societypress' ); ?></p>
+            <table class="widefat striped">
+                <thead>
+                    <tr>
+                        <th scope="col"><?php esc_html_e( 'Name', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'Remove', 'societypress' ); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ( $categories as $slug => $label ) : ?>
+                        <tr>
+                            <td>
+                                <input type="text" name="category_name[<?php echo esc_attr( $slug ); ?>]" value="<?php echo esc_attr( $label ); ?>" maxlength="60"
+                                    aria-label="<?php /* translators: %s: category name */ echo esc_attr( sprintf( __( 'Name for %s', 'societypress' ), $label ) ); ?>">
+                            </td>
+                            <td>
+                                <?php if ( isset( $builtin[ $slug ] ) ) : ?>
+                                    <span class="sp-text-muted"><?php esc_html_e( 'Always here', 'societypress' ); ?></span>
+                                <?php else : ?>
+                                    <label><input type="checkbox" name="category_remove[]" value="<?php echo esc_attr( $slug ); ?>"> <?php esc_html_e( 'Remove', 'societypress' ); ?></label>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <tr>
+                        <td colspan="2">
+                            <label for="sp-new-income-cat"><?php esc_html_e( 'Add a category', 'societypress' ); ?></label><br>
+                            <input type="text" name="new_category" id="sp-new-income-cat" maxlength="60">
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <?php if ( $event_cats ) : ?>
+                <h2><?php esc_html_e( 'Where event fees go', 'societypress' ); ?></h2>
+                <p class="description"><?php esc_html_e( 'Fees people pay to register are filed by the kind of event. Choose where each kind counts. This applies to past payments too.', 'societypress' ); ?></p>
+                <table class="widefat striped">
+                    <thead>
+                        <tr>
+                            <th scope="col"><?php esc_html_e( 'Kind of event', 'societypress' ); ?></th>
+                            <th scope="col"><?php esc_html_e( 'Counts as', 'societypress' ); ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ( $event_cats as $cat ) : ?>
+                            <tr>
+                                <td><label for="sp-event-map-<?php echo (int) $cat->id; ?>"><?php echo esc_html( $cat->name ); ?></label></td>
+                                <td>
+                                    <select name="event_map[<?php echo (int) $cat->id; ?>]" id="sp-event-map-<?php echo (int) $cat->id; ?>">
+                                        <?php sp_income_category_options( $event_map[ (int) $cat->id ] ?? 'event' ); ?>
+                                    </select>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+
+            <p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Save Categories', 'societypress' ); ?></button></p>
         </form>
     </div>
     <?php
@@ -71105,7 +71421,7 @@ add_action( 'wp_ajax_sp_admin_mark_registration_paid', function (): void {
     // checks under Checks in the Mail, which also confirms the seat.
     $done = $wpdb->update(
         $wpdb->prefix . 'sp_event_registrations',
-        [ 'payment_status' => 'paid' ],
+        [ 'payment_status' => 'paid', 'payment_date' => current_time( 'mysql' ) ],
         [ 'id' => $id, 'payment_method' => 'at_door', 'payment_status' => 'pending' ]
     );
     if ( ! $done ) {
@@ -136609,7 +136925,7 @@ function sp_stripe_record_summary( array $rec ): array {
                     /* translators: 1: member name; 2: payment kind, e.g. Dues; 3: amount; 4: date */
                     __( '%1$s — %2$s payment of %3$s on %4$s', 'societypress' ),
                     $user ? $user->display_name : __( 'Unknown member', 'societypress' ),
-                    sp_localized_status( $row->type, 'payment_type' ),
+                    sp_income_category_label( (string) $row->type ),
                     sp_format_currency( $row->amount ),
                     $row->date
                 ),

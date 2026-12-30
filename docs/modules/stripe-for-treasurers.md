@@ -34,9 +34,10 @@ If your bank statement and SocietyPress don't agree, the difference is almost al
 
 ## How to see what came in (SocietyPress)
 
-**Money → Payment History.** Dues and other member payments, online or by hand, with boxes at the top that also total your store sales and event fees.
+**Money → Payment History.** Everything you've received, online or by hand: dues, donations, store orders and event fees. The boxes at the top total each category. Click one to see only its payments.
 
-- Filter by **Type**, **Method**, or date range to narrow it down — "every Stripe payment in March," for instance.
+- Filter by **Category**, **Method**, or date range to narrow it down — "every Stripe payment in March," for instance.
+- Click **Income Categories** to rename a category, add your own, or choose where each kind of event's fees are counted.
 - Click **Export CSV** to get a spreadsheet for your books or your board report.
 
 The amounts here are what members *paid*, before Stripe's fee. That's the right number for "income" in your books.

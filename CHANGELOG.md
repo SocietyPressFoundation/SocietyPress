@@ -20,6 +20,20 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.284] — 2026-12-30
+
+### Added
+- **Income categories.** Payments can now be filed under Store Products, Seminar and Classes as well as Dues, Donations, Event Fees and Other. Rename them or add your own under Money → Payment History → Income Categories.
+- **Event fees sort themselves.** Choose which category each kind of event counts toward, and its registration fees are filed there, past ones included. Seminars and classes are matched for you to start with.
+
+### Changed
+- **Payment History now lists everything you've received in one place:** dues, donations, store orders, event fees and lineage application fees. Each category has its own total, and choosing one shows only its payments. The CSV export matches what's on screen.
+- Total Income now includes payments recorded by hand as an event fee or as Other. They were left out before.
+
+### Fixed
+- An in-person event payment now keeps the date you marked it paid, so it shows up in the right month.
+- The Total Income box on Payment History is readable again: white on navy instead of green on navy.
+
 ## [1.5.283] — 2026-12-29
 
 ### Fixed

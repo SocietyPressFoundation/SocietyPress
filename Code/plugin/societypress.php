@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.287
+ * Version:     1.5.288
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.287' );
+define( 'SOCIETYPRESS_VERSION', '1.5.288' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -14983,6 +14983,7 @@ add_action( 'admin_head', function () {
 .sp-inline-form--tight  { margin-top: -10px; }
 
 /* Filter checkboxes inline with their <label> spacing. */
+.sp-filter-joined                 { margin: 0 4px 0 8px; }
 .sp-filter-checkbox-label         { margin-left: 8px; cursor: pointer; }
 .sp-filter-checkbox-label--tight  { margin-left: 6px; }
 
@@ -27466,6 +27467,7 @@ class SP_Members_List_Table extends WP_List_Table {
      *   Phone       — Harold looks members up by phone constantly
      *   Plan        — which membership tier they're on
      *   Status      — active, expired, grace period, etc.
+     *   Joined      — who is new, and how long everyone else has been around
      *   Expiration  — when their membership runs out
      */
     public function get_columns(): array {
@@ -27476,6 +27478,7 @@ class SP_Members_List_Table extends WP_List_Table {
             'phone'      => __( 'Phone', 'societypress' ),
             'plan'       => __( 'Plan', 'societypress' ),
             'status'     => __( 'Status', 'societypress' ),
+            'joined'     => __( 'Joined', 'societypress' ),
             'expiration' => __( 'Expiration', 'societypress' ),
         ];
     }
@@ -27488,8 +27491,18 @@ class SP_Members_List_Table extends WP_List_Table {
             'name'       => [ 'last_name', true ],   // Default sort: last name A→Z
             'plan'       => [ 'tier_id', false ],
             'status'     => [ 'status', false ],
+            'joined'     => [ 'join_date', true ],    // First click: newest first
             'expiration' => [ 'expiration_date', false ],
         ];
+    }
+
+    /**
+     * The date typed in the "Joined since" box, or '' if it isn't a real one.
+     */
+    protected static function joined_since(): string {
+        $date = sanitize_text_field( wp_unslash( $_GET['joined_since'] ?? '' ) );
+        $real = DateTime::createFromFormat( '!Y-m-d', $date );
+        return $real && $real->format( 'Y-m-d' ) === $date ? $date : '';
     }
 
     /**
@@ -27652,6 +27665,15 @@ class SP_Members_List_Table extends WP_List_Table {
     }
 
     /**
+     * Joined column — blank when the join date isn't on file.
+     */
+    protected function column_joined( $item ): string {
+        return empty( $item->join_date )
+            ? '—'
+            : esc_html( sp_format_wall_clock( $item->join_date, get_option( 'date_format', 'F j, Y' ) ) );
+    }
+
+    /**
      * Expiration column — shows the date, or "Lifetime" if null.
      */
     protected function column_expiration( $item ): string {
@@ -27735,6 +27757,12 @@ class SP_Members_List_Table extends WP_List_Table {
             );
         }
         echo '</select>';
+
+        printf(
+            '<label class="sp-filter-joined">%s <input type="date" name="joined_since" value="%s"></label>',
+            esc_html__( 'Joined since', 'societypress' ),
+            esc_attr( self::joined_since() )
+        );
 
         // Member type checkboxes — Individual and/or Organization
         // WHY: Checkboxes feel more natural than a dropdown for a binary toggle.
@@ -27820,6 +27848,12 @@ class SP_Members_List_Table extends WP_List_Table {
             $values[] = (int) $group_filter;
         }
 
+        $joined_since = self::joined_since();
+        if ( $joined_since ) {
+            $where[]  = 'm.join_date >= %s';
+            $values[] = $joined_since;
+        }
+
         // Member type filter — checkboxes for individual / organization.
         // WHY: If neither or both are checked, show all (no filter). If only one
         //      is checked, filter to that type. This way unchecking "Organizations"
@@ -27862,10 +27896,11 @@ class SP_Members_List_Table extends WP_List_Table {
         $where_sql = ! empty( $where ) ? 'WHERE ' . implode( ' AND ', $where ) : '';
 
         // Sorting — default to last_name ASC
-        $allowed_orderby = [ 'last_name', 'tier_id', 'status', 'expiration_date' ];
-        $orderby = $_GET['orderby'] ?? 'last_name';
+        $allowed_orderby = [ 'last_name', 'tier_id', 'status', 'join_date', 'expiration_date' ];
+        $orderby = $_GET['orderby'] ?? '';
         if ( ! in_array( $orderby, $allowed_orderby, true ) ) {
-            $orderby = 'last_name';
+            // Asking who joined since a date means wanting the newest first.
+            return [ $where_sql, $values, $joined_since ? 'join_date' : 'last_name', $joined_since ? 'DESC' : 'ASC' ];
         }
         $order = ( $_GET['order'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
 
@@ -28265,7 +28300,7 @@ add_action( 'admin_init', function () {
 
         // Back to the same filtered list, to carry on with the next batch.
         $back = [ 'page' => 'sp-members', 'contact_logged' => $logged ];
-        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'show_individual', 'show_organization' ] as $key ) {
+        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'joined_since', 'show_individual', 'show_organization' ] as $key ) {
             if ( isset( $_REQUEST[ $key ] ) && '' !== $_REQUEST[ $key ] ) {
                 $back[ $key ] = rawurlencode( sanitize_text_field( wp_unslash( $_REQUEST[ $key ] ) ) );
             }
@@ -29075,7 +29110,7 @@ function sp_render_members_page(): void {
         // list in a new tab (browser "Print → Save as PDF"). We carry the active
         // search + filter params through so the printout matches what's on screen.
         $sp_print_args = [ 'page' => 'sp-members', 'sp_print' => 1 ];
-        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'sp_filter', 'orderby', 'order', 'show_individual', 'show_organization', 'filter_action' ] as $sp_pk ) {
+        foreach ( [ 's', 'member_status', 'member_tier', 'member_group', 'joined_since', 'sp_filter', 'orderby', 'order', 'show_individual', 'show_organization', 'filter_action' ] as $sp_pk ) {
             if ( isset( $_GET[ $sp_pk ] ) && $_GET[ $sp_pk ] !== '' ) {
                 $sp_print_args[ $sp_pk ] = sanitize_text_field( wp_unslash( $_GET[ $sp_pk ] ) );
             }

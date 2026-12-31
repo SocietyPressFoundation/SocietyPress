@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.288] — 2026-12-31
+
+### Added
+- **See who joined since a date.** The Members screen has a Joined Since box and a Joined column you can sort. Newest members come first.
+
 ## [1.5.287] — 2026-12-31
 
 ### Added

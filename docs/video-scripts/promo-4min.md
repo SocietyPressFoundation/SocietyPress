@@ -73,7 +73,7 @@ quick walk-through, not a feature list read aloud.*
 **NARRATION:**
 > Members and dues: membership levels, renewals, a member directory
 > where each member chooses what others can see, and a "My Account" page
-> where members update their own details. Sensitive member data is
+> where members update their own details. Street addresses are
 > encrypted in the database.
 
 **ON SCREEN:** Join page → checkout showing card, Apple Pay, Google Pay,

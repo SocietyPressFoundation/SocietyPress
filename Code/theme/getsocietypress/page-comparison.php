@@ -242,7 +242,7 @@ get_header();
                     <!-- Compliance -->
                     <tr class="cmp-matrix__group"><td colspan="4">Compliance &amp; security</td></tr>
                     <tr><td>GDPR data exporters / erasers</td><td class="cmp-matrix__sp">✓</td><td>~</td><td>✓</td></tr>
-                    <tr><td>Sensitive member fields encrypted at rest</td><td class="cmp-matrix__sp">✓ (XChaCha20)</td><td>?</td><td>~ (infrastructure-level, AWS)</td></tr>
+                    <tr><td>Street addresses and extra phone numbers encrypted at rest</td><td class="cmp-matrix__sp">✓ (libsodium)</td><td>?</td><td>~ (infrastructure-level, AWS)</td></tr>
                     <tr><td>PWA / mobile-installable</td><td class="cmp-matrix__sp">✓</td><td>✗</td><td>~</td></tr>
 
                 </tbody>

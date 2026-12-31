@@ -78,7 +78,7 @@ get_header();
 
                 <div class="onepager__feature">
                     <h3>Member data protection</h3>
-                    <p>Sensitive member fields (phone, address, date of birth) are encrypted at rest using modern cryptography. The system has built-in GDPR export and erasure tools. Your members' data lives on your own hosting, under your society's control &mdash; not on a vendor's server.</p>
+                    <p>Members' street addresses and their cell, work and other extra phone numbers are encrypted in the database. The system has built-in GDPR export and erasure tools. Your members' data lives on your own hosting, under your society's control &mdash; not on a vendor's server.</p>
                 </div>
 
                 <div class="onepager__feature">

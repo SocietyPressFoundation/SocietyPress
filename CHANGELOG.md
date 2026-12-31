@@ -3093,8 +3093,8 @@ product. The Theme Exchange adds saved looks and bundles from other societies,
 and full child themes that have been read line by line before they carry a
 badge.
 
-**Under it.** 77 custom tables, ~107 AJAX endpoints, XChaCha20-Poly1305
-encryption for sensitive member data, GDPR exporters and erasers, a PWA, and
+**Under it.** 77 custom tables, ~107 AJAX endpoints, XSalsa20-Poly1305
+encryption for street addresses and extra phone numbers, GDPR exporters and erasers, a PWA, and
 ~7,900 translatable strings with templates for the plugin and parent theme.
 
 **What it tells us.** Once a week an install sends its society name, website

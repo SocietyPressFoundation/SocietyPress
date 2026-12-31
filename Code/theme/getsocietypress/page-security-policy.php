@@ -103,7 +103,7 @@ get_header();
             <li>Insecure direct object references (IDOR) exposing member data</li>
             <li>Zip-slip, path traversal, or file inclusion</li>
             <li>Server-side request forgery (SSRF)</li>
-            <li>Cryptographic weaknesses (encryption at rest uses libsodium's XChaCha20-Poly1305; flaws there are high-priority)</li>
+            <li>Cryptographic weaknesses (encryption at rest uses libsodium's XSalsa20-Poly1305; flaws there are high-priority)</li>
             <li>Information disclosure of PII or credentials</li>
         </ul>
 

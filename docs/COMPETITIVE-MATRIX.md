@@ -44,7 +44,7 @@
 | CSV import / export | ✓ (86+ ENS field mappings) | ✓ | ✓ | ✓ |
 | Member directory (public/members-only) | ✓ (privacy layers) | ✓ | ✓ | ✓ |
 | Custom fields | ✓ | Limited | ✓ | ✓ |
-| Contact data encryption at rest | ✓ (XChaCha20-Poly1305) | ✗ | ? | ✗ |
+| Street address and extra phone encryption at rest | ✓ (XSalsa20-Poly1305) | ✗ | ? | ✗ |
 | Profile photo upload | ✓ | ✗ | ✓ | ✓ |
 | Named member groups | ✓ | ✓ | ✓ | ✓ |
 | Pending approval workflow | ✓ | ✗ | ✓ | ✓ |

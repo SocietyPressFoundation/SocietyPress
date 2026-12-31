@@ -312,8 +312,8 @@ preview with matched columns, duplicates flagged.
 "Export everything."
 
 **NARRATION:**
-> Members trust you with their addresses and phone numbers. SocietyPress
-> encrypts that information in the database, hides email addresses from
+> Members trust you with their personal details. SocietyPress encrypts
+> street addresses and extra phone numbers in the database, hides email addresses from
 > spam robots, and includes the privacy tools that data-protection laws
 > expect. Backups can be copied to your society's own Google Drive. You
 > can export everything, every table and every record, whenever you

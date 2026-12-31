@@ -246,11 +246,12 @@ get_header();
                 </summary>
                 <div class="faq-item__answer">
                     <p>
-                        Sensitive fields (phone numbers, street addresses, dates of
-                        birth) are stored encrypted using the same modern security
-                        standard used by Signal and WhatsApp &mdash; even someone who
-                        gained access to your database wouldn&rsquo;t be able to read
-                        them. Every admin screen verifies your identity and permissions
+                        Street addresses, cell, work and other extra phone numbers,
+                        and your payment keys are stored encrypted. Someone who got
+                        a copy of your database alone couldn&rsquo;t read them. A
+                        member&rsquo;s main phone number, email, city and date of birth
+                        are not encrypted. The site needs some of them for
+                        directory searches. Every admin screen verifies your identity and permissions
                         before showing or saving anything. Email addresses on public
                         pages are obfuscated to slow down scraping bots.
                     </p>
@@ -572,8 +573,9 @@ get_header();
                         checker keeps the plugin and theme current, the
                         platform is built to ship as a single audited
                         package rather than a kitchen-sink of unrelated
-                        plugins, and member data is encrypted at rest with
-                        XChaCha20-Poly1305 via libsodium. Open source
+                        plugins, and members' street addresses and extra phone
+                        numbers are encrypted at rest with XSalsa20-Poly1305
+                        via libsodium. Open source
                         actually makes security <em>better</em>, not worse:
                         anyone can read every line, and anyone reporting a
                         vulnerability follows the public disclosure policy

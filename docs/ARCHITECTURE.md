@@ -464,8 +464,8 @@ Each widget type has two functions:
 
 ## Encryption
 
-- Algorithm: XChaCha20-Poly1305 via PHP `sodium_*` functions (libsodium)
-- Key stored as WordPress option (generated on first use)
+- Algorithm: XSalsa20-Poly1305 via PHP's `sodium_crypto_secretbox()` (libsodium)
+- Key derived from `AUTH_KEY` and `SECURE_AUTH_KEY` in `wp-config.php`; never stored in the database
 - Applied to 7 sensitive member fields: cell, work_phone, alt_phone, fax, address_1, address_2, seasonal_address_1
 - Phone (home) and city/state left plaintext for directory search/sort
 - Helper functions: `sp_encrypt()`, `sp_decrypt()`, `sp_get_encryption_key()`, `sp_member_encrypt_fields()`, `sp_member_decrypt_row()`, `sp_member_decrypt_rows()`

@@ -137,8 +137,9 @@ groups, and what they're researching.
 
 ### Privacy
 
-- All sensitive fields (name, address, phone, email, tier, notes,
-  research content, group) are encrypted at rest via XChaCha20-Poly1305
+- Street addresses, the seasonal street address, and cell, work, alternate
+  and fax numbers are encrypted at rest via XSalsa20-Poly1305. Name, main
+  phone, email, city and date of birth are not
 - Frontend email addresses are obfuscated with base64 splitting and
   JavaScript reassembly to defeat scrapers
 - Directory visibility is controlled by a combination of per-field
@@ -690,8 +691,8 @@ One unified search box, across everything:
 
 ## Security & Privacy
 
-- **XChaCha20-Poly1305** field-level encryption via libsodium for all
-  sensitive member data at rest
+- **XSalsa20-Poly1305** field-level encryption via libsodium for members'
+  street addresses and extra phone numbers, and for payment keys
 - **Nonce verification** on every admin form and AJAX endpoint
 - **Capability checks** on every admin page
 - **Frontend email obfuscation** (base64 split + JS reassembly)

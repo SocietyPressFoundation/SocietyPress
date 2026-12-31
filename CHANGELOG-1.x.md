@@ -2634,7 +2634,7 @@ lineage programs, and research help — without third-party services.
 - Renewal reminders, lapsed-member workflows, lifetime members
 - Pending-changes queue so member-initiated edits land in moderation
 - CSV import with field mapping; full data export
-- XChaCha20-Poly1305 encryption (via libsodium) on phone numbers and
+- XSalsa20-Poly1305 encryption (via libsodium) on phone numbers and
   street addresses at rest
 
 **Optional modules** (toggle in Settings → Modules)

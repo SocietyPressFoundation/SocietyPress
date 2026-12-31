@@ -61,7 +61,8 @@ can do this" over "a developer will figure it out."
 Plus: page builder (40 widgets), design system (live-preview color and
 typography controls), email system (logged, merge-tagged, dev-mode), unified
 admin sidebar, a setup wizard, a custom login page, full site lockdown,
-field-level encryption for sensitive data (XChaCha20-Poly1305), GDPR
+encryption of street addresses, extra phone numbers and payment keys
+(XSalsa20-Poly1305), GDPR
 exporters and erasers, and search across every module.
 
 A complete breakdown lives in [`docs/FEATURES.md`](docs/FEATURES.md).

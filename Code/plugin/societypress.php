@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.286
+ * Version:     1.5.287
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.286' );
+define( 'SOCIETYPRESS_VERSION', '1.5.287' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -1113,6 +1113,7 @@ function sp_create_tables(): void {
     dbDelta( "CREATE TABLE {$prefix}member_payments (
         id          BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
         user_id     BIGINT(20) UNSIGNED NOT NULL,
+        payer_name  VARCHAR(255)        NULL,
         amount      DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
         type        VARCHAR(20)         NOT NULL DEFAULT 'dues',
         method      VARCHAR(50)         NULL,
@@ -1132,6 +1133,9 @@ function sp_create_tables(): void {
         KEY stripe_refund_id (stripe_refund_id),
         KEY refund_of (refund_of)
     ) {$charset_collate};" );
+    // WHY payer_name: someone who isn't a member can hand over cash or a check
+    // too. Their row has user_id 0 and the name typed on the form.
+    //
     // WHY refunds are rows of their own (refund_of points at the original)
     // rather than a flag on the original: a partial refund has to be shown
     // as the amount it was, the original payment really did happen, and a
@@ -2532,6 +2536,45 @@ function sp_create_tables(): void {
         KEY kind_ref (kind, ref_id),
         KEY code (code)
     ) {$charset_collate};" );
+
+    // ========================================================================
+    // sp_deposits and sp_deposit_items — trips to the bank
+    //
+    // WHY items point at a payment instead of copying it: the money stays in
+    //      its own table (payments, donations, orders, registrations). The
+    //      amount is kept as well, because a slip has to go on matching the
+    //      bank statement after a payment is later edited or deleted.
+    // ========================================================================
+    dbDelta( "CREATE TABLE {$prefix}deposits (
+        id           BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        deposit_date DATE                NOT NULL,
+        note         VARCHAR(255)        NULL,
+        created_by   BIGINT(20) UNSIGNED NULL,
+        created_at   DATETIME            NOT NULL,
+        PRIMARY KEY  (id),
+        KEY deposit_date (deposit_date)
+    ) {$charset_collate};" );
+
+    dbDelta( "CREATE TABLE {$prefix}deposit_items (
+        id           BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+        deposit_id   BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+        source       VARCHAR(20)         NOT NULL,
+        source_id    BIGINT(20) UNSIGNED NOT NULL,
+        method       VARCHAR(20)         NOT NULL,
+        check_number VARCHAR(30)         NULL,
+        reference    VARCHAR(50)         NULL,
+        amount       DECIMAL(10,2)       NOT NULL DEFAULT 0.00,
+        undo_data    TEXT                NULL,
+        created_by   BIGINT(20) UNSIGNED NULL,
+        created_at   DATETIME            NOT NULL,
+        PRIMARY KEY  (id),
+        UNIQUE KEY source_row (source, source_id),
+        KEY deposit_id (deposit_id),
+        KEY created_at (created_at)
+    ) {$charset_collate};" );
+
+    // Checks dated before this went to the bank without us.
+    add_option( 'sp_deposits_start', current_time( 'Y-m-d' ), '', false );
 
     // ========================================================================
     // sp_orders — Store purchase orders
@@ -9478,6 +9521,24 @@ add_action( 'admin_menu', function () {
         'sp_render_finances_page'
     );
 
+    sp_add_admin_page(
+        'societypress',
+        __( 'Record Cash or Check — SocietyPress', 'societypress' ),
+        __( 'Record Cash or Check', 'societypress' ),
+        'manage_options',
+        'sp-record-cash',
+        'sp_render_record_cash_page'
+    );
+
+    sp_add_admin_page(
+        'societypress',
+        __( 'Bank Deposits — SocietyPress', 'societypress' ),
+        __( 'Bank Deposits', 'societypress' ),
+        'manage_options',
+        'sp-deposits',
+        'sp_render_deposits_page'
+    );
+
     // Hidden page for recording a new payment (linked from finances page)
     sp_add_admin_page(
         '',
@@ -10187,6 +10248,9 @@ function sp_get_menu_capability_map(): array {
         // Finances
         'sp-finances'              => 'sp_manage_finances',
         'sp-record-payment'        => 'sp_manage_finances',
+        'sp-record-cash'           => 'sp_manage_finances',
+        'sp-deposits'              => 'sp_manage_finances',
+        'sp-checks'                => 'sp_manage_finances',
         'sp-income-categories'     => 'sp_manage_finances',
         'sp-donations'             => 'sp_manage_finances',
         'sp-donation-edit'         => 'sp_manage_finances',
@@ -16073,7 +16137,7 @@ function sp_default_menu_config(): array {
               // History) so listing it here was a silent no-op — the group asked
               // for a screen that can never render in it. It is an action taken
               // from Payment History, not a place of its own.
-              'items' => [ 'sp-finances', 'sp-checks', 'sp-donations', 'sp-campaigns',
+              'items' => [ 'sp-finances', 'sp-record-cash', 'sp-deposits', 'sp-checks', 'sp-donations', 'sp-campaigns',
                            [ 'heading' => __( 'Store', 'societypress' ) ],
                            'sp-store-products', 'sp-orders' ] ],
 
@@ -25560,7 +25624,7 @@ function sp_record_check_payments(): array {
     $found  = [];
 
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT p.id, p.amount, p.type, p.date, u.display_name AS who
+        "SELECT p.id, p.amount, p.type, p.date, COALESCE(u.display_name, p.payer_name) AS who
          FROM {$prefix}member_payments p
          LEFT JOIN {$wpdb->users} u ON u.ID = p.user_id
          WHERE ( %f > 0 AND p.amount >= %f ) OR p.date < '1990-01-01' OR p.date > %s
@@ -41814,7 +41878,7 @@ function sp_ajax_admin_member_search(): void {
 
     $like = '%' . $wpdb->esc_like( $q ) . '%';
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT m.user_id, u.display_name, u.user_email
+        "SELECT m.user_id, m.first_name, m.last_name, u.display_name, u.user_email
          FROM {$prefix}members m
          JOIN {$wpdb->users} u ON m.user_id = u.ID
          WHERE u.display_name LIKE %s
@@ -41822,9 +41886,11 @@ function sp_ajax_admin_member_search(): void {
             OR m.first_name LIKE %s
             OR m.last_name LIKE %s
             OR CONCAT(m.last_name, ', ', m.first_name) LIKE %s
+            OR CONCAT(m.first_name, ' ', m.last_name) LIKE %s
+            OR CONCAT(m.preferred_name, ' ', m.last_name) LIKE %s
          ORDER BY u.display_name ASC
          LIMIT 20",
-        $like, $like, $like, $like, $like
+        $like, $like, $like, $like, $like, $like, $like
     ) );
 
     $results = [];
@@ -41832,7 +41898,8 @@ function sp_ajax_admin_member_search(): void {
         $email     = sp_real_email( $r->user_email ) ? ' (' . sp_real_email( $r->user_email ) . ')' : '';
         $results[] = [
             'id'    => (int) $r->user_id,
-            'label' => $r->display_name . $email,
+            // Some display names are only a login name.
+            'label' => ( trim( $r->first_name . ' ' . $r->last_name ) ?: $r->display_name ) . $email,
         ];
     }
     wp_send_json_success( [ 'results' => $results ] );
@@ -42002,6 +42069,8 @@ function sp_print_member_autocomplete_assets(): void {
  *     @type string $placeholder  Input placeholder text.
  *     @type bool   $required     Mark the visible input required. Default false.
  *     @type string $input_id     id for the text input (for <label for>). Default random.
+ *     @type string $text_name    name= for the visible text, on forms that also accept a non-member.
+ *     @type string $empty        Message when nobody matches.
  * }
  */
 function sp_render_member_autocomplete( string $field_name, array $args = [] ): void {
@@ -42016,8 +42085,8 @@ function sp_render_member_autocomplete( string $field_name, array $args = [] ): 
     ?>
     <span class="sp-member-ac" data-sp-member-ac
           data-nonce="<?php echo esc_attr( wp_create_nonce( 'sp_admin_member_search' ) ); ?>"
-          data-empty="<?php echo esc_attr__( 'No matching members found.', 'societypress' ); ?>">
-        <input type="text" id="<?php echo esc_attr( $input_id ); ?>"
+          data-empty="<?php echo esc_attr( $args['empty'] ?? __( 'No matching members found.', 'societypress' ) ); ?>">
+        <input type="text" id="<?php echo esc_attr( $input_id ); ?>"<?php echo empty( $args['text_name'] ) ? '' : ' name="' . esc_attr( $args['text_name'] ) . '"'; ?>
                class="sp-member-ac-input" role="combobox" aria-autocomplete="list"
                aria-expanded="false" aria-controls="<?php echo esc_attr( $list_id ); ?>"
                autocomplete="off" placeholder="<?php echo esc_attr( $placeholder ); ?>"
@@ -45474,7 +45543,7 @@ function sp_income_ledger_sql(): string {
     $unreceived = sp_donation_unreceived_statuses();
 
     return "(
-        SELECT 'payment' AS source, id, user_id, NULL AS name, NULL AS email, amount, type, method, date, note, recorded_by, created_at, NULL AS event_id
+        SELECT 'payment' AS source, id, user_id, payer_name AS name, NULL AS email, amount, type, method, date, note, recorded_by, created_at, NULL AS event_id
           FROM {$p}member_payments
         UNION ALL
         SELECT 'donation', id, user_id, donor_name, donor_email, amount, 'donation', payment_method, date, note, recorded_by, created_at, NULL
@@ -45503,7 +45572,8 @@ function sp_income_ledger_sql(): string {
  *      looking at. Two copies of this filter would drift, and an export that
  *      quietly disagrees with the screen is worse than no export.
  *
- * Expects the query to alias sp_income_ledger_sql() as l and wp_users as u.
+ * Expects the query to alias sp_income_ledger_sql() as l, wp_users as u and
+ * sp_deposit_items (which holds reference and check numbers) as i.
  *
  * @param array $f Output of sp_finances_filters_from_request().
  * @return array{0: string, 1: array} WHERE SQL with placeholders, and its args.
@@ -45531,8 +45601,9 @@ function sp_finances_filter_where( array $f ): array {
     }
     if ( $f['s'] ) {
         $like    = '%' . $wpdb->esc_like( $f['s'] ) . '%';
-        $where[] = '(u.display_name LIKE %s OR l.name LIKE %s OR l.note LIKE %s)';
-        array_push( $args, $like, $like, $like );
+        $where[] = "(u.display_name LIKE %s OR l.name LIKE %s OR l.note LIKE %s OR i.reference LIKE %s OR i.check_number = %s OR CONCAT('R-', 1000 + i.id) = %s
+            OR l.user_id IN (SELECT user_id FROM {$wpdb->prefix}sp_members WHERE CONCAT(first_name, ' ', last_name) LIKE %s))";
+        array_push( $args, $like, $like, $like, $like, $f['s'], strtoupper( $f['s'] ), $like );
     }
 
     return [ implode( ' AND ', $where ), $args ];
@@ -45560,10 +45631,11 @@ function sp_ajax_export_payments(): void {
 
     [ $where_sql, $args ] = sp_finances_filter_where( sp_finances_filters_from_request() );
 
-    $sql = "SELECT l.*, u.display_name AS member_name, u.user_email AS member_email,
+    $sql = "SELECT l.*, i.id AS item_id, i.reference, u.display_name AS member_name, u.user_email AS member_email,
                    r.display_name AS recorded_by_name
             FROM {$ledger} l
             LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+            LEFT JOIN {$wpdb->prefix}sp_deposit_items i ON i.source = l.source AND i.source_id = l.id
             LEFT JOIN {$wpdb->users} r ON l.recorded_by = r.ID
             WHERE {$where_sql}
             ORDER BY l.date DESC, l.source, l.id DESC";
@@ -45579,6 +45651,7 @@ function sp_ajax_export_payments(): void {
         __( 'Category', 'societypress' ),
         __( 'Method', 'societypress' ),
         __( 'Note', 'societypress' ),
+        __( 'Reference', 'societypress' ),
         __( 'Recorded By', 'societypress' ),
         __( 'Recorded At', 'societypress' ),
     ];
@@ -45601,6 +45674,7 @@ function sp_ajax_export_payments(): void {
             sp_income_category_label( (string) $p->type ),
             $p->method ? sp_localized_status( (string) $p->method, 'payment_type' ) : '',
             $p->note ?? '',
+            sp_cash_reference( (int) $p->item_id, $p->reference ),
             $p->recorded_by_name ?? '',
             $p->created_at,
         ];
@@ -45668,6 +45742,7 @@ function sp_render_finances_page(): void {
     $box_sql = "SELECT l.type, COUNT(*) AS n, SUM(l.amount) AS total
                   FROM {$ledger} l
                   LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+                  LEFT JOIN {$wpdb->prefix}sp_deposit_items i ON i.source = l.source AND i.source_id = l.id
                  WHERE {$box_where}
                  GROUP BY l.type";
     $by_type = [];
@@ -45689,9 +45764,10 @@ function sp_render_finances_page(): void {
     $total_pages  = (int) ceil( $total_rows / $per_page );
 
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT l.*, u.display_name AS member_name, r.display_name AS recorded_by_name
+        "SELECT l.*, i.id AS item_id, i.reference, u.display_name AS member_name, r.display_name AS recorded_by_name
            FROM {$ledger} l
            LEFT JOIN {$wpdb->users} u ON l.user_id = u.ID
+           LEFT JOIN {$wpdb->prefix}sp_deposit_items i ON i.source = l.source AND i.source_id = l.id
            LEFT JOIN {$wpdb->users} r ON l.recorded_by = r.ID
           WHERE {$where_sql}
           ORDER BY l.date DESC, l.source, l.id DESC
@@ -45726,6 +45802,7 @@ function sp_render_finances_page(): void {
     ?>
     <div class="wrap sp-admin-wrap">
         <h1 class="wp-heading-inline"><?php esc_html_e( 'Payment History', 'societypress' ); ?></h1>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-cash' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Cash or Check', 'societypress' ); ?></a>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-payment' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Payment', 'societypress' ); ?></a>
         <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-income-categories' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Income Categories', 'societypress' ); ?></a>
         <a href="<?php echo esc_url( $export_url ); ?>" class="page-title-action"><?php esc_html_e( 'Export CSV', 'societypress' ); ?></a>
@@ -45805,7 +45882,7 @@ function sp_render_finances_page(): void {
             </div>
             <div>
                 <label for="sp-f-search"><?php esc_html_e( 'Search', 'societypress' ); ?></label>
-                <input type="search" name="s" id="sp-f-search" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php echo esc_attr__( 'Name or note...', 'societypress' ); ?>">
+                <input type="search" name="s" id="sp-f-search" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php echo esc_attr__( 'Name, note or number…', 'societypress' ); ?>">
             </div>
             <div>
                 <button type="submit" class="button"><?php esc_html_e( 'Filter', 'societypress' ); ?></button>
@@ -45856,6 +45933,9 @@ function sp_render_finances_page(): void {
                             <td>
                                 <?php if ( 'open' === ( $payment->dispute_status ?? '' ) ) : ?>
                                     <strong class="sp-text-error"><?php esc_html_e( 'Disputed by the card holder', 'societypress' ); ?></strong><br>
+                                <?php endif; ?>
+                                <?php if ( $row->item_id ) : ?>
+                                    <?php echo esc_html( sp_cash_reference( (int) $row->item_id, $row->reference ) ); ?><br>
                                 <?php endif; ?>
                                 <?php echo $row->note ? esc_html( wp_trim_words( $row->note, 10 ) ) : ''; ?>
                             </td>
@@ -46022,6 +46102,880 @@ function sp_render_record_payment_page(): void {
                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-finances' ) ); ?>" class="button"><?php esc_html_e( 'Cancel', 'societypress' ); ?></a>
             </p>
         </form>
+    </div>
+    <?php
+}
+
+// ============================================================================
+// CASH AND CHECKS — recording money received by hand, and taking it to the bank
+//
+// WHY the money itself stays in the payments, donations, orders and
+//      registrations tables: Payment History already reads all of them, and a
+//      second copy would drift. sp_deposit_items only remembers what a bank
+//      deposit needs: the check number, and which deposit the payment went in.
+// ============================================================================
+
+/**
+ * Paid-through dates a dues payment could give a member, keyed by years paid.
+ *
+ * Empty when there is no date to move: a membership that never expires, or a
+ * member who has died.
+ *
+ * @return array<int, string> Years => Y-m-d.
+ */
+function sp_cash_renewal_options( int $user_id ): array {
+    $member = $user_id ? sp_get_member_by_user_id( $user_id ) : null;
+    if ( ! $member || 'deceased' === $member->status || ( 'active' === $member->status && ! $member->expiration_date ) ) {
+        return [];
+    }
+    $settings = sp_settings();
+    // Matches sp_membership_activate_from_payment(): a pending applicant's date
+    // is only a placeholder.
+    $current = 'pending' === $member->status ? null : $member->expiration_date;
+    $options = [];
+    for ( $years = 1; $years <= max( 1, (int) ( $settings['membership_max_years'] ?? 1 ) ); $years++ ) {
+        $options[ $years ] = sp_membership_compute_expiration( $years, $settings, $current );
+    }
+    return array_filter( $options );
+}
+
+/**
+ * A stored date in the society's own date format.
+ */
+function sp_cash_date( ?string $date ): string {
+    return $date ? date_i18n( get_option( 'date_format' ), strtotime( $date ) ) : '';
+}
+
+/**
+ * Tell the form about the person just chosen: where their membership stands,
+ * what a dues payment would do to it, and any check they already promised.
+ */
+add_action( 'wp_ajax_sp_cash_payer', 'sp_ajax_cash_payer' );
+function sp_ajax_cash_payer(): void {
+    if ( ! check_ajax_referer( 'sp_cash_payer', 'nonce', false ) || ! current_user_can( 'sp_manage_finances' ) ) {
+        wp_send_json_error( [], 403 );
+    }
+    global $wpdb;
+    $user_id = absint( $_GET['user_id'] ?? 0 );
+    $name    = strtolower( trim( sanitize_text_field( wp_unslash( $_GET['name'] ?? '' ) ) ) );
+    $member  = $user_id ? sp_get_member_by_user_id( $user_id ) : null;
+
+    $about = '';
+    if ( $member ) {
+        $tier  = $wpdb->get_row( $wpdb->prepare( "SELECT name, price FROM {$wpdb->prefix}sp_membership_tiers WHERE id = %d", (int) $member->tier_id ) );
+        $about = $tier ? sprintf(
+            /* translators: 1: membership plan name, 2: yearly dues */
+            __( '%1$s plan, %2$s a year.', 'societypress' ),
+            $tier->name, sp_format_currency( (float) $tier->price )
+        ) . ' ' : '';
+        $about .= $member->expiration_date && 'pending' !== $member->status
+            /* translators: %s: date */
+            ? sprintf( __( 'Paid through %s.', 'societypress' ), sp_cash_date( $member->expiration_date ) )
+            : ( 'pending' === $member->status ? __( 'Waiting to become a member.', 'societypress' ) : __( 'No expiration date.', 'societypress' ) );
+    }
+
+    $kinds    = sp_check_pledge_kinds();
+    $promised = [];
+    foreach ( sp_checks_pending() as $c ) {
+        if ( $user_id ? $c->user_id === $user_id : ( '' !== $name && strtolower( trim( $c->name ) ) === $name ) ) {
+            $promised[] = [
+                'key'   => $c->source . ':' . $c->id,
+                'label' => sprintf(
+                    /* translators: 1: amount, 2: what it pays for, 3: date promised, 4: memo code */
+                    __( '%1$s for %2$s, promised %3$s, memo code %4$s', 'societypress' ),
+                    sp_format_currency( $c->amount ), $kinds[ $c->kind ] ?? $c->kind, sp_cash_date( $c->pledged ), $c->code ?: '—'
+                ),
+            ];
+        }
+    }
+
+    $renew = [];
+    foreach ( sp_cash_renewal_options( $user_id ) as $years => $date ) {
+        $renew[] = [
+            'years' => $years,
+            /* translators: 1: number of years, 2: new expiration date */
+            'label' => sprintf( _n( '%1$d year, paid through %2$s', '%1$d years, paid through %2$s', $years, 'societypress' ), $years, sp_cash_date( $date ) ),
+        ];
+    }
+    wp_send_json_success( [ 'about' => $about, 'renew' => $renew, 'promised' => $promised ] );
+}
+
+/**
+ * The number SocietyPress gives an entry, for writing on the check or envelope.
+ */
+function sp_cash_number( int $item_id ): string {
+    return 'R-' . ( 1000 + $item_id );
+}
+
+/**
+ * An entry's number, followed by the society's own reference if it has one.
+ */
+function sp_cash_reference( int $item_id, ?string $own ): string {
+    return $item_id ? sp_cash_number( $item_id ) . ( $own ? ' / ' . $own : '' ) : '';
+}
+
+/**
+ * Remember a hand-recorded payment so it can go in a bank deposit.
+ *
+ * @param string     $reference The society's own number for it, if any.
+ * @param array|null $undo      What it takes to reverse the entry; null when it can't be.
+ * @return int The entry's id; see sp_cash_number().
+ */
+function sp_deposit_item_add( string $source, int $source_id, string $method, float $amount, string $check_number, string $reference, ?array $undo ): int {
+    global $wpdb;
+    $wpdb->replace( $wpdb->prefix . 'sp_deposit_items', [
+        'deposit_id'   => 0,
+        'source'       => $source,
+        'source_id'    => $source_id,
+        'method'       => $method,
+        'check_number' => $check_number ?: null,
+        'reference'    => $reference ?: null,
+        'amount'       => $amount,
+        'undo_data'    => null === $undo ? null : wp_json_encode( $undo ),
+        'created_by'   => get_current_user_id(),
+        'created_at'   => current_time( 'mysql' ),
+    ] );
+    return (int) $wpdb->insert_id;
+}
+
+/**
+ * Deposit items with the name and category each payment has in the ledger.
+ */
+function sp_deposit_items_get( string $where_sql ): array {
+    global $wpdb;
+    return (array) $wpdb->get_results(
+        "SELECT i.*, l.id AS ledger_id, l.type, l.note, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', m.first_name, m.last_name)), ''), u.display_name, l.name) AS payer
+           FROM {$wpdb->prefix}sp_deposit_items i
+           LEFT JOIN " . sp_income_ledger_sql() . " l ON l.source = i.source AND l.id = i.source_id
+           LEFT JOIN {$wpdb->users} u ON u.ID = l.user_id
+           LEFT JOIN {$wpdb->prefix}sp_members m ON m.user_id = l.user_id
+          WHERE {$where_sql}
+          ORDER BY i.id"
+    );
+}
+
+/**
+ * Record Cash or Check: save an entry, or undo one.
+ *
+ * Runs before the screen is drawn; see sp_handle_screen_post().
+ */
+function sp_handle_record_cash_post(): void {
+    global $wpdb;
+    $prefix = $wpdb->prefix . 'sp_';
+    check_admin_referer( 'sp_record_cash' );
+    if ( ! current_user_can( 'sp_manage_finances' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ) );
+    }
+    $back = admin_url( 'admin.php?page=sp-record-cash' );
+
+    if ( isset( $_POST['undo_item'] ) ) {
+        $item = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$prefix}deposit_items WHERE id = %d AND deposit_id = 0 AND undo_data IS NOT NULL", absint( $_POST['undo_item'] ) ) );
+        if ( $item && $wpdb->delete( $prefix . 'deposit_items', [ 'id' => (int) $item->id, 'deposit_id' => 0 ] ) ) {
+            $wpdb->delete( $prefix . ( 'donation' === $item->source ? 'donations' : 'member_payments' ), [ 'id' => (int) $item->source_id ] );
+            $undo = json_decode( $item->undo_data, true );
+            // Put the membership back only if nothing has changed it since.
+            if ( ! empty( $undo['user_id'] ) ) {
+                $wpdb->update(
+                    $prefix . 'members',
+                    [ 'status' => $undo['status'], 'expiration_date' => $undo['expiration_date'] ],
+                    [ 'user_id' => (int) $undo['user_id'], 'status' => 'active', 'expiration_date' => $undo['new_date'] ]
+                );
+            }
+        }
+        wp_safe_redirect( add_query_arg( 'undone', $item ? 1 : 0, $back ) );
+        exit;
+    }
+
+    $user_id  = absint( $_POST['user_id'] ?? 0 );
+    $name     = trim( sanitize_text_field( wp_unslash( $_POST['payer_name'] ?? '' ) ) );
+    $method   = 'cash' === ( $_POST['method'] ?? '' ) ? 'cash' : 'check';
+    $number   = 'check' === $method ? substr( sanitize_text_field( wp_unslash( $_POST['check_number'] ?? '' ) ), 0, 30 ) : '';
+    $own_ref  = substr( sanitize_text_field( wp_unslash( $_POST['reference'] ?? '' ) ), 0, 50 );
+    $amount   = round( (float) ( $_POST['amount'] ?? 0 ), 2 );
+    $date     = sanitize_text_field( wp_unslash( $_POST['date'] ?? '' ) );
+    $type     = sp_income_category_from_post( 'type' );
+    $promised = sanitize_text_field( wp_unslash( $_POST['promised'] ?? '' ) );
+    $today    = current_time( 'Y-m-d' );
+
+    // A check they promised on the website: closing the promise files the
+    // money, so nothing else is recorded here.
+    if ( '' !== $promised ) {
+        foreach ( sp_checks_pending() as $c ) {
+            if ( $c->source . ':' . $c->id !== $promised ) {
+                continue;
+            }
+            $ref = 'donation' === $c->source ? $c->id : (int) $wpdb->get_var( $wpdb->prepare( "SELECT ref_id FROM {$prefix}check_pledges WHERE id = %d", $c->id ) );
+            sp_check_close( $c->source, $c->id, 'received' );
+            if ( 'dues' === $c->kind ) {
+                $ref = (int) $wpdb->get_var( $wpdb->prepare(
+                    "SELECT id FROM {$prefix}member_payments WHERE user_id = %d AND note LIKE %s ORDER BY id DESC LIMIT 1",
+                    $ref, '%' . $wpdb->esc_like( $c->code ) . '%'
+                ) );
+            }
+            $source = [ 'donation' => 'donation', 'dues' => 'payment', 'event' => 'registration', 'order' => 'order' ][ $c->kind ];
+            $item = $ref ? sp_deposit_item_add( $source, $ref, 'check', $c->amount, $number, $own_ref, null ) : 0;
+            wp_safe_redirect( add_query_arg( [ 'saved' => 'promised', 'item' => $item ], $back ) );
+            exit;
+        }
+        sp_screen_post_error( __( 'That promised check was already marked received. Look for it in the list below or in Payment History.', 'societypress' ) );
+        return;
+    }
+
+    $member = $user_id ? sp_get_member_by_user_id( $user_id ) : null;
+    $real   = DateTime::createFromFormat( '!Y-m-d', $date );
+    $error  = '';
+    if ( ! $member && empty( $_POST['not_member'] ) ) {
+        $error = __( 'Choose the member from the list that appears as you type. If this person isn\'t a member, tick "Not a member".', 'societypress' );
+    } elseif ( ! $member && '' === $name ) {
+        $error = __( 'Enter the name of the person who paid.', 'societypress' );
+    } elseif ( $amount <= 0 ) {
+        $error = __( 'Enter the amount received.', 'societypress' );
+    } elseif ( ! $real || $real->format( 'Y-m-d' ) !== $date || $date > $today ) {
+        $error = __( 'Enter the date the money was received. It can\'t be in the future.', 'societypress' );
+    } elseif ( ! $member && 'dues' === $type ) {
+        $error = __( 'Dues have to go to a member. Add the person as a member first, or choose a different category.', 'societypress' );
+    }
+    if ( $error ) {
+        sp_screen_post_error( $error );
+        return;
+    }
+
+    if ( $member ) {
+        $name = trim( $member->first_name . ' ' . $member->last_name );
+    }
+    $note = sanitize_textarea_field( wp_unslash( $_POST['note'] ?? '' ) );
+    /* translators: %s: check number */
+    $note = trim( ( $number ? sprintf( __( 'Check #%s', 'societypress' ), $number ) . ( $note ? '. ' : '' ) : '' ) . $note );
+
+    $row = [
+        'user_id'     => $member ? $user_id : 0,
+        'payer_name'  => $member ? null : $name,
+        'amount'      => $amount,
+        'type'        => $type,
+        'method'      => $method,
+        'date'        => $date,
+        'note'        => $note ?: null,
+        'recorded_by' => get_current_user_id(),
+        'created_at'  => current_time( 'mysql' ),
+    ];
+    $source = 'payment';
+    $undo   = [];
+    $new    = '';
+    $id     = 0;
+    $years  = absint( $_POST['renew_years'] ?? 0 );
+    $dates  = $member && 'dues' === $type && ! empty( $_POST['renew'] ) ? sp_cash_renewal_options( $user_id ) : [];
+
+    if ( isset( $dates[ $years ] ) ) {
+        $new  = $dates[ $years ];
+        $undo = [
+            'user_id'         => $user_id,
+            'status'          => $member->status,
+            'expiration_date' => $member->expiration_date,
+            'new_date'        => $new,
+        ];
+        sp_membership_activate_from_payment( $user_id, 0, $years, $amount, '', $method, '', $row, $id );
+    } elseif ( 'donation' === $type && sp_module_enabled( 'donations' ) ) {
+        // Gifts go with the other donations, where thank-you letters come from.
+        $source = 'donation';
+        $wpdb->insert( $prefix . 'donations', [
+            'user_id'        => $member ? $user_id : null,
+            'donor_name'     => $name,
+            'donor_email'    => $member ? sp_real_email( get_userdata( $user_id )->user_email ?? '' ) : null,
+            'amount'         => $amount,
+            'gross_amount'   => $amount,
+            'payment_method' => $method,
+            'type'           => 'cash',
+            'date'           => $date,
+            'note'           => $note ?: null,
+            'recorded_by'    => get_current_user_id(),
+            'created_at'     => current_time( 'mysql' ),
+        ] );
+        $id = (int) $wpdb->insert_id;
+    } else {
+        $wpdb->insert( $prefix . 'member_payments', $row );
+        $id = (int) $wpdb->insert_id;
+    }
+
+    if ( ! $id ) {
+        error_log( 'SocietyPress cash/check entry not saved: ' . $wpdb->last_error );
+        sp_screen_post_error( __( 'The payment could not be saved. Please try again.', 'societypress' ) );
+        return;
+    }
+    $item = sp_deposit_item_add( $source, $id, $method, $amount, $number, $own_ref, $undo );
+
+    wp_safe_redirect( add_query_arg( array_filter( [
+        'saved'  => $new ?: ( $member && 'dues' === $type ? 'nodate' : 1 ),
+        'item'   => $item,
+        'method' => $method,
+        'type'   => $type,
+        'date'   => $date,
+    ] ), $back ) );
+    exit;
+}
+sp_handle_screen_post( 'sp-record-cash', 'sp_handle_record_cash_post' );
+
+/**
+ * Record Cash or Check: one form for money that arrives by hand or by mail.
+ *
+ * WHY it stays put after saving: the person using it usually has a stack of
+ *      envelopes, and the running totals let them check the stack against what
+ *      they typed before it goes to the bank.
+ */
+function sp_render_record_cash_page(): void {
+    $error = sp_screen_post_error();
+    // After a mistake, give back what was typed. After a save, keep the parts
+    // that are usually the same for the next envelope.
+    $from  = $error ? wp_unslash( $_POST ) : wp_unslash( $_GET );
+    $val   = static fn( string $k, string $default = '' ): string => is_scalar( $from[ $k ] ?? null ) ? sanitize_text_field( (string) $from[ $k ] ) : $default;
+    $saved = $error ? '' : $val( 'saved' );
+    $items = sp_deposit_items_get( "i.created_at >= '" . esc_sql( current_time( 'Y-m-d' ) ) . "'" );
+    $sum   = [ 'cash' => 0.0, 'check' => 0.0 ];
+
+    sp_print_member_autocomplete_assets();
+    ?>
+    <style id="sp-record-cash-css">
+        .sp-cash-form { max-width: 700px; background: #fff; border: 1px solid #c3c4c7; border-radius: 4px; padding: 4px 20px 12px; margin: 16px 0 24px; }
+        .sp-cash-form [hidden] { display: none; }
+        .sp-cash-form .form-table td fieldset label { display: inline-block; margin-right: 24px !important; }
+        .sp-cash-form #sp-cash-note { width: 100%; }
+        .sp-cash-box { background: #f0f6fc; border-left: 4px solid #0d1f3c; padding: 8px 12px; margin-top: 10px; }
+        .sp-cash-box label { display: block; margin: 6px 0; }
+        .sp-cash-list { max-width: 1000px; }
+        .sp-cash-scroll { overflow-x: auto; }
+        .sp-cash-list tfoot th { font-weight: 600; }
+    </style>
+    <div class="wrap sp-admin-wrap">
+        <h1 class="wp-heading-inline"><?php esc_html_e( 'Record Cash or Check', 'societypress' ); ?></h1>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Bank Deposits', 'societypress' ); ?></a>
+        <hr class="wp-header-end">
+        <?php if ( $error ) : ?>
+            <div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div>
+        <?php elseif ( '' !== $saved ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php
+                if ( absint( $val( 'item' ) ) ) {
+                    /* translators: %s: reference number, e.g. R-1001 */
+                    echo wp_kses( sprintf( __( 'Saved as %s. Write that number on the check or envelope.', 'societypress' ), '<strong>' . esc_html( sp_cash_number( absint( $val( 'item' ) ) ) ) . '</strong>' ), [ 'strong' => [] ] );
+                } else {
+                    esc_html_e( 'Saved.', 'societypress' );
+                }
+                echo ' ';
+                if ( 'promised' === $saved ) {
+                    esc_html_e( 'The promised check is marked received.', 'societypress' );
+                } elseif ( 'nodate' === $saved ) {
+                    esc_html_e( 'The member\'s renewal date was not changed.', 'societypress' );
+                } elseif ( preg_match( '/^\d{4}-\d\d-\d\d$/', $saved ) ) {
+                    /* translators: %s: date */
+                    echo esc_html( sprintf( __( 'The member is now paid through %s.', 'societypress' ), sp_cash_date( $saved ) ) );
+                }
+            ?></p></div>
+        <?php elseif ( '1' === $val( 'undone' ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Entry removed. If it had moved a renewal date, the old date is back.', 'societypress' ); ?></p></div>
+        <?php elseif ( '0' === $val( 'undone' ) ) : ?>
+            <div class="notice notice-error"><p><?php esc_html_e( 'That entry could not be removed. It may already be in a bank deposit.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-cash' ) ); ?>" class="sp-cash-form" id="sp-cash-form"
+              data-nonce="<?php echo esc_attr( wp_create_nonce( 'sp_cash_payer' ) ); ?>">
+            <?php wp_nonce_field( 'sp_record_cash' ); ?>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="sp-cash-payer"><?php esc_html_e( 'Received from', 'societypress' ); ?></label></th>
+                    <td>
+                        <?php sp_render_member_autocomplete( 'user_id', [
+                            'input_id'    => 'sp-cash-payer',
+                            'required'    => true,
+                            'text_name'   => 'payer_name',
+                            'placeholder' => __( 'Search for a member by name…', 'societypress' ),
+                            'value'       => $error ? absint( $val( 'user_id' ) ) : 0,
+                            'value_label' => $error ? $val( 'payer_name' ) : '',
+                            'empty'       => __( 'No member by that name. If they aren\'t a member, tick the box below.', 'societypress' ),
+                        ] ); ?>
+                        <p><label><input type="checkbox" name="not_member" id="sp-cash-guest" value="1" <?php checked( $error && $val( 'not_member' ) ); ?>> <?php esc_html_e( 'Not a member', 'societypress' ); ?></label></p>
+                        <div aria-live="polite">
+                            <p class="description" id="sp-cash-about"></p>
+                            <div class="sp-cash-box" id="sp-cash-promised" hidden></div>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Paid by', 'societypress' ); ?></th>
+                    <td>
+                        <fieldset>
+                            <legend class="screen-reader-text"><?php esc_html_e( 'Paid by', 'societypress' ); ?></legend>
+                            <label><input type="radio" name="method" value="check" <?php checked( $val( 'method', 'check' ) !== 'cash' ); ?>> <?php esc_html_e( 'Check', 'societypress' ); ?></label>
+                            <label><input type="radio" name="method" value="cash" <?php checked( $val( 'method' ), 'cash' ); ?>> <?php esc_html_e( 'Cash', 'societypress' ); ?></label>
+                        </fieldset>
+                    </td>
+                </tr>
+                <tr id="sp-cash-number-row">
+                    <th scope="row"><label for="sp-cash-number"><?php esc_html_e( 'Check number', 'societypress' ); ?></label></th>
+                    <td><input type="text" name="check_number" id="sp-cash-number" maxlength="30" inputmode="numeric" value="<?php echo esc_attr( $error ? $val( 'check_number' ) : '' ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="sp-cash-ref"><?php esc_html_e( 'Your reference number (optional)', 'societypress' ); ?></label></th>
+                    <td>
+                        <input type="text" name="reference" id="sp-cash-ref" maxlength="50" aria-describedby="sp-cash-ref-help" value="<?php echo esc_attr( $error ? $val( 'reference' ) : '' ); ?>">
+                        <p class="description" id="sp-cash-ref-help"><?php esc_html_e( 'From a receipt book, for example. SocietyPress also gives every entry its own number when you save.', 'societypress' ); ?></p>
+                    </td>
+                </tr>
+                <tr data-sp-cash-new>
+                    <th scope="row"><label for="sp-cash-amount"><?php esc_html_e( 'Amount', 'societypress' ); ?></label></th>
+                    <td><input type="number" name="amount" id="sp-cash-amount" step="0.01" min="0.01" required value="<?php echo esc_attr( $error ? $val( 'amount' ) : '' ); ?>"></td>
+                </tr>
+                <tr data-sp-cash-new>
+                    <th scope="row"><label for="sp-cash-date"><?php esc_html_e( 'Date received', 'societypress' ); ?></label></th>
+                    <td><input type="date" name="date" id="sp-cash-date" required max="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" value="<?php echo esc_attr( $val( 'date', current_time( 'Y-m-d' ) ) ); ?>"></td>
+                </tr>
+                <tr data-sp-cash-new>
+                    <th scope="row"><label for="sp-cash-type"><?php esc_html_e( 'What it\'s for', 'societypress' ); ?></label></th>
+                    <td>
+                        <select name="type" id="sp-cash-type"><?php sp_income_category_options( $val( 'type', 'dues' ) ); ?></select>
+                        <div class="sp-cash-box" id="sp-cash-renew" hidden>
+                            <label><input type="checkbox" name="renew" id="sp-cash-renew-on" value="1" checked> <?php esc_html_e( 'Renew their membership', 'societypress' ); ?></label>
+                            <label for="sp-cash-years" class="screen-reader-text"><?php esc_html_e( 'Years paid for', 'societypress' ); ?></label>
+                            <select name="renew_years" id="sp-cash-years"></select>
+                        </div>
+                    </td>
+                </tr>
+                <tr data-sp-cash-new>
+                    <th scope="row"><label for="sp-cash-note"><?php esc_html_e( 'Note (optional)', 'societypress' ); ?></label></th>
+                    <td><input type="text" name="note" id="sp-cash-note" value="<?php echo esc_attr( $error ? $val( 'note' ) : '' ); ?>"></td>
+                </tr>
+            </table>
+            <p class="submit"><button type="submit" class="button button-primary" id="sp-cash-save"><?php esc_html_e( 'Save and Add Another', 'societypress' ); ?></button></p>
+        </form>
+
+        <h2><?php esc_html_e( 'Entered today', 'societypress' ); ?></h2>
+        <?php if ( ! $items ) : ?>
+            <p><?php esc_html_e( 'Nothing yet.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <div class="sp-cash-scroll"><table class="widefat striped sp-cash-list">
+                <thead><tr>
+                    <th scope="col"><?php esc_html_e( 'Reference', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'From', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'For', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Paid by', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Check number', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Amount', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Actions', 'societypress' ); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ( $items as $item ) :
+                    if ( ! $item->ledger_id ) {
+                        continue; // Deleted from Payment History since.
+                    }
+                    $sum[ $item->method ] += (float) $item->amount;
+                    ?>
+                    <tr>
+                        <td><?php echo esc_html( sp_cash_reference( (int) $item->id, $item->reference ) ); ?></td>
+                        <td><?php echo esc_html( (string) $item->payer ); ?></td>
+                        <td><?php echo esc_html( sp_income_category_label( (string) $item->type ) ); ?></td>
+                        <td><?php echo esc_html( sp_localized_status( $item->method, 'payment_type' ) ); ?></td>
+                        <td><?php echo esc_html( (string) $item->check_number ); ?></td>
+                        <td><?php echo esc_html( sp_format_currency( (float) $item->amount ) ); ?></td>
+                        <td>
+                            <?php if ( (int) $item->deposit_id ) : ?>
+                                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits&deposit=' . (int) $item->deposit_id ) ); ?>"><?php esc_html_e( 'Deposited', 'societypress' ); ?></a>
+                            <?php elseif ( null !== $item->undo_data ) : ?>
+                                <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-cash' ) ); ?>" data-sp-confirm="<?php echo esc_attr__( 'Remove this entry? If it moved a renewal date, the old date comes back.', 'societypress' ); ?>">
+                                    <?php wp_nonce_field( 'sp_record_cash', '_wpnonce', true ); ?>
+                                    <input type="hidden" name="undo_item" value="<?php echo (int) $item->id; ?>">
+                                    <?php /* translators: %s: payer name */ ?>
+                                    <button type="submit" class="sp-link-btn" aria-label="<?php echo esc_attr( sprintf( __( 'Remove the entry for %s', 'societypress' ), (string) $item->payer ) ); ?>"><?php esc_html_e( 'Remove', 'societypress' ); ?></button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                    <?php foreach ( [ __( 'Cash', 'societypress' ) => $sum['cash'], __( 'Checks', 'societypress' ) => $sum['check'], __( 'Total', 'societypress' ) => array_sum( $sum ) ] as $label => $total ) : ?>
+                        <tr><th scope="row" colspan="5"><?php echo esc_html( $label ); ?></th><th colspan="2"><?php echo esc_html( sp_format_currency( $total ) ); ?></th></tr>
+                    <?php endforeach; ?>
+                </tfoot>
+            </table></div>
+        <?php endif; ?>
+    </div>
+    <script id="sp-record-cash-js">
+    ( function () {
+        var form   = document.getElementById( 'sp-cash-form' );
+        var payer  = document.getElementById( 'sp-cash-payer' );
+        var userId = form.querySelector( '.sp-member-ac-value' );
+        var guest  = document.getElementById( 'sp-cash-guest' );
+        var about  = document.getElementById( 'sp-cash-about' );
+        var box    = document.getElementById( 'sp-cash-promised' );
+        var renew  = document.getElementById( 'sp-cash-renew' );
+        var years  = document.getElementById( 'sp-cash-years' );
+        var type   = document.getElementById( 'sp-cash-type' );
+        var save   = document.getElementById( 'sp-cash-save' );
+        var heading = <?php echo wp_json_encode( __( 'They already promised a check on the website. Is this it?', 'societypress' ) ); ?>;
+        var noText  = <?php echo wp_json_encode( __( 'No, this is a different payment', 'societypress' ) ); ?>;
+        var failed  = <?php echo wp_json_encode( __( 'Could not look this person up. Reload the page and try again.', 'societypress' ) ); ?>;
+        var turn = 0;
+
+        function refresh() {
+            var cash = form.querySelector( '[name="method"]:checked' ).value === 'cash';
+            document.getElementById( 'sp-cash-number-row' ).hidden = cash;
+            // A promised check can only be a check.
+            box.hidden = cash || ! box.children.length;
+            box.querySelectorAll( 'input' ).forEach( function ( i ) { i.disabled = box.hidden; } );
+            var pick = box.querySelector( 'input:checked' );
+            var used = ! box.hidden && pick && pick.value !== '';
+            form.querySelectorAll( '[data-sp-cash-new]' ).forEach( function ( row ) {
+                row.hidden = used;
+                row.querySelectorAll( 'input, select' ).forEach( function ( i ) { i.disabled = used; } );
+            } );
+            renew.hidden = type.value !== 'dues' || ! years.options.length;
+            if ( renew.hidden ) {
+                renew.querySelectorAll( 'input, select' ).forEach( function ( i ) { i.disabled = true; } );
+            }
+        }
+        function option( value, text, checked ) {
+            var label = document.createElement( 'label' );
+            var radio = document.createElement( 'input' );
+            radio.type = 'radio';
+            radio.name = 'promised';
+            radio.value = value;
+            radio.checked = checked;
+            label.appendChild( radio );
+            label.appendChild( document.createTextNode( ' ' + text ) );
+            box.appendChild( label );
+        }
+        function clear() {
+            turn++;
+            about.textContent = '';
+            box.innerHTML = '';
+            years.innerHTML = '';
+            save.disabled = false;
+            refresh();
+        }
+        function lookup() {
+            clear();
+            var name = guest.checked ? payer.value.trim() : '';
+            if ( ! userId.value && ! name ) { return; }
+            var mine = turn;
+            // Saving before the answer is back would skip the renewal.
+            save.disabled = true;
+            fetch( window.ajaxurl + '?action=sp_cash_payer&nonce=' + encodeURIComponent( form.dataset.nonce ) +
+                '&user_id=' + encodeURIComponent( userId.value ) + '&name=' + encodeURIComponent( name ), { credentials: 'same-origin' } )
+                .then( function ( r ) { return r.json(); } )
+                .then( function ( res ) {
+                    if ( mine !== turn ) { return; }
+                    if ( ! res.success ) { throw new Error(); }
+                    about.textContent = res.data.about;
+                    res.data.renew.forEach( function ( o ) { years.add( new Option( o.label, o.years ) ); } );
+                    if ( res.data.promised.length ) {
+                        var p = document.createElement( 'strong' );
+                        p.textContent = heading;
+                        box.appendChild( p );
+                        res.data.promised.forEach( function ( o, i ) { option( o.key, o.label, i === 0 ); } );
+                        option( '', noText, false );
+                    }
+                    save.disabled = false;
+                    refresh();
+                } )
+                .catch( function () {
+                    if ( mine === turn ) { about.textContent = failed; }
+                } );
+        }
+        userId.addEventListener( 'change', function () { guest.checked = false; lookup(); } );
+        payer.addEventListener( 'input', clear );
+        payer.addEventListener( 'change', function () { if ( guest.checked ) { lookup(); } } );
+        guest.addEventListener( 'change', function () {
+            if ( guest.checked ) { userId.value = ''; }
+            lookup();
+        } );
+        form.addEventListener( 'change', function ( e ) {
+            if ( e.target.name === 'method' || e.target.name === 'promised' || e.target === type ) { refresh(); }
+        } );
+        // A double click must not record the money twice.
+        form.addEventListener( 'submit', function () { save.disabled = true; } );
+        window.addEventListener( 'pageshow', function ( e ) { if ( e.persisted ) { save.disabled = false; } } );
+        lookup();
+        if ( ! payer.value ) { payer.focus(); }
+    } )();
+    </script>
+    <?php
+}
+
+/**
+ * Cash and checks received but not yet in a bank deposit.
+ *
+ * WHY a start date: a society may have years of checks on file that went to the
+ *      bank long ago. Only money dated from the day deposits were introduced,
+ *      or entered on the Record Cash or Check form, is offered here.
+ */
+function sp_deposits_waiting(): array {
+    global $wpdb;
+    return (array) $wpdb->get_results( $wpdb->prepare(
+        "SELECT l.source, l.id, l.type, l.date, l.amount, LOWER(l.method) AS method, i.id AS item_id, i.check_number, i.reference, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', m.first_name, m.last_name)), ''), u.display_name, l.name) AS payer
+           FROM " . sp_income_ledger_sql() . " l
+           LEFT JOIN {$wpdb->prefix}sp_deposit_items i ON i.source = l.source AND i.source_id = l.id
+           LEFT JOIN {$wpdb->users} u ON u.ID = l.user_id
+           LEFT JOIN {$wpdb->prefix}sp_members m ON m.user_id = l.user_id
+          WHERE LOWER(l.method) IN ('cash','check') AND l.amount > 0
+            AND COALESCE(i.deposit_id, 0) = 0 AND ( i.id IS NOT NULL OR l.date >= %s )
+          ORDER BY method, l.date, l.source, l.id",
+        get_option( 'sp_deposits_start', current_time( 'Y-m-d' ) )
+    ) );
+}
+
+/**
+ * Bank Deposits: make a deposit, or take one apart.
+ *
+ * Runs before the screen is drawn; see sp_handle_screen_post().
+ */
+function sp_handle_deposits_post(): void {
+    global $wpdb;
+    $deposits = $wpdb->prefix . 'sp_deposits';
+    $items    = $wpdb->prefix . 'sp_deposit_items';
+    check_admin_referer( 'sp_deposits' );
+    if ( ! current_user_can( 'sp_manage_finances' ) ) {
+        wp_die( esc_html__( 'You do not have permission to do that.', 'societypress' ) );
+    }
+    $back = admin_url( 'admin.php?page=sp-deposits' );
+
+    if ( isset( $_POST['delete_deposit'] ) ) {
+        $id = absint( $_POST['delete_deposit'] );
+        $wpdb->update( $items, [ 'deposit_id' => 0 ], [ 'deposit_id' => $id ] );
+        $wpdb->delete( $deposits, [ 'id' => $id ] );
+        wp_safe_redirect( add_query_arg( 'deleted', 1, $back ) );
+        exit;
+    }
+
+    $date   = sanitize_text_field( wp_unslash( $_POST['deposit_date'] ?? '' ) );
+    $real   = DateTime::createFromFormat( '!Y-m-d', $date );
+    $picked = array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['items'] ?? [] ) );
+    if ( ! $picked || ! $real || $real->format( 'Y-m-d' ) !== $date ) {
+        sp_screen_post_error( __( 'Tick at least one payment and enter the deposit date.', 'societypress' ) );
+        return;
+    }
+
+    $wpdb->insert( $deposits, [
+        'deposit_date' => $date,
+        'note'         => sanitize_text_field( wp_unslash( $_POST['deposit_note'] ?? '' ) ) ?: null,
+        'created_by'   => get_current_user_id(),
+        'created_at'   => current_time( 'mysql' ),
+    ] );
+    $id    = (int) $wpdb->insert_id;
+    $count = 0;
+    if ( $id ) {
+        foreach ( sp_deposits_waiting() as $row ) {
+            if ( ! in_array( $row->source . ':' . $row->id, $picked, true ) ) {
+                continue;
+            }
+            $key = [ 'source' => $row->source, 'source_id' => (int) $row->id ];
+            // Payments filed elsewhere have no item yet. The unique key keeps
+            // two people depositing at once from adding it twice.
+            if ( ! $row->item_id ) {
+                $wpdb->query( $wpdb->prepare(
+                    "INSERT IGNORE INTO {$items} (deposit_id, source, source_id, method, amount, created_by, created_at) VALUES (0, %s, %d, %s, %f, %d, %s)",
+                    $row->source, $row->id, $row->method, $row->amount, get_current_user_id(), current_time( 'mysql' )
+                ) );
+            }
+            // Only an item still at zero can be claimed, so two people making a
+            // deposit at once can't both bank the same check.
+            $count += (int) $wpdb->update( $items, [ 'deposit_id' => $id, 'amount' => $row->amount, 'method' => $row->method ], $key + [ 'deposit_id' => 0 ] );
+        }
+    }
+    if ( ! $count ) {
+        $wpdb->delete( $deposits, [ 'id' => $id ] );
+        sp_screen_post_error( __( 'Those payments are already in a deposit.', 'societypress' ) );
+        return;
+    }
+    wp_safe_redirect( add_query_arg( [ 'deposit' => $id, 'made' => 1 ], $back ) );
+    exit;
+}
+sp_handle_screen_post( 'sp-deposits', 'sp_handle_deposits_post' );
+
+/**
+ * One deposit as a page to print and take to the bank.
+ */
+function sp_render_deposit_slip( object $deposit ): void {
+    $items  = sp_deposit_items_get( 'i.deposit_id = ' . (int) $deposit->id );
+    $checks = array_filter( $items, static fn( $i ) => 'check' === $i->method );
+    $cash   = array_filter( $items, static fn( $i ) => 'cash' === $i->method );
+    $total  = static fn( array $rows ): float => array_sum( array_map( static fn( $i ) => (float) $i->amount, $rows ) );
+    $org    = trim( sp_settings()['organization_name'] ?? '' ) ?: get_bloginfo( 'name' );
+    $maker  = get_userdata( (int) $deposit->created_by );
+    ?>
+    <style id="sp-deposit-slip-css">
+        .sp-slip { max-width: 760px; background: #fff; border: 1px solid #c3c4c7; padding: 20px 28px; margin: 16px 0; }
+        .sp-slip td:last-child, .sp-slip th:last-child { text-align: right; }
+        .sp-slip-actions form { display: inline-block; margin-left: 8px; }
+        @media print {
+            #wpadminbar, #adminmenumain, #wpfooter, #screen-meta-links, .sp-admin-search, .notice, .sp-slip-actions, .sp-no-print, .sp-report-problem-btn { display: none !important; }
+            html.wp-toolbar { padding-top: 0; }
+            #wpcontent { margin: 0; padding: 0; }
+            .sp-slip { border: 0; padding: 0; max-width: none; }
+        }
+    </style>
+    <div class="wrap sp-admin-wrap">
+        <h1 class="sp-no-print"><?php esc_html_e( 'Bank Deposit', 'societypress' ); ?></h1>
+        <p class="sp-no-print"><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits' ) ); ?>">&larr; <?php esc_html_e( 'Back to Bank Deposits', 'societypress' ); ?></a></p>
+        <?php if ( isset( $_GET['made'] ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Deposit saved.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+        <div class="sp-slip">
+            <h2><?php echo esc_html( $org ); ?></h2>
+            <p>
+                <?php /* translators: %s: date */ echo esc_html( sprintf( __( 'Bank deposit, %s', 'societypress' ), sp_cash_date( $deposit->deposit_date ) ) ); ?>
+                <?php if ( $maker ) : ?><br><?php /* translators: %s: person's name */ echo esc_html( sprintf( __( 'Prepared by %s', 'societypress' ), $maker->display_name ) ); ?><?php endif; ?>
+                <?php if ( $deposit->note ) : ?><br><?php echo esc_html( $deposit->note ); ?><?php endif; ?>
+            </p>
+            <table class="widefat striped">
+                <thead><tr>
+                    <th scope="col"><?php esc_html_e( 'Reference', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Check number', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'From', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'For', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Amount', 'societypress' ); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ( array_merge( $checks, $cash ) as $item ) : ?>
+                    <tr>
+                        <td><?php echo esc_html( sp_cash_reference( (int) $item->id, $item->reference ) ); ?></td>
+                        <td><?php echo esc_html( 'cash' === $item->method ? __( 'Cash', 'societypress' ) : ( $item->check_number ?: '—' ) ); ?></td>
+                        <td><?php echo esc_html( $item->ledger_id ? (string) $item->payer : __( 'No longer in Payment History', 'societypress' ) ); ?></td>
+                        <td><?php echo esc_html( $item->ledger_id ? sp_income_category_label( (string) $item->type ) : '' ); ?></td>
+                        <td><?php echo esc_html( sp_format_currency( (float) $item->amount ) ); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                    <tr><th scope="row" colspan="4"><?php /* translators: %d: number of checks */ echo esc_html( sprintf( _n( '%d check', '%d checks', count( $checks ), 'societypress' ), count( $checks ) ) ); ?></th><th><?php echo esc_html( sp_format_currency( $total( $checks ) ) ); ?></th></tr>
+                    <tr><th scope="row" colspan="4"><?php esc_html_e( 'Cash', 'societypress' ); ?></th><th><?php echo esc_html( sp_format_currency( $total( $cash ) ) ); ?></th></tr>
+                    <tr><th scope="row" colspan="4"><strong><?php esc_html_e( 'Total deposit', 'societypress' ); ?></strong></th><th><strong><?php echo esc_html( sp_format_currency( $total( $items ) ) ); ?></strong></th></tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="sp-slip-actions">
+            <button type="button" class="button button-primary" onclick="window.print();"><?php esc_html_e( 'Print', 'societypress' ); ?></button>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits' ) ); ?>" data-sp-confirm="<?php echo esc_attr__( 'Undo this deposit? The payments stay on file and go back to waiting for a deposit.', 'societypress' ); ?>">
+                <?php wp_nonce_field( 'sp_deposits' ); ?>
+                <input type="hidden" name="delete_deposit" value="<?php echo (int) $deposit->id; ?>">
+                <button type="submit" class="button"><?php esc_html_e( 'Undo Deposit', 'societypress' ); ?></button>
+            </form>
+        </div>
+    </div>
+    <?php
+}
+
+/**
+ * Bank Deposits: what is waiting to go to the bank, and what already went.
+ */
+function sp_render_deposits_page(): void {
+    global $wpdb;
+    $p = $wpdb->prefix . 'sp_';
+
+    if ( isset( $_GET['deposit'] ) ) {
+        $deposit = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$p}deposits WHERE id = %d", absint( $_GET['deposit'] ) ) );
+        if ( $deposit ) {
+            sp_render_deposit_slip( $deposit );
+            return;
+        }
+    }
+
+    $waiting = sp_deposits_waiting();
+    $past    = $wpdb->get_results(
+        "SELECT d.*, COUNT(i.id) AS n, COALESCE(SUM(i.amount), 0) AS total
+           FROM {$p}deposits d LEFT JOIN {$p}deposit_items i ON i.deposit_id = d.id
+          GROUP BY d.id ORDER BY d.deposit_date DESC, d.id DESC LIMIT 200"
+    );
+    ?>
+    <style id="sp-deposits-css">
+        .sp-deposits-table { max-width: 1000px; margin-bottom: 16px; }
+        .sp-deposits-scroll { overflow-x: auto; }
+        .sp-deposits-fields { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; margin-bottom: 28px; }
+        .sp-deposits-fields label { display: block; }
+    </style>
+    <div class="wrap sp-admin-wrap">
+        <h1 class="wp-heading-inline"><?php esc_html_e( 'Bank Deposits', 'societypress' ); ?></h1>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-cash' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Cash or Check', 'societypress' ); ?></a>
+        <hr class="wp-header-end">
+        <?php if ( sp_screen_post_error() ) : ?>
+            <div class="notice notice-error"><p><?php echo esc_html( sp_screen_post_error() ); ?></p></div>
+        <?php elseif ( isset( $_GET['deleted'] ) ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Deposit undone. Its payments are waiting again.', 'societypress' ); ?></p></div>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Waiting to be deposited', 'societypress' ); ?></h2>
+        <?php if ( ! $waiting ) : ?>
+            <p><?php esc_html_e( 'No cash or checks are waiting.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <p><?php esc_html_e( 'Untick anything that isn\'t going to the bank this time.', 'societypress' ); ?></p>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits' ) ); ?>" id="sp-deposit-form" class="sp-deposits-scroll">
+                <?php wp_nonce_field( 'sp_deposits' ); ?>
+                <table class="widefat striped sp-deposits-table">
+                    <thead><tr>
+                        <th scope="col"><span class="screen-reader-text"><?php esc_html_e( 'Include', 'societypress' ); ?></span></th>
+                        <th scope="col"><?php esc_html_e( 'Reference', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'Date', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'From', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'For', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'Paid by', 'societypress' ); ?></th>
+                        <th scope="col"><?php esc_html_e( 'Amount', 'societypress' ); ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ( $waiting as $row ) : ?>
+                        <tr>
+                            <?php /* translators: 1: payer name, 2: amount */ ?>
+                            <td><input type="checkbox" name="items[]" value="<?php echo esc_attr( $row->source . ':' . $row->id ); ?>" data-amount="<?php echo esc_attr( $row->amount ); ?>" checked aria-label="<?php echo esc_attr( sprintf( __( 'Include %1$s, %2$s', 'societypress' ), (string) $row->payer, sp_format_currency( (float) $row->amount ) ) ); ?>"></td>
+                            <td><?php echo esc_html( sp_cash_reference( (int) $row->item_id, $row->reference ) ); ?></td>
+                            <td><?php echo esc_html( sp_cash_date( $row->date ) ); ?></td>
+                            <td><?php echo esc_html( (string) $row->payer ); ?></td>
+                            <td><?php echo esc_html( sp_income_category_label( (string) $row->type ) ); ?></td>
+                            <td><?php echo esc_html( trim( sp_localized_status( $row->method, 'payment_type' ) . ( $row->check_number ? ' #' . $row->check_number : '' ) ) ); ?></td>
+                            <td><?php echo esc_html( sp_format_currency( (float) $row->amount ) ); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                    <tfoot><tr><th scope="row" colspan="6"><?php esc_html_e( 'Total ticked', 'societypress' ); ?></th><th id="sp-deposit-total" aria-live="polite"><?php echo esc_html( sp_format_currency( array_sum( array_map( static fn( $r ) => (float) $r->amount, $waiting ) ) ) ); ?></th></tr></tfoot>
+                </table>
+                <div class="sp-deposits-fields">
+                    <div><label for="sp-deposit-date"><?php esc_html_e( 'Deposit date', 'societypress' ); ?></label><input type="date" name="deposit_date" id="sp-deposit-date" required value="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>"></div>
+                    <div><label for="sp-deposit-note"><?php esc_html_e( 'Note (optional)', 'societypress' ); ?></label><input type="text" name="deposit_note" id="sp-deposit-note" class="regular-text"></div>
+                    <button type="submit" class="button button-primary"><?php esc_html_e( 'Make Deposit', 'societypress' ); ?></button>
+                </div>
+            </form>
+            <script id="sp-deposits-js">
+            ( function () {
+                var form = document.getElementById( 'sp-deposit-form' );
+                var out  = document.getElementById( 'sp-deposit-total' );
+                var zero = <?php echo wp_json_encode( sp_format_currency( 0 ) ); ?>;
+                form.addEventListener( 'change', function () {
+                    var cents = 0;
+                    form.querySelectorAll( '[data-amount]:checked' ).forEach( function ( b ) { cents += Math.round( b.dataset.amount * 100 ); } );
+                    var text = ( cents / 100 ).toFixed( 2 ).replace( /\B(?=(\d{3})+(?!\d))/g, ',' );
+                    out.textContent = zero.replace( '0.00', text );
+                } );
+            } )();
+            </script>
+        <?php endif; ?>
+
+        <h2><?php esc_html_e( 'Past deposits', 'societypress' ); ?></h2>
+        <?php if ( ! $past ) : ?>
+            <p><?php esc_html_e( 'None yet.', 'societypress' ); ?></p>
+        <?php else : ?>
+            <table class="widefat striped sp-deposits-table">
+                <thead><tr>
+                    <th scope="col"><?php esc_html_e( 'Date', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Payments', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Total', 'societypress' ); ?></th>
+                    <th scope="col"><?php esc_html_e( 'Note', 'societypress' ); ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ( $past as $d ) : ?>
+                    <tr>
+                        <td><a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-deposits&deposit=' . (int) $d->id ) ); ?>"><?php echo esc_html( sp_cash_date( $d->deposit_date ) ); ?></a></td>
+                        <td><?php echo (int) $d->n; ?></td>
+                        <td><?php echo esc_html( sp_format_currency( (float) $d->total ) ); ?></td>
+                        <td><?php echo esc_html( (string) $d->note ); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
     </div>
     <?php
 }
@@ -72668,8 +73622,12 @@ function sp_membership_compute_expiration( int $years, array $settings, ?string 
  * Stripe session reference stored in the payment note, so a webhook + return-URL
  * double-fire only activates once. Returns true if it activated, false if it was
  * a no-op (already recorded or bad input).
+ *
+ * @param array    $row        Payment columns to use instead of the usual ones, for
+ *                             a payment typed in by hand.
+ * @param int|null $payment_id Set to the new payment's id.
  */
-function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $years, float $amount, string $session_ref, string $method = 'stripe', string $payment_intent = '' ): bool {
+function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $years, float $amount, string $session_ref, string $method = 'stripe', string $payment_intent = '', array $row = [], ?int &$payment_id = null ): bool {
     global $wpdb;
     if ( $user_id <= 0 ) {
         return false;
@@ -72705,7 +73663,7 @@ function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $y
     }
     $wpdb->update( $members_table, $update, [ 'user_id' => $user_id ] );
 
-    $wpdb->insert( $mp_table, [
+    $wpdb->insert( $mp_table, $row + [
         'user_id' => $user_id,
         'amount'  => round( $amount, 2 ),
         'type'    => 'dues',
@@ -72722,6 +73680,7 @@ function sp_membership_activate_from_payment( int $user_id, int $tier_id, int $y
                 ? sprintf( __( 'Online dues payment (Stripe: %s)', 'societypress' ), $session_ref )
                 : __( 'Online dues payment', 'societypress' ) ),
     ] );
+    $payment_id = (int) $wpdb->insert_id;
 
     // A new applicant was skipped by the welcome email while pending; this is
     // the moment they become a member. Renewals were already active, so they
@@ -126712,7 +127671,7 @@ function sp_rest_health_check(): WP_REST_Response {
     // WHY: If a table is missing, entire features break silently.
     $expected_tables = [
         'audit_log', 'backups', 'ballot_choices', 'ballot_questions',
-        'ballot_votes', 'ballots', 'blast_emails', 'campaigns', 'document_categories',
+        'ballot_votes', 'ballots', 'blast_emails', 'campaigns', 'deposit_items', 'deposits', 'document_categories',
         'documents', 'donations', 'email_log', 'event_categories',
         'event_registrations', 'event_reminders', 'event_slots',
         'event_speaker_assignments', 'event_speakers', 'events',
@@ -135154,6 +136113,7 @@ function sp_checks_pending( string $older_than = '' ): array {
         $out[] = (object) [
             'source'         => 'donation',
             'id'             => (int) $d->id,
+            'user_id'        => (int) $d->user_id,
             'kind'           => 'donation',
             'name'           => $d->donor_name,
             'email'          => (string) $d->donor_email,
@@ -135173,6 +136133,7 @@ function sp_checks_pending( string $older_than = '' ): array {
         $out[] = (object) [
             'source'         => 'pledge',
             'id'             => (int) $p->id,
+            'user_id'        => (int) $p->user_id,
             'kind'           => $p->kind,
             'name'           => $p->payer_name,
             'email'          => (string) $p->payer_email,
@@ -135329,8 +136290,10 @@ function sp_render_checks_page(): void {
     $done   = sanitize_key( wp_unslash( $_GET['done'] ?? '' ) );
     ?>
     <div class="wrap">
-        <h1><?php esc_html_e( 'Checks in the Mail', 'societypress' ); ?></h1>
-        <p class="description"><?php esc_html_e( 'People who chose to pay by mailed check. When a check arrives, find its memo code here and mark it received — that activates the membership, confirms the registration, or marks the order paid, and sends a receipt.', 'societypress' ); ?></p>
+        <h1 class="wp-heading-inline"><?php esc_html_e( 'Checks in the Mail', 'societypress' ); ?></h1>
+        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sp-record-cash' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Record Cash or Check', 'societypress' ); ?></a>
+        <hr class="wp-header-end">
+        <p class="description"><?php esc_html_e( 'People who chose to pay by mailed check. When a check arrives, find its memo code here and mark it received — that activates the membership, confirms the registration, or marks the order paid, and sends a receipt. If a check isn\'t listed here, use Record Cash or Check.', 'societypress' ); ?></p>
 
         <?php if ( 'received' === $done ) : ?>
             <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Marked received.', 'societypress' ); ?></p></div>

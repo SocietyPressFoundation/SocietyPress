@@ -20,6 +20,16 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.287] — 2026-12-31
+
+### Added
+- **Record Cash or Check.** One form in the Money menu for money that arrives by hand or in the mail, from members and non-members. It can renew a membership as it saves a dues payment, showing the new date first. If the person already promised that check on the website, the form points it out so it isn't counted twice. The day's entries and totals are listed underneath. Every entry gets a reference number, with room for one of your own, and Payment History can be searched by either.
+- **Bank Deposits.** Group cash and checks into a deposit and print a slip to take to the bank.
+
+### Fixed
+- Searching for a member by first and last name now finds people whose display name is something else, and people who go by a preferred name.
+- Volunteers with access to Finances can now open Checks in the Mail. Only site administrators could before.
+
 ## [1.5.286] — 2026-12-30
 
 ### Added

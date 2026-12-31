@@ -341,6 +341,7 @@ in-kind donations, with anonymous-donor handling.
 
 - Create donation campaigns with goals and progress bars
 - Record donations against campaigns, including in-kind gifts
+- Record cash and checks from members and non-members on one form, renew a membership from a dues payment, and group them into bank deposits with a printable slip
 - Mark donors anonymous (preserves the amount, hides the identity)
 - Bulk-send acknowledgment emails with merge tags
 

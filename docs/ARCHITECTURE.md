@@ -144,11 +144,13 @@ in `sp_create_tables()`.
 | `sp_subscribers` | Public mailing-list subscribers (double opt-in tokens) |
 | `sp_renewal_reminders` | Dedup table for renewal reminder emails |
 
-### Finances (2 tables)
+### Finances (4 tables)
 | Table | Description |
 |-------|-------------|
 | `sp_donations` | Individual donation records |
 | `sp_campaigns` | Fundraising campaign definitions |
+| `sp_deposits` | Bank deposits: date, note, who prepared it |
+| `sp_deposit_items` | Cash and checks entered by hand, their check and reference numbers, and which deposit each went in |
 
 ### Content (5 tables)
 | Table | Description |

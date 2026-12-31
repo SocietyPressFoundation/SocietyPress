@@ -84,7 +84,7 @@ SocietyPress hears about the cancellation automatically and stops expecting furt
 
 - **Donation receipts.** SocietyPress emails a receipt the moment a donation goes through. Stripe's own email receipts aren't tax receipts.
 - **Who's a member, who's paid dues, who owes.** That's all in **Members** and **Payment History**.
-- **Checks and cash.** Stripe never sees these. Record them in **Money → Payment History → Record Payment** (dues and other payments) or **Money → Donations → Record Donation** (gifts), so your books are complete in one place.
+- **Checks and cash.** Stripe never sees these. Record them in **Money → Record Cash or Check**, then group them for the bank in **Money → Bank Deposits**, which prints a slip.
 
 ## If something looks wrong
 

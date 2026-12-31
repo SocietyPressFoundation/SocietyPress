@@ -217,7 +217,7 @@ To add a new source type from a child theme or add-on, just write to the table w
 
 ## Encryption
 
-Payment secrets in settings, and members' cell, work and alternate phones, fax, street address lines and seasonal street address, are encrypted at rest with libsodium's secretbox (XSalsa20-Poly1305). API:
+Payment secrets in settings, and members' dates of birth (`birth_month` and `birth_day` stay readable), cell, work and alternate phones, fax, street address lines and seasonal street address, are encrypted at rest with libsodium's secretbox (XSalsa20-Poly1305). API:
 
 - `sp_encrypt( $plaintext )` — returns base64-encoded ciphertext.
 - `sp_decrypt( $ciphertext )` — returns plaintext, or `false` if it can't be decrypted.

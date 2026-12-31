@@ -6,7 +6,7 @@ This guide is information, not legal advice. Even a US society usually has a mem
 
 ## What SocietyPress does for you
 
-- **Encryption at rest.** Cell, work and other phone numbers, fax, street address lines and the seasonal street address are encrypted in the database (libsodium's XSalsa20-Poly1305). Someone holding a copy of the database without your site's `wp-config.php` can't read them. The main phone number, city, state and ZIP are not encrypted, because the directory searches and sorts on them.
+- **Encryption at rest.** Dates of birth, cell, work and other phone numbers, fax, street address lines and the seasonal street address are encrypted in the database (libsodium's XSalsa20-Poly1305). Someone holding a copy of the database without your site's `wp-config.php` can't read them. The main phone number, city, state and ZIP are not encrypted, because the directory searches and sorts on them.
 - **Email addresses hidden from scrapers.** Emails shown on the directory, event pages and the site footer are put together in the visitor's browser, so bots that harvest addresses from page source get nothing usable.
 - **Members choose what the directory shows.** Each member controls their own directory listing from **My Account**.
 - **A record of who did what.** Sign-ins and admin actions are recorded under **Settings → Change History**.

@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.285
+ * Version:     1.5.286
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.285' );
+define( 'SOCIETYPRESS_VERSION', '1.5.286' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -826,7 +826,7 @@ function sp_create_tables(): void {
         last_name           VARCHAR(100)        NOT NULL,
         maiden_name         VARCHAR(100)        NULL,
         suffix              VARCHAR(20)         NULL,
-        date_of_birth       DATE                NULL,
+        date_of_birth       VARCHAR(100)        NULL,
         birth_month         TINYINT UNSIGNED    NULL,
         birth_day           TINYINT UNSIGNED    NULL,
         photo_url           VARCHAR(500)        NULL,
@@ -935,7 +935,7 @@ function sp_create_tables(): void {
         maiden_name         VARCHAR(100)        NULL,
         suffix              VARCHAR(20)         NULL,
         use_maiden          VARCHAR(20)         NOT NULL DEFAULT 'Not Used',
-        date_of_birth       DATE                NULL,
+        date_of_birth       VARCHAR(100)        NULL,
         birth_month         TINYINT UNSIGNED    NULL,
         birth_day           TINYINT UNSIGNED    NULL,
         gender              VARCHAR(10)         NULL,
@@ -5380,6 +5380,15 @@ add_action( 'admin_init', function () {
             return;
         }
         sp_create_tables();
+
+        // Dates of birth joined the encrypted fields in 1.5.286. Asked of the
+        // column rather than a flag, so restoring an older backup gets it too.
+        if ( sp_dob_column_holds_text( true ) ) {
+            delete_option( 'sp_contacts_encrypted' );
+            sp_maybe_migrate_encrypt_contacts();
+        }
+        sp_encrypt_pending_changes();
+
         sp_maybe_remove_wp_starter_widgets();
         sp_maybe_seed_default_tiers();
         sp_maybe_seed_event_categories();
@@ -6334,6 +6343,7 @@ function sp_setting_decrypt( string $key ) {
 //   - cell, work_phone, alt_phone, fax (phone numbers beyond primary)
 //   - address_1, address_2 (street addresses)
 //   - seasonal_address_1 (seasonal street address)
+//   - date_of_birth (birthday lists and emails use birth_month instead)
 //
 // NOT ENCRYPTED (used in directory search/sort): phone, city, state,
 //   postal_code, country, alt_email. Encrypting these would break search
@@ -6355,7 +6365,41 @@ function sp_setting_decrypt( string $key ) {
  * @return string[] Column names to encrypt/decrypt.
  */
 function sp_encrypted_member_fields(): array {
-    return [ 'cell', 'work_phone', 'alt_phone', 'fax', 'address_1', 'address_2', 'seasonal_address_1' ];
+    $fields = [ 'cell', 'work_phone', 'alt_phone', 'fax', 'address_1', 'address_2', 'seasonal_address_1' ];
+    if ( sp_dob_column_holds_text() ) {
+        $fields[] = 'date_of_birth';
+    }
+    return $fields;
+}
+
+/**
+ * Whether date_of_birth can hold ciphertext yet.
+ *
+ * WHY: it was a DATE column before 1.5.286, and MySQL turns ciphertext written
+ *      to a DATE into 0000-00-00, which loses the date for good. New plugin
+ *      files run against the old column until an admin page load updates the
+ *      database, and again after an older backup is restored. The column
+ *      itself is the only thing that can't be out of step, so ask it.
+ *
+ * @param bool $recheck True after the column has been changed in this request.
+ */
+function sp_dob_column_holds_text( bool $recheck = false ): bool {
+    static $is_text = null;
+    if ( null === $is_text || $recheck ) {
+        global $wpdb;
+        $is_text = true;
+        foreach ( [ 'sp_members', 'sp_people' ] as $name ) {
+            $table = $wpdb->prefix . $name;
+            if ( ! sp_table_exists( $table ) ) {
+                continue;
+            }
+            $col = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'date_of_birth'" );
+            if ( ! $col || 0 !== stripos( (string) $col->Type, 'varchar' ) ) {
+                $is_text = false;
+            }
+        }
+    }
+    return $is_text;
 }
 
 /**
@@ -6369,6 +6413,12 @@ function sp_encrypted_member_fields(): array {
  * @param array $data Associative array of column => value pairs (modified in-place).
  */
 function sp_member_encrypt_fields( array &$data ): void {
+    // Birthday lists and emails can't look inside an encrypted date, so the
+    // month and day are always kept beside it. Done here because every save
+    // passes through, which keeps the two from drifting apart.
+    if ( ! empty( $data['date_of_birth'] ) ) {
+        $data = array_merge( $data, sp_birthday_parts( (string) $data['date_of_birth'] ) );
+    }
     foreach ( sp_encrypted_member_fields() as $field ) {
         if ( isset( $data[ $field ] ) && $data[ $field ] !== null && $data[ $field ] !== '' ) {
             $data[ $field ] = sp_encrypt( (string) $data[ $field ] );
@@ -6505,19 +6555,36 @@ function sp_maybe_migrate_encrypt_contacts(): void {
     }
 
     global $wpdb;
-    $table  = $wpdb->prefix . 'sp_members';
-    $fields = sp_encrypted_member_fields();
+    sp_encrypt_contacts_in( $wpdb->prefix . 'sp_members', 'user_id' );
+    // The people table holds a copy of the same details.
+    if ( sp_table_exists( $wpdb->prefix . 'sp_people' ) ) {
+        sp_encrypt_contacts_in( $wpdb->prefix . 'sp_people', 'id' );
+    }
+
+    update_option( 'sp_contacts_encrypted', 1, true );
+}
+
+/**
+ * Encrypt whatever is still readable in one table's encrypted columns.
+ *
+ * @param string $table Full table name.
+ * @param string $pk    Its primary key column.
+ */
+function sp_encrypt_contacts_in( string $table, string $pk ): void {
+    global $wpdb;
+    // sp_people doesn't carry every column sp_members does.
+    $fields = array_values( array_intersect( sp_encrypted_member_fields(), $wpdb->get_col( "SHOW COLUMNS FROM {$table}" ) ) );
 
     // Process in batches to avoid memory issues on large member tables
     $batch_size = 100;
     $offset     = 0;
 
     // Build a SELECT that only fetches the fields we need
-    $select_cols = 'user_id, ' . implode( ', ', $fields );
+    $select_cols = $pk . ', updated_at, ' . implode( ', ', $fields );
 
     while ( true ) {
         $rows = $wpdb->get_results( $wpdb->prepare(
-            "SELECT {$select_cols} FROM {$table} LIMIT %d OFFSET %d",
+            "SELECT {$select_cols} FROM {$table} ORDER BY {$pk} LIMIT %d OFFSET %d",
             $batch_size, $offset
         ) );
 
@@ -6548,19 +6615,28 @@ function sp_maybe_migrate_encrypt_contacts(): void {
                     continue;
                 }
 
+                if ( 'date_of_birth' === $field ) {
+                    if ( '0000-00-00' === $val ) {
+                        $updates[ $field ] = null;
+                        continue;
+                    }
+                    $updates += sp_birthday_parts( (string) $val );
+                }
+
                 // It's plaintext — encrypt it
                 $updates[ $field ] = sp_encrypt( $val );
             }
 
             if ( ! empty( $updates ) ) {
-                $wpdb->update( $table, $updates, [ 'user_id' => $row->user_id ] );
+                // Nobody edited this record. A newer updated_at would make the
+                // next import treat its details as changed here.
+                $updates['updated_at'] = $row->updated_at;
+                $wpdb->update( $table, $updates, [ $pk => $row->$pk ] );
             }
         }
 
         $offset += $batch_size;
     }
-
-    update_option( 'sp_contacts_encrypted', 1, true );
 }
 
 /**
@@ -10982,7 +11058,7 @@ function sp_member_list_view_where( string $view ): ?string {
             return 'm.lifetime = 1';
         case 'view_birthdays':
             $month = (int) gmdate( 'n', $now );
-            return "m.deceased = 0 AND ( MONTH(m.date_of_birth) = {$month} OR m.birth_month = {$month} )";
+            return "m.deceased = 0 AND m.birth_month = {$month}";
     }
     return null;
 }
@@ -11973,8 +12049,8 @@ function sp_seasonal_from_post( string $field, int $user_id ): ?string {
 //      year left blank. A DATE column can't hold a date with no year, so the
 //      month and day were thrown away on import and the member never appeared
 //      in "birthdays this month". birth_month and birth_day hold them instead.
-//      When a full date of birth is known it is the only thing stored; the
-//      month and day columns are for when it isn't.
+//      When a full date of birth is known it is stored encrypted, and the
+//      month and day are filled from it so birthday lists still work.
 
 /**
  * Whether a month and day can be a birthday. February 29 counts.
@@ -11984,9 +12060,21 @@ function sp_birthday_is_valid( int $month, int $day ): bool {
 }
 
 /**
+ * The month and day of a readable Y-m-d date, as the columns that hold them.
+ *
+ * @return array Empty when the value isn't a real date, such as ciphertext.
+ */
+function sp_birthday_parts( string $dob ): array {
+    if ( ! preg_match( '/^\d{4}-(\d{2})-(\d{2})$/', $dob, $p ) || ! sp_birthday_is_valid( (int) $p[1], (int) $p[2] ) ) {
+        return [];
+    }
+    return [ 'birth_month' => (int) $p[1], 'birth_day' => (int) $p[2] ];
+}
+
+/**
  * The birthday fields to store, from a member form's POST.
  *
- * A complete date of birth wins and clears the month/day pair; otherwise a
+ * A complete date of birth wins and sets the month/day pair; otherwise a
  * valid month and day are kept on their own; otherwise all three are empty.
  *
  * @return array{date_of_birth: ?string, birth_month: ?int, birth_day: ?int}
@@ -11998,7 +12086,7 @@ function sp_birthday_from_post(): array {
 
     $dob_dt = $dob ? DateTime::createFromFormat( '!Y-m-d', $dob ) : false;
     if ( $dob_dt && $dob_dt->format( 'Y-m-d' ) === $dob ) {
-        return [ 'date_of_birth' => $dob, 'birth_month' => null, 'birth_day' => null ];
+        return array_merge( [ 'date_of_birth' => $dob, 'birth_month' => null, 'birth_day' => null ], sp_birthday_parts( $dob ) );
     }
     if ( sp_birthday_is_valid( $month, $day ) ) {
         return [ 'date_of_birth' => null, 'birth_month' => $month, 'birth_day' => $day ];
@@ -12038,8 +12126,11 @@ function sp_member_birthday_label( $m ): string {
  */
 function sp_render_birthday_no_year_fields( $m, string $prefix = 'sp-birth' ): void {
     $m     = (array) $m;
-    $month = (int) ( $m['birth_month'] ?? 0 );
-    $day   = (int) ( $m['birth_day'] ?? 0 );
+    // Blank when the full date is known: these are for giving a birthday
+    // without a year, and left filled they'd survive clearing the date.
+    $known = ! empty( $m['date_of_birth'] );
+    $month = $known ? 0 : (int) ( $m['birth_month'] ?? 0 );
+    $day   = $known ? 0 : (int) ( $m['birth_day'] ?? 0 );
     ?>
     <span class="sp-birthday-noyear">
         <label class="screen-reader-text" for="<?php echo esc_attr( $prefix ); ?>-month"><?php esc_html_e( 'Birthday month', 'societypress' ); ?></label>
@@ -13082,6 +13173,7 @@ function sp_handle_account_forms() {
         wp_update_user([ 'ID' => $user->ID, 'first_name' => $first_name, 'last_name' => $last_name, 'display_name' => $display_name ?: $user->user_login ]);
         if ( sp_user_has_member_record( $user->ID ) ) {
             $new_data['updated_at'] = current_time( 'mysql' );
+            sp_member_encrypt_fields( $new_data );
             $wpdb->update( $table, $new_data, [ 'user_id' => $user->ID ] );
         }
         wp_redirect( add_query_arg( 'sp-updated', 'profile', $account_url . '#info' ) ); exit;
@@ -13506,6 +13598,38 @@ function sp_handle_account_forms() {
 // ============================================================================
 
 /**
+ * The field => value pairs stored in one side of a queued profile change.
+ *
+ * WHY: a queued change carries the same address, phone numbers and date of
+ *      birth the member record keeps encrypted, so the queue is encrypted
+ *      too. Rows queued before 1.5.286 are plain JSON until the update.
+ */
+function sp_pending_change_values( string $stored ): array {
+    $json = sp_decrypt( $stored );
+    $data = json_decode( is_string( $json ) && '' !== $json ? $json : $stored, true );
+    return is_array( $data ) ? $data : [];
+}
+
+/**
+ * Encrypt queued profile changes that are still stored as readable JSON.
+ */
+function sp_encrypt_pending_changes(): void {
+    global $wpdb;
+    $table = $wpdb->prefix . 'sp_pending_profile_changes';
+    foreach ( $wpdb->get_results( "SELECT id, changes_json, previous_json FROM {$table}", ARRAY_A ) as $row ) {
+        $set = [];
+        foreach ( [ 'changes_json', 'previous_json' ] as $col ) {
+            if ( is_array( json_decode( $row[ $col ], true ) ) ) {
+                $set[ $col ] = sp_encrypt( $row[ $col ] );
+            }
+        }
+        if ( $set ) {
+            $wpdb->update( $table, $set, [ 'id' => $row['id'] ] );
+        }
+    }
+}
+
+/**
  * Queue a member's profile changes for admin review.
  *
  * WHY: Captures both the new values AND the current values so the admin can
@@ -13554,8 +13678,8 @@ function sp_queue_profile_change( int $user_id, string $section, array $new_data
     $wpdb->insert( $table, [
         'user_id'       => $user_id,
         'section'       => $section,
-        'changes_json'  => wp_json_encode( $new_data ),
-        'previous_json' => wp_json_encode( $previous ),
+        'changes_json'  => sp_encrypt( (string) wp_json_encode( $new_data ) ),
+        'previous_json' => sp_encrypt( (string) wp_json_encode( $previous ) ),
         'status'        => 'pending',
         'submitted_at'  => current_time( 'mysql' ),
     ] );
@@ -13597,7 +13721,7 @@ function sp_apply_profile_change( object $change ): void {
     global $wpdb;
     $table   = $wpdb->prefix . 'sp_members';
     $user_id = (int) $change->user_id;
-    $data    = json_decode( $change->changes_json, true );
+    $data    = sp_pending_change_values( $change->changes_json );
 
     if ( ! $data || ! is_array( $data ) ) {
         return;
@@ -13617,6 +13741,7 @@ function sp_apply_profile_change( object $change ): void {
         $member_data = $data;
         unset( $member_data['user_email'] ); // Not a profile field
         $member_data['updated_at'] = current_time( 'mysql' );
+        sp_member_encrypt_fields( $member_data );
         $wpdb->update( $table, $member_data, [ 'user_id' => $user_id ] );
     } elseif ( $section === 'contact' ) {
         if ( ! empty( $data['user_email'] ) && is_email( $data['user_email'] ) ) {
@@ -13899,8 +14024,8 @@ function sp_render_pending_changes_page(): void {
                 $member_name = $ch->display_name ?: __( 'Unknown', 'societypress' );
             }
             $section_label = $section_labels[ $ch->section ] ?? $ch->section;
-            $new_vals      = json_decode( $ch->changes_json, true ) ?: [];
-            $old_vals      = json_decode( $ch->previous_json, true ) ?: [];
+            $new_vals      = sp_pending_change_values( $ch->changes_json );
+            $old_vals      = sp_pending_change_values( $ch->previous_json );
             $submitted     = wp_date( 'M j, Y g:i A', strtotime( $ch->submitted_at ) );
             $edit_url      = admin_url( 'admin.php?page=sp-member-edit&user_id=' . $ch->user_id );
         ?>
@@ -14084,6 +14209,7 @@ add_action( 'wp_ajax_sp_save_account', function() {
         wp_update_user( [ 'ID' => $user->ID, 'first_name' => $first_name, 'last_name' => $last_name, 'display_name' => $display_name ?: $user->user_login ] );
         if ( sp_user_has_member_record( $user->ID ) ) {
             $new_data['updated_at'] = current_time( 'mysql' );
+            sp_member_encrypt_fields( $new_data );
             $wpdb->update( $table, $new_data, [ 'user_id' => $user->ID ] );
         }
         wp_send_json_success( [ 'message' => __( 'Personal information saved.', 'societypress' ) ] );
@@ -32996,8 +33122,19 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
         $batch_count++;
         $row_num = $offset + $batch_count + 1; // +1 for header row
 
-        // Skip rows that don't have enough columns (malformed)
-        if ( count( $row ) < 10 ) {
+        // A blank line isn't a person; spreadsheets often leave some at the end.
+        if ( '' === trim( implode( '', $row ) ) ) {
+            continue;
+        }
+
+        // In a wide export, a very short row is a piece of a record broken by a
+        // stray line break, and importing it would file someone's notes under
+        // First Name. A society's own list may have only a few columns, so the
+        // rule follows the file's header, and says so when it skips one.
+        if ( count( $headers ) >= 10 && count( $row ) < 10 ) {
+            $results['skipped']++;
+            /* translators: %d: CSV row number */
+            $results['errors'][] = sprintf( __( 'Row %d: Skipped — the row is cut short. Look for a line break inside one of its cells.', 'societypress' ), $row_num );
             continue;
         }
 
@@ -33169,6 +33306,9 @@ function sp_process_import_batch( string $file_path, array $field_map, int $offs
                 max( 1, (int) $birth_month ),
                 max( 1, (int) $birth_day )
             );
+            // The file has to say the same month and day the site keeps, or a
+            // re-import would see a difference and blank them.
+            $birth_md = array_values( sp_birthday_parts( $dob ) ) ?: $birth_md;
         } elseif ( sp_birthday_is_valid( (int) $birth_month, (int) $birth_day ) ) {
             // WHY: ENS lets a member give their birthday without the year, and
             //      exports it with the year blank or "0000". Kept as month and
@@ -80760,12 +80900,24 @@ function sp_restore_reencrypt( array $st, float $started ): array {
         return ( false === $plain ) ? $v : sp_encrypt( $plain );
     };
 
+    // The restore has just replaced the tables, so look at the column afresh.
+    sp_dob_column_holds_text( true );
     $jobs = [
         [ $wpdb->prefix . 'sp_members', 'user_id', sp_encrypted_member_fields() ],
         [ $wpdb->prefix . 'sp_donations', 'id', [ 'donor_address_1', 'donor_address_2' ] ],
+        [ $wpdb->prefix . 'sp_pending_profile_changes', 'id', [ 'changes_json', 'previous_json' ] ],
+        [ $wpdb->prefix . 'sp_people', 'id', sp_encrypted_member_fields() ],
     ];
+    // A backup from an older version may lack a table or a column.
+    foreach ( $jobs as $n => $job ) {
+        $have            = sp_table_exists( $job[0] ) ? $wpdb->get_col( "SHOW COLUMNS FROM `{$job[0]}`" ) : [];
+        $jobs[ $n ][2] = array_values( array_intersect( $job[2], $have ) );
+    }
     for ( $j = (int) $st['index']; $j < count( $jobs ); $j++ ) {
         [ $table, $pk, $cols ] = $jobs[ $j ];
+        if ( ! $cols ) {
+            continue;
+        }
         $last = (int) ( $st['last_pk'] ?? 0 );
         do {
             $rows = $wpdb->get_results( $wpdb->prepare(
@@ -102186,8 +102338,8 @@ function sp_blast_segment_clause( string $recipient_type ): string {
         case 'recently_joined':
             return ' AND m.join_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)';
         case 'birthday_month':
-            // A member who gave a month and day but no year counts too.
-            return ' AND ( MONTH(m.date_of_birth) = MONTH(CURDATE()) OR ( m.date_of_birth IS NULL AND m.birth_month = MONTH(CURDATE()) ) )';
+            // The full date is encrypted; its month is always kept beside it.
+            return ' AND m.birth_month = MONTH(CURDATE())';
         default:
             return '';
     }
@@ -107531,7 +107683,8 @@ add_action( 'wp_ajax_sp_export_full_site', function () {
         // For sp_members, decrypt sensitive columns before dumping. Without
         // this the export is portable in name only — the receiving system
         // would be staring at base64'd ciphertext for phone, address, etc.
-        $is_members_table = ( $table === $sp_prefix . 'members' );
+        $is_members_table = in_array( $table, [ $sp_prefix . 'members', $sp_prefix . 'people' ], true );
+        $is_queue_table   = ( $table === $sp_prefix . 'pending_profile_changes' );
 
         // Order by primary key so LIMIT/OFFSET paging stays stable even if a
         // row is written mid-export. Tables with no primary key (none of ours,
@@ -107560,6 +107713,14 @@ add_action( 'wp_ajax_sp_export_full_site', function () {
                     $obj = (object) $r;
                     $obj = sp_member_decrypt_row( $obj );
                     $r   = (array) $obj;
+                }
+                unset( $r );
+            }
+            if ( $is_queue_table ) {
+                foreach ( $rows as &$r ) {
+                    foreach ( [ 'changes_json', 'previous_json' ] as $c ) {
+                        $r[ $c ] = (string) wp_json_encode( sp_pending_change_values( (string) $r[ $c ] ) );
+                    }
                 }
                 unset( $r );
             }

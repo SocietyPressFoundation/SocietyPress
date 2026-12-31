@@ -20,6 +20,15 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.286] — 2026-12-30
+
+### Added
+- **Dates of birth are now encrypted in the database.** Existing dates are converted for you when you update. Birthday lists and birthday emails work as before, because the month and day are kept readable and the year isn't. Going back to an older version means restoring a backup from before the update.
+- Profile changes waiting for approval are encrypted too.
+
+### Fixed
+- **Member import now accepts small spreadsheets.** A file with fewer than 10 columns used to import nobody and give no reason. If a row in a larger file is cut short, the import now tells you which row it skipped.
+
 ## [1.5.285] — 2026-12-30
 
 ### Fixed

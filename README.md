@@ -61,7 +61,7 @@ can do this" over "a developer will figure it out."
 Plus: page builder (40 widgets), design system (live-preview color and
 typography controls), email system (logged, merge-tagged, dev-mode), unified
 admin sidebar, a setup wizard, a custom login page, full site lockdown,
-encryption of street addresses, extra phone numbers and payment keys
+encryption of dates of birth, street addresses, extra phone numbers and payment keys
 (XSalsa20-Poly1305), GDPR
 exporters and erasers, and search across every module.
 

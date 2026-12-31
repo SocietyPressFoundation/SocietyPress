@@ -112,7 +112,7 @@ Words SocietyPress uses, defined in plain English. If a term in another guide is
 
 **Research case** — A paid escalation of a help request that genuinely needs many hours of focused work. Stripe-billed up front; additional hours invoiced as needed.
 
-**Encrypted at rest** — Members' cell and other phone numbers and street addresses are stored encrypted (libsodium). The key is worked out from the secret keys in `wp-config.php`, not kept in the database. See [Privacy & GDPR](privacy-gdpr.md).
+**Encrypted at rest** — Members' dates of birth, cell and other phone numbers, and street addresses are stored encrypted (libsodium). The key is worked out from the secret keys in `wp-config.php`, not kept in the database. See [Privacy & GDPR](privacy-gdpr.md).
 
 **Cron / wp-cron** — WordPress's scheduled-task system. Runs jobs like renewal reminders, blast email queues, and access-log pruning. Replacing `wp-cron` with a real OS-level cron job is recommended for low-traffic society sites; see the [Email Setup guide](email-setup.md#cron-the-second-half-of-emails-not-arriving).
 

@@ -16,7 +16,7 @@ Whichever you use, keep copies somewhere other than your hosting account. A back
 | `societypress.sql` | Every SocietyPress table — members, events, donations, library, store, committees, ballots, photo and document records. |
 | `README.txt` | What's in it, and how to load it. |
 
-Encrypted member fields (cell and other phone numbers, street addresses) are written out readable, so the copy works on any host. Keep the file somewhere private.
+Encrypted member fields (dates of birth, cell and other phone numbers, street addresses) are written out readable, so the copy works on any host. Keep the file somewhere private.
 
 **Not included:** members' sign-in accounts, SocietyPress settings, pages, and uploaded files (newsletter PDFs, photos, documents).
 

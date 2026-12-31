@@ -137,9 +137,10 @@ groups, and what they're researching.
 
 ### Privacy
 
-- Street addresses, the seasonal street address, and cell, work, alternate
-  and fax numbers are encrypted at rest via XSalsa20-Poly1305. Name, main
-  phone, email, city and date of birth are not
+- Dates of birth, street addresses, the seasonal street address, and cell,
+  work, alternate and fax numbers are encrypted at rest via
+  XSalsa20-Poly1305. Name, main phone, email, city, and the month and day of
+  a birthday are not
 - Frontend email addresses are obfuscated with base64 splitting and
   JavaScript reassembly to defeat scrapers
 - Directory visibility is controlled by a combination of per-field
@@ -692,7 +693,7 @@ One unified search box, across everything:
 ## Security & Privacy
 
 - **XSalsa20-Poly1305** field-level encryption via libsodium for members'
-  street addresses and extra phone numbers, and for payment keys
+  dates of birth, street addresses and extra phone numbers, and for payment keys
 - **Nonce verification** on every admin form and AJAX endpoint
 - **Capability checks** on every admin page
 - **Frontend email obfuscation** (base64 split + JS reassembly)

@@ -120,6 +120,13 @@ deploy_plugin_to() {
     if [ -d "$LOCAL_BASE/Code/plugin/assets" ]; then
         ssh "$host" "mkdir -p $target_base/plugins/societypress/assets" 2>/dev/null || true
         scp -r "$LOCAL_BASE/Code/plugin/assets/"* "$host:$target_base/plugins/societypress/assets/" 2>/dev/null || true
+        # WHY: the web server has to be able to enter these folders. The ENS
+        # demo's was created closed, so every plugin style and icon there was
+        # "not found" while the deploy still reported OK.
+        if ! ssh "$host" "find $target_base/plugins/societypress/assets -type d -exec chmod 755 {} +"; then
+            echo "  FAILED: could not open the assets folder on $label."
+            OVERALL_STATUS=1
+        fi
     fi
 
     echo "  OK: plugin deployed to $label."
@@ -193,6 +200,10 @@ deploy_theme_all_sites() {
     local local_dir="$1"
     local theme_name="$2"
     deploy_theme_to "$local_dir" "$theme_name" "$DEMO_BASE" "demo.societypress.net" "$DEMO_HOST"
+    # The ENS demo runs the parent theme and has no child themes installed.
+    if [ "$theme_name" = "societypress" ]; then
+        deploy_theme_to "$local_dir" "$theme_name" "$ENSDEMO_BASE" "getsocietypress.org/ensdemo"
+    fi
     if [ -n "$SECONDARY_BASE" ] && [ -n "$SECONDARY_LABEL" ]; then
         deploy_theme_to "$local_dir" "$theme_name" "$SECONDARY_BASE" "$SECONDARY_LABEL" "${SECONDARY_HOST:-$HOST}"
     fi

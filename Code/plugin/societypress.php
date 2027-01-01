@@ -3,7 +3,7 @@
  * Plugin Name: SocietyPress
  * Plugin URI:  https://societypress.net
  * Description: Membership management for genealogical and historical societies.
- * Version:     1.5.288
+ * Version:     1.5.289
  * Author:      Stricklin Development
  * Author URI:  https://stricklindevelopment.com/
  * License:     GPL-2.0-or-later
@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // CONSTANTS
 // ============================================================================
 
-define( 'SOCIETYPRESS_VERSION', '1.5.288' );
+define( 'SOCIETYPRESS_VERSION', '1.5.289' );
 define( 'SOCIETYPRESS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SOCIETYPRESS_PLUGIN_FILE', __FILE__ );
@@ -53737,47 +53737,6 @@ function sp_like_terms_clause( string $search, array $columns ): string {
  * @param  string $format 'last_first' or 'first_last'.
  * @return string         The name, unescaped.
  */
-/**
- * Attach each member's household partner (a joint member who has their own
- * record) to directory rows, as household_partner_* properties.
- *
- * WHY: joint members imported as two people share a household id rather than
- *      a typed-in second name, so the directory listed them as strangers.
- *      Only a partner who is active and listed in the directory is attached,
- *      so opting out of the directory still keeps a name out of it.
- *
- * @param object[] $rows Member rows; changed in place.
- */
-function sp_attach_household_partners( array $rows ): void {
-    global $wpdb;
-    $ids = array_values( array_unique( array_filter( array_map(
-        static fn( $r ) => (int) ( $r->household_id ?? 0 ), $rows
-    ) ) ) );
-    if ( ! $ids ) {
-        return;
-    }
-    $in       = implode( ',', array_map( 'intval', $ids ) );
-    $partners = $wpdb->get_results(
-        "SELECT user_id, household_id, first_name, preferred_name, last_name
-         FROM {$wpdb->prefix}sp_members
-         WHERE household_id IN ({$in}) AND status = 'active' AND dir_show_name = 1
-         ORDER BY user_id"
-    );
-    foreach ( $rows as $r ) {
-        if ( ! empty( $r->joint_first_name ) || empty( $r->household_id ) ) {
-            continue;
-        }
-        foreach ( $partners as $p ) {
-            if ( (int) $p->household_id === (int) $r->household_id && (int) $p->user_id !== (int) $r->user_id ) {
-                $r->household_partner_first     = $p->first_name;
-                $r->household_partner_preferred = $p->preferred_name;
-                $r->household_partner_last      = $p->last_name;
-                break;
-            }
-        }
-    }
-}
-
 function sp_directory_display_name( $m, string $format = 'last_first' ): string {
     // An organization holds its membership under its own name — there is no
     // given name to put after a comma.
@@ -53788,19 +53747,16 @@ function sp_directory_display_name( $m, string $format = 'last_first' ): string 
     $last  = trim( (string) ( $m->last_name ?? '' ) );
     $given = trim( (string) ( ( $m->preferred_name ?? '' ) ?: ( $m->first_name ?? '' ) ) );
 
-    // A joint membership lists both people. They share one payment, not one
-    // identity, so the second name is spelled out in full when it differs.
+    // A joint member typed onto this record has no record, and so no line, of
+    // their own, so they are named here. Partners who each have a record are
+    // left off: each gets their own line, and naming both on both lines made
+    // every couple look like a duplicate. The second name is spelled out in
+    // full when it differs.
     $joint_given = '';
     $joint_last  = '';
     if ( ! empty( $m->joint_member ) && ! empty( $m->joint_first_name ) ) {
         $joint_given = trim( (string) ( ( $m->joint_preferred_name ?? '' ) ?: $m->joint_first_name ) );
         $joint_last  = trim( (string) ( $m->joint_last_name ?? '' ) );
-        if ( $joint_last === $last ) {
-            $joint_last = '';
-        }
-    } elseif ( ! empty( $m->household_partner_first ) ) {
-        $joint_given = trim( (string) ( ( $m->household_partner_preferred ?? '' ) ?: $m->household_partner_first ) );
-        $joint_last  = trim( (string) ( $m->household_partner_last ?? '' ) );
         if ( $joint_last === $last ) {
             $joint_last = '';
         }
@@ -54063,7 +54019,6 @@ function sp_render_directory( array $settings ): void {
     // Build params: search/letter params + limit + offset
     $query_params = array_merge( $params, [ $per_page, $offset ] );
     $members      = $wpdb->get_results( $wpdb->prepare( $query, ...$query_params ) );
-    sp_attach_household_partners( (array) $members );
     // Street addresses are encrypted at rest. They are the only encrypted field
     // this page renders, so skip the decrypt pass when the society hides them.
     if ( ! empty( $settings['dir_show_street'] ) ) {
@@ -55099,7 +55054,6 @@ function sp_ajax_member_detail(): void {
     // Build display name — the same format the directory list uses, so the
     // heading of the card matches the row that was clicked.
     $name_format  = ( $settings['dir_name_format'] ?? 'last_first' ) === 'first_last' ? 'first_last' : 'last_first';
-    sp_attach_household_partners( [ $member ] );
     $display_name = sp_directory_display_name( $member, $name_format );
 
     // Build the response data, respecting both society-level and member-level privacy.

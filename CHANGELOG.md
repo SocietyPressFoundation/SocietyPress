@@ -20,6 +20,11 @@ The 1.0 and 1.1 development line is archived in
 
 ---
 
+## [1.5.289] — 2027-01-01
+
+### Fixed
+- **Couples no longer look like duplicates in the directory.** Two linked joint members used to get a line each, with both names on both lines. Each person now has one line under their own name.
+
 ## [1.5.288] — 2026-12-31
 
 ### Added
